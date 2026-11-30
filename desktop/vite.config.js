@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, searchForWorkspaceRoot } from "vite";
 import { sveltekit } from "@sveltejs/kit/vite";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
@@ -28,5 +28,7 @@ export default defineConfig(() => ({
       // 3. tell Vite to ignore watching `src-tauri`
       ignored: ["**/src-tauri/**"],
     },
+    // the local conversation's rules read the shared fixtures (docs/live-local/fixtures, also used by the iOS tests)
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), "../docs/live-local/fixtures"] },
   },
 }));

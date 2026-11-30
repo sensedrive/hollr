@@ -40,8 +40,10 @@ pub fn cpu_supported() -> bool {
     cfg!(target_arch = "aarch64")
 }
 
-/// One generation as the runner reports it (times in ms since the request reached it).
+/// One generation as the runner reports it (times in ms since the request reached it). The token counts are read
+/// only when the struct is printed (Debug) while tuning.
 #[derive(Debug, Deserialize)]
+#[allow(dead_code)]
 pub struct Generated {
     pub text: String,
     pub prompt_tokens: usize,
