@@ -159,8 +159,8 @@ fn system_voice(lang: &str) -> Option<String> {
 
 pub const SYSTEM_VOICE: bool = cfg!(target_os = "macos");
 
-/// Speaks through `/usr/bin/say` (words per minute from `speed`); `stop` kills it within 30 ms.
-fn speak_system(text: &str, lang: &str, speed: f32, stop: &AtomicBool, mut playing: impl FnMut(Option<&str>)) -> Result<()> {
+/// `say` with the language's voice and the speed as words per minute (the voice's name comes along).
+fn say_command(lang: &str, speed: f32) -> Result<(Command, Option<String>)> {
     if !SYSTEM_VOICE {
         bail!("Keine Systemstimme – ein Phonon-Modell laden (Einstellungen › Vorlesen).");
     }
@@ -170,7 +170,14 @@ fn speak_system(text: &str, lang: &str, speed: f32, stop: &AtomicBool, mut playi
         cmd.arg("-v").arg(v);
     }
     let rate = (180.0 * speed).round().clamp(90.0, 400.0) as u32;
-    cmd.arg("-r").arg(rate.to_string()).arg("-f").arg("-");
+    cmd.arg("-r").arg(rate.to_string());
+    Ok((cmd, voice))
+}
+
+/// Speaks through `/usr/bin/say`; `stop` kills it within 30 ms.
+fn speak_system(text: &str, lang: &str, speed: f32, stop: &AtomicBool, mut playing: impl FnMut(Option<&str>)) -> Result<()> {
+    let (mut cmd, voice) = say_command(lang, speed)?;
+    cmd.arg("-f").arg("-");
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().context("Systemstimme startet nicht")?;
     // a long text would block on the pipe while `say` is still reading
     let mut stdin = child.stdin.take().context("Systemstimme")?;
@@ -202,16 +209,9 @@ fn speak_system(text: &str, lang: &str, speed: f32, stop: &AtomicBool, mut playi
 /// The system voice as 24 kHz mono PCM instead of to the speaker – the voice conversation (voice/speak.rs) plays it
 /// through its echo-cancelled output. `say` writes a WAV file; it renders much faster than it speaks.
 pub fn render_system(text: &str, lang: &str, speed: f32) -> Result<Vec<i16>> {
-    if !SYSTEM_VOICE {
-        bail!("Keine Systemstimme – ein Phonon-Modell laden (Einstellungen › Vorlesen).");
-    }
+    let (mut cmd, _) = say_command(lang, speed)?;
     let file = std::env::temp_dir().join(format!("hollr-say-{}-{}.wav", std::process::id(), RENDERS.fetch_add(1, Ordering::Relaxed)));
-    let mut cmd = Command::new("/usr/bin/say");
-    if let Some(v) = system_voice(lang) {
-        cmd.arg("-v").arg(v);
-    }
-    let rate = (180.0 * speed).round().clamp(90.0, 400.0) as u32;
-    cmd.arg("-r").arg(rate.to_string()).args(["--file-format=WAVE", "--data-format=LEI16@24000", "-o"]).arg(&file).arg("-f").arg("-");
+    cmd.args(["--file-format=WAVE", "--data-format=LEI16@24000", "-o"]).arg(&file).arg("-f").arg("-");
     let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().context("Systemstimme startet nicht")?;
     child.stdin.take().context("Systemstimme")?.write_all(text.as_bytes())?;
     let out = child.wait_with_output()?;

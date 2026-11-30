@@ -16,7 +16,7 @@ import { allPanes, go, nav, refresh, refreshSpaces, tabName, type PaneRef } from
 import { followTimeline } from "../follow";
 import { folderOf } from "../views/dashboard/util";
 import { Conversation, type Backend, type Bound, type ConvState, type Entry, type Session, type VoiceEvent } from "./conversation";
-import { statusText, type Candidate } from "./context";
+import { pastChatText, statusText, type Candidate } from "./context";
 import { append } from "./transcript";
 import type { VoiceLang } from "./rules";
 
@@ -212,7 +212,8 @@ async function promptWhenReady(server: string, pane: string, text: string) {
   throw last;
 }
 
-const session: Session = {
+/** the omp side of the conversation – also what the Chats sidebar's „Sprechen“ opens a chat with */
+export const voiceSession: Session = {
   prompt: (s, p, text) => api.prompt(s, p, text),
   answer: (s, p, ask, picks) => api.answer(s, p, ask, picks),
   keys: (s, p, k) => api.keys(s, p, k),
@@ -246,14 +247,14 @@ const session: Session = {
     await refresh(c.server);
     return { server: c.server, pane, title: c.title };
   },
-  async newChat(server, prompt) {
+  async newChat(server, prompt, lang) {
     const pane = await api.newChatInChats(server);
     await Promise.all([refresh(server), refreshSpaces(server)]);
     if (prompt) await promptWhenReady(server, pane, prompt);
-    return { server, pane, title: t("Neuer Chat") };
+    return { server, pane, title: lang === "de" ? "Neuer Chat" : "New chat" };
   },
   async status(c, lang) {
-    if (!c.pane) return lang === "de" ? `„${c.title}“ ist ein früherer Chat, gerade nicht offen.` : `"${c.title}" is a past chat, not open now.`;
+    if (!c.pane) return pastChatText(c.title, lang);
     return statusText(await api.timeline(c.server, c.pane), c.title, lang);
   },
 };
@@ -268,7 +269,7 @@ const clock = {
 let conv: Conversation | null = null;
 let listening: Promise<unknown> | undefined;
 /** events that arrived before voice_start returned the id */
-let early: VoiceEvent[] = [];
+let early: (VoiceEvent & { session: number })[] = [];
 let starts = 0;
 let cancelled = false;
 
@@ -286,7 +287,8 @@ function sync() {
     partial: conv.partial,
     levels: conv.levels,
     brain: conv.brain,
-    error: conv.error,
+    // Rust's and the server's messages are German keys of the i18n dictionaries
+    error: conv.error && t(conv.error),
   });
   if (moved && viewing) go({ view: "agent", server: conv.server, pane: conv.pane });
 }
@@ -336,7 +338,7 @@ export async function startVoice(server: string, pane: string, label: string) {
       return;
     }
     voice.session = id;
-    conv = new Conversation(backend, session, clock, { narration: settings.liveNarration, summary: settings.liveSummary, fillers: settings.liveFillers, lang }, {
+    conv = new Conversation(backend, voiceSession, clock, { narration: settings.liveNarration, summary: settings.liveSummary, fillers: settings.liveFillers, lang }, {
       change: sync,
       entry: remember,
       ended: (reason) => {
@@ -349,7 +351,7 @@ export async function startVoice(server: string, pane: string, label: string) {
       },
     });
     conv.start({ server, pane, title: label });
-    for (const e of early.splice(0)) conv.handle(e);
+    for (const e of early.splice(0)) if (e.session === id) conv.handle(e);
   } catch (e) {
     if (mine !== starts) return;
     voice.phase = "idle";

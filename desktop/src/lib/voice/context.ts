@@ -127,6 +127,11 @@ const STATUS_WORDS: Record<VoiceLang, Record<OmpStatus, string>> = {
   en: { working: "is working", blocked: "waits for an answer", idle: "is ready", done: "is done" },
 };
 
+/** session_status of a past chat: it isn't open, so there is no state to read */
+export function pastChatText(title: string, lang: VoiceLang): string {
+  return lang === "de" ? `„${title}“ ist ein früherer Chat, gerade nicht offen.` : `"${title}" is a past chat, not open now.`;
+}
+
 /** get_status / session_status: the session in a sentence or two for the model to put into words */
 export function statusText(tl: Timeline | null, title: string, lang: VoiceLang): string {
   const de = lang === "de";

@@ -138,7 +138,7 @@ class FakeSession implements Session {
   open(c: Candidate): Promise<Bound> {
     return Promise.resolve({ server: c.server, pane: c.pane ?? "chats:9", title: c.title });
   }
-  newChat(server: string, prompt?: string): Promise<Bound> {
+  newChat(server: string, prompt: string | undefined): Promise<Bound> {
     if (prompt) this.prompts.push(`chats:7: ${prompt}`);
     return Promise.resolve({ server, pane: "chats:7", title: "Neuer Chat" });
   }
@@ -366,6 +366,28 @@ describe("while omp works (SPEC §6)", () => {
     expect(backend.said("speak").at(-1)!.text).toBe("Er hat die Chatliste gebaut.");
   });
 
+  test("idle after working counts as done; after „brich ab“ the old answer is not read", async () => {
+    session.push(tl({ running: true, items: [tool("baut")] }));
+    session.push(tl({ status: "idle", items: [{ k: "text", id: "a", text: "Fertig gebaut." }] }));
+    await settle();
+    expect(backend.summaries.length).toBe(1);
+    session.push(tl({ running: true, items: [tool("baut weiter")] }));
+    say("Brich ab, das ist falsch.");
+    await settle();
+    session.push(tl({ status: "idle", items: [{ k: "text", id: "a", text: "Fertig gebaut." }] }));
+    await settle();
+    expect(backend.summaries.length).toBe(1);
+  });
+
+  test("still-working and other non-acknowledgement fillers appear in the chat", async () => {
+    start({ narration: false });
+    session.push(tl({ running: true, items: [tool("läuft")] }));
+    await clock.advance(31_000);
+    const still = backend.said("filler").find((f) => f.key!.startsWith("still_working:de:"))!;
+    spoken(still.id!, "finished");
+    expect(entries.map((e) => e.text)).toEqual([still.text]);
+  });
+
   test("no summary for a result that was there before the call", async () => {
     session.push(tl({ status: "done", items: [{ k: "text", id: "a", text: "Alt." }] }));
     await settle();
@@ -390,9 +412,9 @@ describe("omp asks (SPEC §8.4)", () => {
   });
 
   test("picks: per question, own text, wrong numbers refused", () => {
-    expect(askPicks([{ question: 1, text: "lieber B" }, { question: 0, option: 2 }], 2)).toEqual([{ options: [2] }, { text: "lieber B" }]);
-    expect(() => askPicks([{ question: 3, option: 0 }], 2)).toThrow();
-    expect(() => askPicks([], 1)).toThrow();
+    expect(askPicks([{ question: 1, text: "lieber B" }, { question: 0, option: 2 }], 2, "de")).toEqual([{ options: [2] }, { text: "lieber B" }]);
+    expect(() => askPicks([{ question: 3, option: 0 }], 2, "en")).toThrow();
+    expect(() => askPicks([], 1, "de")).toThrow();
   });
 });
 

@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use whisper_rs::WhisperContext;
@@ -34,6 +34,12 @@ const PREROLL_FRAMES: usize = 15;
 /// partials every 500 ms of an open utterance
 const TICK_FRAMES: usize = 25;
 const LEVEL_EVERY: usize = 4;
+/// speech that begins this soon after Hollr stopped may still be its echo
+const ECHO_AFTER: Duration = Duration::from_millis(500);
+/// loud speech an utterance needs before its words count: a click or a word of noise has less
+const MIN_LOUD_MS: usize = 120;
+/// … and one that began while Hollr spoke: its echo leaks in blips of a few frames as the canceller adapts
+const MIN_LOUD_MS_OVER_HOLLR: usize = 240;
 
 /// Voice activity per 20 ms frame. The threshold follows the room like dictation's (10th percentile × 3.5 of the
 /// last 8 s), updated every 100 ms instead of per recording.
@@ -131,6 +137,8 @@ struct Utterance {
     /// frames since that frame
     quiet: usize,
     voiced_run: usize,
+    /// loud frames so far: a click or Hollr's echo has few
+    loud: usize,
     frames: usize,
     text: String,
     lang: Lang,
@@ -154,6 +162,8 @@ pub struct Core {
     last_id: u64,
     frames: usize,
     lang: Lang,
+    /// loud frames of the utterance closed last (its turn is handled after the close)
+    closed_loud: usize,
 }
 
 fn rms(frame: &[f32]) -> f32 {
@@ -162,7 +172,7 @@ fn rms(frame: &[f32]) -> f32 {
 
 impl Core {
     pub fn new(lang: Lang) -> Self {
-        Self { vad: Vad::new(), preroll: VecDeque::new(), open: None, last_id: 0, frames: 0, lang }
+        Self { vad: Vad::new(), preroll: VecDeque::new(), open: None, last_id: 0, frames: 0, lang, closed_loud: 0 }
     }
 
     /// One 20 ms frame; `playing` = Hollr is speaking (the threshold rises against residual echo).
@@ -192,6 +202,7 @@ impl Core {
                 samples,
                 quiet: 0,
                 voiced_run: 0,
+                loud: 0,
                 frames: 1,
                 text: String::new(),
                 lang: self.lang,
@@ -214,6 +225,7 @@ impl Core {
         }
         if let Some(u) = &mut self.open {
             if self.vad.voiced && loud {
+                u.loud += 1;
                 u.loud_end = u.samples.len();
                 u.quiet = 0;
             } else {
@@ -318,6 +330,7 @@ impl Core {
 
     fn close(&mut self, out: &mut Vec<Out>) {
         if let Some(u) = self.open.take() {
+            self.closed_loud = u.loud;
             self.lang = u.lang;
             out.push(Out::Turn { text: u.text, lang: u.lang });
         }
@@ -328,6 +341,16 @@ impl Core {
         self.open = None;
         self.preroll.clear();
         self.vad.interrupt();
+    }
+
+    /// the open utterance's id (0 = none)
+    pub fn open_id(&self) -> u64 {
+        self.open.as_ref().map_or(0, |u| u.id)
+    }
+
+    /// ms of loud speech in the open utterance, else in the one closed last
+    pub fn loud_ms(&self) -> usize {
+        self.open.as_ref().map_or(self.closed_loud, |u| u.loud) * FRAME_MS
     }
 }
 
@@ -387,9 +410,12 @@ impl Listening {
         let state = ctx.create_state().map_err(|e| anyhow::anyhow!("Whisper: {e}"))?;
         let heard = self.tx.clone();
         let lang = options.lang;
-        let whisper = std::thread::Builder::new().name("voice-whisper".into()).spawn(move || whisper(state, options, work_rx, heard))?;
+        // SPEC §9: Whisper asks with it, turns set it
+        let lock = Arc::new(Mutex::new(turn::LangLock::new(&options.language, lang)));
+        let locked = lock.clone();
+        let whisper = std::thread::Builder::new().name("voice-whisper".into()).spawn(move || whisper(state, options, work_rx, heard, locked))?;
         let judged = self.tx.clone();
-        let listen = std::thread::Builder::new().name("voice-listen".into()).spawn(move || run(Core::new(lang), rx, judged, work_tx, hooks))?;
+        let listen = std::thread::Builder::new().name("voice-listen".into()).spawn(move || run(Core::new(lang), rx, judged, work_tx, hooks, lock))?;
         *self.threads.lock().unwrap() = vec![listen, whisper];
         Ok(())
     }
@@ -407,9 +433,22 @@ impl Listening {
     }
 }
 
-fn run(mut core: Core, rx: Receiver<Msg>, back: Sender<Msg>, work: Sender<(u64, usize, Vec<f32>)>, hooks: Hooks) {
+fn run(mut core: Core, rx: Receiver<Msg>, back: Sender<Msg>, work: Sender<(u64, usize, Vec<f32>)>, hooks: Hooks, lock: Arc<Mutex<turn::LangLock>>) {
     let mut pending: Vec<f32> = Vec::new();
     let mut muted = false;
+    // the utterance that began while Hollr spoke (or just after): its words may be Hollr's own echo
+    let mut utt = 0;
+    let mut suspect = false;
+    // SPEC §7 self-echo guard: an utterance that began while Hollr spoke and says Hollr's own words neither stops
+    // the output nor becomes a turn
+    let own = |suspect: bool, loud_ms: usize, text: &str| {
+        let weak = loud_ms < if suspect { MIN_LOUD_MS_OVER_HOLLR } else { MIN_LOUD_MS };
+        let own = weak || (suspect && hooks.speaker.echoes(text));
+        if own {
+            crate::diag::write(&format!("voice: dropped as echo or noise ({loud_ms} ms loud): {text}"));
+        }
+        own
+    };
     for msg in rx {
         let outs = match msg {
             Msg::Stop => break,
@@ -439,18 +478,28 @@ fn run(mut core: Core, rx: Receiver<Msg>, back: Sender<Msg>, work: Sender<(u64, 
         for out in outs {
             match out {
                 Out::Onset => {
+                    if core.open_id() != utt {
+                        utt = core.open_id();
+                        suspect = hooks.speaker.spoke_within(ECHO_AFTER);
+                    }
                     // duck first (SPEC §7.1 ≤ 200 ms), then tell the frontend
                     hooks.speaker.on_onset();
                     (hooks.emit)(json!({ "t": "speechStarted" }));
                 }
                 Out::Offset => (hooks.emit)(json!({ "t": "speechEnded" })),
                 Out::Level(input) => (hooks.emit)(json!({ "t": "levels", "input": input, "output": hooks.speaker.output_level() })),
+                Out::Partial(text) if own(suspect, core.loud_ms(), &text) => {}
                 Out::Partial(text) => (hooks.emit)(json!({ "t": "partial", "text": text })),
+                Out::Words(text) if own(suspect, core.loud_ms(), &text) => {}
                 Out::Words(text) => {
                     hooks.speaker.on_words();
                     (hooks.emit)(json!({ "t": "wordsConfirmed", "text": text }));
                 }
-                Out::Turn { text, lang } => (hooks.emit)(json!({ "t": "turnEnded", "text": text, "lang": lang })),
+                Out::Turn { text, .. } if own(suspect, core.loud_ms(), &text) => {}
+                Out::Turn { text, lang } => {
+                    lock.lock().unwrap().heard(lang);
+                    (hooks.emit)(json!({ "t": "turnEnded", "text": text, "lang": lang }));
+                }
                 Out::Transcribe { utt, upto, samples } => {
                     let _ = work.send((utt, upto, samples));
                 }
@@ -474,12 +523,12 @@ fn invented(text: &str) -> bool {
         .any(|w| lower.contains(w))
 }
 
-fn whisper(mut state: whisper_rs::WhisperState, options: ListenOptions, work: Receiver<(u64, usize, Vec<f32>)>, back: Sender<Msg>) {
-    let mut last = options.lang;
+fn whisper(mut state: whisper_rs::WhisperState, options: ListenOptions, work: Receiver<(u64, usize, Vec<f32>)>, back: Sender<Msg>, lock: Arc<Mutex<turn::LangLock>>) {
     for (utt, upto, samples) in work {
         let started = Instant::now();
+        let language = lock.lock().unwrap().whisper();
         // greedy without fallbacks: a partial that is late is worth less than one that is a little off
-        let o = Options { language: &options.language, vocabulary: &options.vocabulary, context: "", fallbacks: 0 };
+        let o = Options { language, vocabulary: &options.vocabulary, context: "", fallbacks: 0 };
         let text = match dictation::transcribe(&mut state, &samples, &o, None) {
             Ok(text) if !invented(&text) => text,
             Ok(_) => String::new(),
@@ -488,19 +537,15 @@ fn whisper(mut state: whisper_rs::WhisperState, options: ListenOptions, work: Re
                 String::new()
             }
         };
-        let named = match options.language.as_str() {
-            "de" => Some(Lang::De),
-            "en" => Some(Lang::En),
-            _ => whisper_rs::get_lang_str(state.full_lang_id_from_state()).and_then(|l| match l {
+        let named = (language == "auto")
+            .then(|| whisper_rs::get_lang_str(state.full_lang_id_from_state()))
+            .flatten()
+            .and_then(|l| match l {
                 "de" => Some(Lang::De),
                 "en" => Some(Lang::En),
                 _ => None,
-            }),
-        };
-        let lang = named.unwrap_or_else(|| turn::detect(&text, last));
-        if !text.is_empty() {
-            last = lang;
-        }
+            });
+        let lang = lock.lock().unwrap().lang_of(&text, named);
         if started.elapsed().as_millis() > 800 {
             crate::diag::write(&format!("voice whisper: {} ms for {:.1} s", started.elapsed().as_millis(), samples.len() as f32 / RATE as f32));
         }

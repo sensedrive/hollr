@@ -74,7 +74,7 @@ export interface Session {
   /** an open one as is, a past chat resumed */
   open(candidate: Candidate): Promise<Bound>;
   /** a new chat, its first prompt sent once omp is up */
-  newChat(server: string, prompt?: string): Promise<Bound>;
+  newChat(server: string, prompt: string | undefined, lang: VoiceLang): Promise<Bound>;
   /** another session's state as a sentence (session_status) */
   status(candidate: Candidate, lang: VoiceLang): Promise<string>;
 }
@@ -105,7 +105,7 @@ export interface Entry {
   cut?: boolean;
 }
 
-export type EndReason = "user" | "goodbye" | "auto" | "error";
+export type EndReason = "user" | "goodbye" | "auto";
 
 export interface Hooks {
   /** something shown changed */
@@ -138,8 +138,11 @@ interface Output {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const SAY: Record<VoiceLang, Record<"cancelled" | "noAnswer" | "sent" | "answered" | "noQuestion", string>> = {
+const SAY: Record<VoiceLang, Record<"cancelled" | "noAnswer" | "sent" | "answered" | "noQuestion" | "noText" | "noPick" | "ended", string>> = {
   de: {
+    noText: "Kein Text.",
+    noPick: "Keine Antwort gewählt.",
+    ended: "Das Gespräch ist beendet.",
     cancelled: "Okay, abgebrochen.",
     noAnswer: "Von omp gibt es noch keine Antwort.",
     sent: "Gesendet.",
@@ -147,6 +150,9 @@ const SAY: Record<VoiceLang, Record<"cancelled" | "noAnswer" | "sent" | "answere
     noQuestion: "omp fragt gerade nichts.",
   },
   en: {
+    noText: "No text.",
+    noPick: "No answer chosen.",
+    ended: "The conversation has ended.",
     cancelled: "Okay, cancelled.",
     noAnswer: "There's no answer from omp yet.",
     sent: "Sent.",
@@ -156,15 +162,16 @@ const SAY: Record<VoiceLang, Record<"cancelled" | "noAnswer" | "sent" | "answere
 };
 
 /** answer_question's picks (0-based, Rust converts) → one AskPick per question of the open ask */
-export function askPicks(raw: unknown, questions: number): AskPick[] {
+export function askPicks(raw: unknown, questions: number, lang: VoiceLang): AskPick[] {
   const picks: AskPick[] = Array.from({ length: questions }, () => ({}));
   for (const p of Array.isArray(raw) ? (raw as Record<string, unknown>[]) : []) {
     const q = Number(p?.question ?? 0);
-    if (!Number.isInteger(q) || q < 0 || q >= questions) throw new Error(`Frage ${q + 1} gibt es nicht.`);
+    if (!Number.isInteger(q) || q < 0 || q >= questions)
+      throw new Error(lang === "de" ? `Frage ${q + 1} gibt es nicht.` : `There is no question ${q + 1}.`);
     if (typeof p.option === "number") (picks[q].options ??= []).push(p.option);
     if (typeof p.text === "string" && p.text.trim()) picks[q].text = p.text.trim();
   }
-  if (picks.every((p) => !p.options && !p.text)) throw new Error("Keine Antwort gewählt.");
+  if (picks.every((p) => !p.options && !p.text)) throw new Error(SAY[lang].noPick);
   return picks;
 }
 
@@ -207,6 +214,9 @@ export class Conversation {
   private ticker: unknown;
   private goodbyeTimer: unknown;
   private endReason: EndReason = "user";
+  /** the user stopped omp ("brich ab", interrupt_agent): the work's end brings no summary */
+  private stoppedAgent = false;
+  private narrateTimer: unknown;
 
   constructor(
     private backend: Backend,
@@ -335,7 +345,10 @@ export class Conversation {
         this.silence()
           .then(() => this.session.keys(this.server, this.pane, ["esc"]))
           .then(
-            () => this.say(SAY[this.lang].cancelled, "notice"),
+            () => {
+              this.stoppedAgent = true;
+              this.say(SAY[this.lang].cancelled, "notice");
+            },
             (e) => {
               this.error = message(e);
               this.hooks.change();
@@ -370,7 +383,7 @@ export class Conversation {
     if (ev.phase === "failed") this.error = ev.error ?? "";
     const heard = ev.phase === "finished" ? o.text : cut ? heardPart(o.text, ev.spokenChars ?? 0) : "";
     if (o.turn) o.turn.hollr = heard;
-    // fillers are the call's rhythm, not its content: the chat keeps what was said and answered
+    // the acknowledgements are the call's rhythm, not its content (SPEC §12): everything else goes into the chat
     if (o.kind !== "filler" && heard) this.entry("hollr", heard, cut);
     if (!this.outputs.size) {
       this.narration.hollrSpeaking = false;
@@ -438,8 +451,12 @@ export class Conversation {
       this.askId = ask.id;
       this.say(askSpeech(questionsOf(ask), this.lang), "ask");
     }
-    // omp finished while we talked: what it did, in a few sentences
-    if (!first && this.working && status === "done") void this.summarize(tl);
+    // omp finished while we talked (done, or idle on servers that say so): what it did, in a few sentences – not
+    // after the user stopped it, its last answer is the old one then
+    if (!first && this.working && (status === "done" || status === "idle")) {
+      if (this.stoppedAgent) this.stoppedAgent = false;
+      else void this.summarize(tl);
+    }
     if (this.working && !working) this.narration.reset();
     this.working = working;
     this.settle();
@@ -449,8 +466,9 @@ export class Conversation {
   private async narrate(step: Step) {
     const lang = this.lang;
     const limit = Promise.withResolvers<null>();
-    this.clock.setTimeout(() => limit.resolve(null), NARRATE_LIMIT_MS);
+    this.narrateTimer = this.clock.setTimeout(() => limit.resolve(null), NARRATE_LIMIT_MS);
     const made = await Promise.race([this.backend.narrate(step, lang).catch(() => null), limit.promise]);
+    this.clock.clearTimeout(this.narrateTimer);
     const text = made?.trim() || stepTemplate(step, lang);
     // SPEC §6.3 at the moment it would be said, too
     if (!text || !this.active || this.userSpeaking || this.outputs.size) return;
@@ -491,20 +509,22 @@ export class Conversation {
     switch (name) {
       case "send_to_agent": {
         const text = String(args.text ?? "").trim();
-        if (!text) throw new Error("Kein Text.");
+        if (!text) throw new Error(say.noText);
         await this.session.prompt(this.server, this.pane, text);
+        this.stoppedAgent = false;
         this.expectUntil = this.clock.now() + EXPECT_WORK_MS;
         return say.sent;
       }
       case "answer_question": {
         const ask = this.tl && pendingAsk(this.tl);
         if (!ask) return say.noQuestion;
-        await this.session.answer(this.server, this.pane, ask.id, askPicks(args.picks, questionsOf(ask).length));
+        await this.session.answer(this.server, this.pane, ask.id, askPicks(args.picks, questionsOf(ask).length, this.lang));
         this.expectUntil = this.clock.now() + EXPECT_WORK_MS;
         return say.answered;
       }
       case "interrupt_agent":
         await this.session.keys(this.server, this.pane, ["esc"]);
+        this.stoppedAgent = true;
         return say.cancelled;
       case "get_status":
         return statusText(this.tl, this.title, this.lang);
@@ -528,19 +548,22 @@ export class Conversation {
         if (name === "session_status") return current ? statusText(this.tl, this.title, this.lang) : this.session.status(c, this.lang);
         if (current) return de ? `Wir sind schon bei „${c.title}“.` : `We're already on "${c.title}".`;
         const bound = await this.session.open(c);
+        // hung up meanwhile: no stream for a call that is over
+        if (!this.active || this.state === "ending") throw new Error(say.ended);
         this.bind(bound);
         return de ? `Gewechselt zu „${bound.title}“.` : `Switched to "${bound.title}".`;
       }
       case "new_chat": {
         const prompt = typeof args.prompt === "string" && args.prompt.trim() ? args.prompt.trim() : undefined;
-        const bound = await this.session.newChat(this.server, prompt);
+        const bound = await this.session.newChat(this.server, prompt, this.lang);
+        if (!this.active || this.state === "ending") throw new Error(say.ended);
         this.bind(bound);
         if (prompt) this.expectUntil = this.clock.now() + EXPECT_WORK_MS;
         const de = this.lang === "de";
         return de ? `Neuer Chat gestartet${prompt ? ", der Auftrag ist raus" : ""}.` : `New chat started${prompt ? ", the task is sent" : ""}.`;
       }
       default:
-        throw new Error(`Unbekanntes Werkzeug ${name}`);
+        throw new Error(this.lang === "de" ? `Unbekanntes Werkzeug ${name}` : `Unknown tool ${name}`);
     }
   }
 
@@ -560,7 +583,8 @@ export class Conversation {
     this.backend.speak(id, text, this.lang).catch((e) => this.spoken({ t: "spoken", id, phase: "failed", error: message(e) }));
   }
 
-  private playFiller(group: FillerGroup, kind: Kind = "filler") {
+  /** `kind` "filler" only for the ack_* groups: the others ("Dauert noch etwas.", the goodbye) are said content */
+  private playFiller(group: FillerGroup, kind: Kind = group.startsWith("ack_") ? "filler" : "notice") {
     const filler = pickFiller(group, this.lang, this.lastFiller);
     const id = this.nextId++;
     this.outputs.set(id, { text: filler.text, kind, started: false });
@@ -614,12 +638,12 @@ export class Conversation {
     }, TICK_MS);
   }
 
-  /** Ends the call: at once ("user", "error") or after a goodbye ("goodbye": end word; "auto": quiet too long). */
+  /** Ends the call: at once ("user") or after a goodbye ("goodbye": end word; "auto": quiet too long). */
   end(reason: EndReason) {
     if (!this.active || this.state === "ending") return;
     this.round++;
     this.thinking = false;
-    if (reason === "user" || reason === "error") return this.finish(reason);
+    if (reason === "user") return this.finish(reason);
     this.state = "ending";
     this.endReason = reason;
     void this.backend.mute(true).catch(() => {});
@@ -635,6 +659,7 @@ export class Conversation {
     if (this.state === "idle") return;
     this.clock.clearTimeout(this.ticker);
     this.clock.clearTimeout(this.goodbyeTimer);
+    this.clock.clearTimeout(this.narrateTimer);
     this.unfollow?.();
     this.unfollow = undefined;
     this.outputs.clear();

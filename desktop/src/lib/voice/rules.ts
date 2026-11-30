@@ -38,7 +38,6 @@ export function fastIntent(text: string, lang: VoiceLang): FastIntent {
 
 export type FillerGroup = keyof typeof fillers.groups;
 export type AckGroup = "ack_task" | "ack_question" | "ack_answer";
-export const ACK_GROUPS: FillerGroup[] = ["ack_task", "ack_question", "ack_answer"];
 
 /** SPEC §5: which acknowledgement fits the utterance – without the model. */
 export function fillerGroup(text: string, lang: VoiceLang, pendingAsk: boolean): AckGroup {
