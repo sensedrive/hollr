@@ -32,7 +32,7 @@ export const voice = $state({
   /** what the user is saying right now */
   partial: "",
   levels: { input: 0, output: 0 },
-  /** Linux: the model loads during the first ~20 s */
+  /** the server's model channel (opens in ~2 s) */
   brain: "" as "" | "loading" | "ready" | "failed",
   error: "",
   /** how it ended, shown until the next call */
@@ -76,79 +76,61 @@ export function voiceColor(): string {
 
 // ------------------------------------------------------------ can it run here (SPEC §8.1)
 
-interface ModelStatus {
-  supported: boolean;
-  downloaded: boolean;
-  bytes: number;
-  downloading: boolean;
-}
+/** a server's model (`hollr gate brain`): its name, or why it has none (too old, omp not logged in there …) */
+export type BrainCheck = { model: string } | { error: string };
 
 export const voiceSupport = $state({
   checked: false,
   platform: "" as "" | "macos" | "linux" | "other",
-  brain: false,
-  model: null as ModelStatus | null,
-  /** Linux: the model download, 0 … 1 */
-  progress: null as number | null,
-  downloadError: "",
+  /** microphone with echo cancellation and the speaker (macOS: the bundled helper) */
+  audio: false,
+  /** per server id; missing = not answered yet */
+  brains: {} as Record<string, BrainCheck>,
 });
 
 let checking: Promise<void> | null = null;
+/** per server: the check that answered with a model or is running – failed ones are asked again next time */
+const brainChecks = new Map<string, Promise<void>>();
 
-/** Asks Rust once (macOS starts the helper for it); `again` after a change (model downloaded, settings opened). */
-export function checkVoice(again = false): Promise<void> {
-  if (checking && !again) return checking;
-  checking = invoke<{ platform: "macos" | "linux" | "other"; brain: boolean; model: ModelStatus | null } | null>("voice_available")
-    .then((a) => Object.assign(voiceSupport, { checked: true, platform: a?.platform ?? "other", brain: !!a?.brain, model: a?.model ?? null }))
-    .catch(() => Object.assign(voiceSupport, { checked: true, platform: "other", brain: false, model: null }))
-    .then(() => {});
-  return checking;
+/** Asks Rust whether this computer holds the audio (once) and, in mode „Lokal“, whether `server` has the model. That
+ *  starts the server's model gateway (~2 s), so a server is asked once; `again` when Settings › Live opens. */
+export function checkVoice(server?: string, again = false): Promise<void> {
+  if (!checking || again)
+    checking = invoke<{ platform: "macos" | "linux" | "other"; audio: boolean }>("voice_available")
+      .then((a) => Object.assign(voiceSupport, { checked: true, platform: a.platform, audio: a.audio }))
+      .catch(() => Object.assign(voiceSupport, { checked: true, platform: "other", audio: false }))
+      .then(() => {});
+  if (!server || settings.liveMode !== "local") return checking;
+  let brain = brainChecks.get(server);
+  if (!brain || again) {
+    brain = invoke<string>("voice_brain_check", { server }).then(
+      (model) => void (voiceSupport.brains[server] = { model }),
+      (e) => {
+        voiceSupport.brains[server] = { error: message(e) };
+        brainChecks.delete(server);
+      },
+    );
+    brainChecks.set(server, brain);
+  }
+  return Promise.all([checking, brain]).then(() => {});
 }
 
-/** Why the local conversation can't run here ("" = it can): the model, Whisper, a voice. */
-export function voiceMissing(): string {
+/** Why the local conversation can't run here ("" = it can): the audio, Whisper, a voice – and `server`'s model. */
+export function voiceMissing(server?: string): string {
   if (!voiceSupport.checked) return t("Wird geprüft …");
-  const m = voiceSupport.model;
-  if (voiceSupport.platform === "macos" && !voiceSupport.brain)
-    return t("Das lokale Gespräch braucht macOS 27 mit Apple Intelligence.");
-  if (voiceSupport.platform === "linux" && m && !m.supported) return t("Dieser Rechner kann das lokale Sprachmodell nicht ausführen (AVX2 fehlt).");
-  if (voiceSupport.platform === "linux" && !voiceSupport.brain) return t("Das Sprachmodell ist noch nicht geladen – unten herunterladen.");
   if (voiceSupport.platform === "other") return t("Lokale Gespräche gibt es auf diesem System nicht.");
+  if (!voiceSupport.audio) return t("hollr-voice fehlt in dieser Installation.");
   if (!(dictation.whisperModel in whisperModels.local)) return t("Ein Whisper-Modell fehlt – Einstellungen › Diktat.");
   const engines = speechState.status?.engines;
   if (engines && (!engines.de || !engines.en)) return t("Keine Stimme für Deutsch und Englisch – ein Phonon-Modell laden (Einstellungen › Vorlesen).");
-  return "";
+  if (!server) return "";
+  const brain = voiceSupport.brains[server];
+  if (!brain) return t("Wird geprüft …");
+  return "error" in brain ? t(brain.error) : "";
 }
 
-/** the composer's Live button starts the local conversation (else omp /live as before) */
-export const useLocalLive = () => settings.liveMode === "local" && !voiceMissing();
-
-// ------------------------------------------------------------ Linux: the model download (Settings › Live)
-
-let downloadEvents: Promise<unknown> | null = null;
-
-export async function downloadBrain() {
-  downloadEvents ??= listen<{ progress?: number; done?: boolean; cancelled?: boolean; error?: string }>("voice-brain-download", ({ payload: e }) => {
-    if (e.progress !== undefined) {
-      voiceSupport.progress = e.progress;
-      return;
-    }
-    voiceSupport.progress = null;
-    if (e.error) voiceSupport.downloadError = t(e.error);
-    void checkVoice(true);
-  });
-  await downloadEvents;
-  voiceSupport.progress = 0;
-  voiceSupport.downloadError = "";
-  try {
-    await invoke("voice_brain_download");
-  } catch (e) {
-    voiceSupport.progress = null;
-    voiceSupport.downloadError = t(message(e));
-  }
-}
-
-export const cancelBrainDownload = () => invoke("voice_brain_download_cancel").catch(() => {});
+/** the Live button of a session on `server` starts the local conversation (else omp /live as before) */
+export const useLocalLive = (server: string) => settings.liveMode === "local" && !voiceMissing(server);
 
 // ------------------------------------------------------------ transcript (SPEC §12)
 
@@ -176,16 +158,20 @@ function remember(server: string, pane: string, entry: Entry) {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** the bound session's server: the model runs there and follows the conversation to another server */
+const bound = () => conv?.server ?? voice.server;
+
 const backend: Backend = {
   speak: (id, text, lang) => invoke("voice_speak", { id, text, lang }),
   playFiller: (id, key, text, lang) => invoke("voice_play_filler", { id, key, text, lang }),
   renderFillers: (items) => invoke<number>("voice_render_fillers", { items }),
   stopSpeaking: () => invoke("voice_stop_speaking"),
   mute: (on) => invoke("voice_mute", { on }),
-  respond: (req) => invoke<string>("voice_respond", { req }),
+  respond: (req) => invoke<string>("voice_respond", { server: bound(), req }),
   toolResult: (call, result, error) => invoke("voice_tool_result", { call, result, error }),
-  narrate: (step, lang) => invoke<string | null>("voice_narrate", { step: { phase: step.phase ?? null, intent: step.intent ?? null }, lang }),
-  summarize: (answer, length, lang) => invoke<string>("voice_summarize", { answer, length, lang }),
+  narrate: (step, lang) =>
+    invoke<string | null>("voice_narrate", { server: bound(), step: { phase: step.phase ?? null, intent: step.intent ?? null }, lang }),
+  summarize: (answer, length, lang) => invoke<string>("voice_summarize", { server: bound(), answer, length, lang }),
   stop: () => invoke("voice_stop"),
 };
 
@@ -298,7 +284,7 @@ function listenOnce() {
     if (voice.session === null) {
       if (voice.phase === "starting") early.push(payload);
     } else if (payload.session === voice.session) conv?.handle(payload);
-    // the model loads before the session id is known (Linux): show it while starting
+    // the server's model channel opens before the session id is known: show it while starting
     if (payload.t === "brain" && voice.phase === "starting") voice.brain = payload.state;
   });
   return listening;
@@ -323,6 +309,7 @@ export async function startVoice(server: string, pane: string, label: string) {
   try {
     const id = await invoke<number>("voice_start", {
       settings: {
+        server,
         whisperModel: dictation.whisperModel,
         // SPEC §9: each utterance in its own language
         language: "auto",

@@ -1,24 +1,23 @@
-//! One voice conversation on this computer (SPEC §10.2, package G): the platform's audio and model (macOS: the
-//! `hollr-voice` helper; Linux: WebRTC audio and llama.cpp), listening (listen.rs) and speaking (speak.rs), as
-//! Tauri commands. The conversation's rules – states, fast intents, fillers, progress, the session it talks to –
-//! live in the frontend (desktop/src/lib/voice/), which gets everything as `voice` events {session, t, …}:
-//! speechStarted · speechEnded · partial · wordsConfirmed · turnEnded {text, lang} · levels · spoken {id, phase} ·
-//! tool {call, name, args} (answered with `voice_tool_result`) · brain {state} (Linux loads its model ~20 s).
+//! One voice conversation on this computer (SPEC §10.2, package G): the platform's audio (macOS: the `hollr-voice`
+//! helper; Linux: WebRTC audio), the model on the server of the bound session (brain.rs), listening (listen.rs) and
+//! speaking (speak.rs), as Tauri commands. The conversation's rules – states, fast intents, fillers, progress, the
+//! session it talks to – live in the frontend (desktop/src/lib/voice/), which gets everything as `voice` events
+//! {session, t, …}: speechStarted · speechEnded · partial · wordsConfirmed · turnEnded {text, lang} · levels ·
+//! spoken {id, phase} · tool {call, name, args} (answered with `voice_tool_result`) · brain {state} (the server's
+//! model channel: loading · ready · failed).
 
 use std::collections::HashMap;
-#[cfg(target_os = "linux")]
-use std::path::Path;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager};
 
+use super::brain::{self, Brains};
 use super::listen::{Hooks, ListenOptions, Listening};
 use super::speak::{Audio, SpokenProgress, Speaker, VoiceSettings, Voices};
 use super::{BrainRequest, BrainStep, BrainToolCaller, Emit, Lang, SummaryLength, VoiceAudio, VoiceBrain};
@@ -27,61 +26,6 @@ use crate::speech::Speech;
 
 /// a tool call the frontend does not answer within this is an error for the model (new chats take a while)
 const TOOL_TIMEOUT: Duration = Duration::from_secs(60);
-/// Linux loads its model ~20 s; an utterance waits for it this long (the filler covers the start)
-const BRAIN_WAIT: Duration = Duration::from_secs(90);
-
-// ------------------------------------------------------------ the model, possibly still loading
-
-/// Loading and Failed: only Linux loads its model while the conversation starts
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-enum BrainState {
-    Loading,
-    Ready(Arc<dyn VoiceBrain>),
-    Failed(String),
-}
-
-pub struct BrainSlot {
-    state: Mutex<BrainState>,
-    changed: Condvar,
-}
-
-impl BrainSlot {
-    fn new(state: BrainState) -> Arc<Self> {
-        Arc::new(Self { state: Mutex::new(state), changed: Condvar::new() })
-    }
-
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    fn set(&self, state: BrainState) {
-        *self.state.lock().unwrap() = state;
-        self.changed.notify_all();
-    }
-
-    /// the model if it is loaded – the turn check and progress sentences don't wait for it
-    fn now(&self) -> Option<Arc<dyn VoiceBrain>> {
-        match &*self.state.lock().unwrap() {
-            BrainState::Ready(b) => Some(b.clone()),
-            _ => None,
-        }
-    }
-
-    fn wait(&self, timeout: Duration) -> Result<Arc<dyn VoiceBrain>> {
-        let deadline = Instant::now() + timeout;
-        let mut state = self.state.lock().unwrap();
-        loop {
-            match &*state {
-                BrainState::Ready(b) => return Ok(b.clone()),
-                BrainState::Failed(e) => bail!("{e}"),
-                BrainState::Loading => {
-                    let left = deadline.saturating_duration_since(Instant::now());
-                    if left.is_zero() {
-                        bail!("Das Sprachmodell lädt noch");
-                    }
-                    state = self.changed.wait_timeout(state, left).unwrap().0;
-                }
-            }
-        }
-    }
-}
 
 // ------------------------------------------------------------ tool calls through the frontend
 
@@ -91,8 +35,8 @@ struct ToolCalls {
     waiting: Mutex<HashMap<u64, mpsc::Sender<Result<String, String>>>>,
 }
 
-/// SPEC §8.3: the model's tool calls go to the frontend as `tool` events; it runs them against the session and
-/// answers with `voice_tool_result`.
+/// SPEC §8.3: the model's tool calls go to the frontend as `tool` events (arguments 0-based, the server converted
+/// them); it runs them against the session and answers with `voice_tool_result`.
 struct FrontendTools {
     emit: Emit,
     calls: Arc<ToolCalls>,
@@ -103,7 +47,7 @@ impl BrainToolCaller for FrontendTools {
         let id = self.calls.next.fetch_add(1, Ordering::Relaxed) + 1;
         let (tx, rx) = mpsc::channel();
         self.calls.waiting.lock().unwrap().insert(id, tx);
-        (self.emit)(json!({ "t": "tool", "call": id, "name": name, "args": session_args(name, args) }));
+        (self.emit)(json!({ "t": "tool", "call": id, "name": name, "args": args }));
         let answer = rx.recv_timeout(TOOL_TIMEOUT);
         self.calls.waiting.lock().unwrap().remove(&id);
         match answer {
@@ -115,35 +59,20 @@ impl BrainToolCaller for FrontendTools {
     }
 }
 
-/// The frontend gets `answer_question` 0-based like the session's ask. The Linux brain already converts; the macOS
-/// helper hands on the model's own numbers, which count from 1 (as spoken).
-fn session_args(name: &str, mut args: Value) -> Value {
-    if cfg!(target_os = "macos") && name == "answer_question" {
-        if let Some(picks) = args["picks"].as_array_mut() {
-            for pick in picks {
-                for key in ["question", "option"] {
-                    if let Some(n) = pick[key].as_u64() {
-                        pick[key] = json!(n.saturating_sub(1));
-                    }
-                }
-            }
-        }
-    }
-    args
-}
-
 // ------------------------------------------------------------ the session
 
 struct Session {
     audio: Audio,
     speaker: Arc<Speaker>,
     listening: Arc<Listening>,
-    brain: Arc<BrainSlot>,
+    /// the model on the bound session's server
+    brains: Brains,
     emit: Emit,
 }
 
 impl Session {
-    /// in this order: no frames, no speech, then the devices (the macOS helper exits with its last handle)
+    /// in this order: no frames, no speech, then the devices (the macOS helper exits with its last handle); the
+    /// model's channel closes with the session
     fn close(self) {
         self.listening.stop();
         self.speaker.close();
@@ -151,22 +80,14 @@ impl Session {
     }
 }
 
+#[derive(Default)]
 pub struct Voice {
-    /// `<app data>` – Linux keeps its model in `<app data>/llm`
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    app_data: PathBuf,
     current: tokio::sync::Mutex<Option<Session>>,
     sessions: AtomicU64,
     tools: Arc<ToolCalls>,
-    /// the model download running (Linux), its cancel flag
-    download: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl Voice {
-    pub fn new(app_data: PathBuf) -> Self {
-        Self { app_data, current: Default::default(), sessions: AtomicU64::new(0), tools: Default::default(), download: Mutex::new(None) }
-    }
-
     /// Ends the running conversation (the webview reloaded, `voice_stop`).
     pub async fn stop(&self) {
         let Some(session) = self.current.lock().await.take() else { return };
@@ -191,98 +112,52 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 
 // ------------------------------------------------------------ platform
 
-#[derive(Serialize, Default)]
-pub struct ModelStatus {
-    /// this computer can run the model (runner there, CPU fast enough)
-    pub supported: bool,
-    pub downloaded: bool,
-    pub bytes: u64,
-    pub downloading: bool,
-}
-
 #[derive(Serialize)]
 pub struct Availability {
     /// "macos" | "linux" | "other"
     pub platform: &'static str,
-    /// the local model can run now
-    pub brain: bool,
-    /// Linux: the model to download
-    pub model: Option<ModelStatus>,
+    /// microphone with echo cancellation and the speaker: macOS needs the bundled helper
+    pub audio: bool,
 }
 
-/// Whether the local conversation can run here (SPEC §8.1): macOS 27 with Apple Intelligence through the helper,
-/// Linux with the runner and the downloaded model. Speech recognition and a voice are checked by the frontend
-/// (Whisper model, Vorlesen).
+/// Whether this computer can hold the conversation's audio (SPEC §10.2). The model is the server's
+/// (`voice_brain_check`); speech recognition and a voice are checked by the frontend (Whisper model, Vorlesen).
 #[tauri::command]
-pub async fn voice_available(state: tauri::State<'_, Voice>) -> Result<Availability, String> {
+pub fn voice_available() -> Availability {
     #[cfg(target_os = "macos")]
-    {
-        let _ = &state;
-        let brain = blocking(|| super::mac::Helper::bundled().map(|h| super::mac::MacBrain::new(h).available()).unwrap_or(false)).await?;
-        Ok(Availability { platform: "macos", brain, model: None })
-    }
+    let (platform, audio) = ("macos", super::mac::bundled_path().is_ok_and(|p| p.exists()));
     #[cfg(target_os = "linux")]
-    {
-        let model = model_status(&state);
-        Ok(Availability { platform: "linux", brain: model.supported && model.downloaded, model: Some(model) })
-    }
+    let (platform, audio) = ("linux", true);
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = &state;
-        Ok(Availability { platform: "other", brain: false, model: None })
-    }
+    let (platform, audio) = ("other", false);
+    Availability { platform, audio }
 }
 
-#[cfg(target_os = "linux")]
-fn model_status(state: &Voice) -> ModelStatus {
-    use super::linux::{brain_supported, model};
-    let dir = model::dir(&state.app_data);
-    ModelStatus {
-        supported: brain_supported(),
-        downloaded: model::is_downloaded(&dir),
-        bytes: model::BYTES,
-        downloading: state.download.lock().unwrap().is_some(),
-    }
+/// SPEC §8.1: whether `server` runs the model for the conversation – its name, or why not (older servers: too old,
+/// omp not logged in there). Starts the server's model gateway once (~2 s).
+#[tauri::command]
+pub async fn voice_brain_check(app: AppHandle, server: String) -> Result<String, String> {
+    blocking(move || brain::check(&brain::ssh(app, server))).await?.map_err(err)
 }
 
-/// The platform's audio (started on `sink`) and its model – on Linux still loading when this returns.
+/// The platform's audio, started on `sink`.
 #[cfg(target_os = "macos")]
-fn backend(_app_data: PathBuf, sink: Box<dyn Fn(&[i16]) + Send>, _lang: Lang, _emit: Emit) -> Result<(Box<dyn VoiceAudio>, Arc<BrainSlot>)> {
-    use super::mac::{Helper, MacAudio, MacBrain};
-    let helper = Helper::bundled()?;
-    let mut audio = MacAudio::new(helper.clone());
+fn backend(sink: Box<dyn Fn(&[i16]) + Send>) -> Result<Box<dyn VoiceAudio>> {
+    use super::mac::{Helper, MacAudio};
+    let mut audio = MacAudio::new(Helper::bundled()?);
     audio.start(sink)?;
-    let brain: Arc<dyn VoiceBrain> = Arc::new(MacBrain::new(helper));
-    Ok((Box::new(audio), BrainSlot::new(BrainState::Ready(brain))))
+    Ok(Box::new(audio))
 }
 
 #[cfg(target_os = "linux")]
-fn backend(app_data: PathBuf, sink: Box<dyn Fn(&[i16]) + Send>, lang: Lang, emit: Emit) -> Result<(Box<dyn VoiceAudio>, Arc<BrainSlot>)> {
-    use super::linux::{LinuxAudio, LinuxBrain, model};
-    let mut audio = LinuxAudio::new()?;
+fn backend(sink: Box<dyn Fn(&[i16]) + Send>) -> Result<Box<dyn VoiceAudio>> {
+    let mut audio = super::linux::LinuxAudio::new()?;
     audio.start(sink)?;
-    let slot = BrainSlot::new(BrainState::Loading);
-    let loading = slot.clone();
-    // ~20 s: the conversation starts meanwhile, fillers and the template sentences bridge it
-    std::thread::Builder::new().name("voice-brain-load".into()).spawn(move || {
-        emit(json!({ "t": "brain", "state": "loading" }));
-        let dir = model::dir(Path::new(&app_data));
-        match LinuxBrain::load(&dir, lang) {
-            Ok(brain) => {
-                emit(json!({ "t": "brain", "state": "ready", "ms": brain.load_ms() }));
-                loading.set(BrainState::Ready(Arc::new(brain)));
-            }
-            Err(e) => {
-                emit(json!({ "t": "brain", "state": "failed", "error": format!("{e:#}") }));
-                loading.set(BrainState::Failed(format!("{e:#}")));
-            }
-        }
-    })?;
-    Ok((Box::new(audio), slot))
+    Ok(Box::new(audio))
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-fn backend(_app_data: PathBuf, _sink: Box<dyn Fn(&[i16]) + Send>, _lang: Lang, _emit: Emit) -> Result<(Box<dyn VoiceAudio>, Arc<BrainSlot>)> {
+fn backend(_sink: Box<dyn Fn(&[i16]) + Send>) -> Result<Box<dyn VoiceAudio>> {
     bail!("Lokale Sprachgespräche gibt es auf diesem System nicht")
 }
 
@@ -291,6 +166,8 @@ fn backend(_app_data: PathBuf, _sink: Box<dyn Fn(&[i16]) + Send>, _lang: Lang, _
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StartSettings {
+    /// the bound session's server: its model channel opens with the conversation
+    pub server: String,
     /// the dictation's Whisper model (Settings › Diktat)
     pub whisper_model: String,
     /// "de", "en" or "auto"
@@ -304,7 +181,8 @@ pub struct StartSettings {
 }
 
 /// Starts the conversation (ending one that runs); returns the id its `voice` events carry. Microphone, Whisper and
-/// the voice come up side by side – the helper's voice processing alone takes ~2 s on a Mac.
+/// the voice come up side by side – the helper's voice processing alone takes ~2 s on a Mac – and the server's model
+/// channel opens in the background meanwhile (~2 s, the fillers cover it).
 #[tauri::command]
 pub async fn voice_start(app: AppHandle, state: tauri::State<'_, Voice>, settings: StartSettings) -> Result<u64, String> {
     state.stop().await;
@@ -320,7 +198,12 @@ pub async fn voice_start(app: AppHandle, state: tauri::State<'_, Voice>, setting
     // read aloud and the conversation share the speaker
     app.state::<Speech>().stop();
     let listening = Arc::new(Listening::new());
-    let StartSettings { whisper_model, language, vocabulary, voice, lang } = settings;
+    let StartSettings { server, whisper_model, language, vocabulary, voice, lang } = settings;
+    let brains = {
+        let app = app.clone();
+        Brains::new(Box::new(move |server| brain::ssh(app.clone(), server.to_string())), emit.clone())
+    };
+    brains.on(&server);
     let whisper = {
         let app = app.clone();
         blocking(move || app.state::<Dictation>().model(&whisper_model))
@@ -337,12 +220,11 @@ pub async fn voice_start(app: AppHandle, state: tauri::State<'_, Voice>, setting
         })
     };
     let devices = {
-        let (sink, app_data, emit) = (listening.sink(), state.app_data.clone(), emit.clone());
-        blocking(move || backend(app_data, sink, lang, emit))
+        let sink = listening.sink();
+        blocking(move || backend(sink))
     };
     let (whisper, voices, devices) = tokio::join!(whisper, voices, devices);
-    let (audio, brain) = devices?.map_err(err)?;
-    let audio: Audio = Arc::new(Mutex::new(audio));
+    let audio: Audio = Arc::new(Mutex::new(devices?.map_err(err)?));
     let ready = (|| -> Result<_> { Ok((whisper.map_err(|e| anyhow!(e))??, voices.map_err(|e| anyhow!(e))??)) })();
     let (ctx, voices) = match ready {
         Ok(r) => r,
@@ -352,17 +234,13 @@ pub async fn voice_start(app: AppHandle, state: tauri::State<'_, Voice>, setting
         }
     };
     let speaker = Speaker::new(audio.clone(), Box::new(voices), emit.clone());
-    let judge = {
-        let brain = brain.clone();
-        Arc::new(move |text: &str, lang: Lang| brain.now().is_some_and(|b| b.is_turn_complete(text, lang)))
-    };
     let options = ListenOptions { language, vocabulary, lang };
-    if let Err(e) = listening.run(&ctx, options, Hooks { emit: emit.clone(), speaker: speaker.clone(), judge }) {
+    if let Err(e) = listening.run(&ctx, options, Hooks { emit: emit.clone(), speaker: speaker.clone() }) {
         speaker.close();
         audio.lock().unwrap().stop();
         return Err(err(e));
     }
-    *current = Some(Session { audio, speaker, listening, brain, emit });
+    *current = Some(Session { audio, speaker, listening, brains, emit });
     Ok(id)
 }
 
@@ -412,12 +290,13 @@ pub async fn voice_stop_speaking(state: tauri::State<'_, Voice>) -> Result<Vec<S
     blocking(move || speaker.stop()).await
 }
 
-/// SPEC §8.3: what Hollr says to an utterance; the model's tool calls arrive meanwhile as `tool` events.
+/// SPEC §8.3: what Hollr says to an utterance; the model's tool calls arrive meanwhile as `tool` events. `server`:
+/// the bound session's – the model follows it there.
 #[tauri::command]
-pub async fn voice_respond(state: tauri::State<'_, Voice>, req: BrainRequest) -> Result<String, String> {
-    let (brain, emit) = state.with(|s| (s.brain.clone(), s.emit.clone())).await?;
+pub async fn voice_respond(state: tauri::State<'_, Voice>, server: String, req: BrainRequest) -> Result<String, String> {
+    let (brain, emit) = state.with(|s| (s.brains.on(&server), s.emit.clone())).await?;
     let tools = FrontendTools { emit, calls: state.tools.clone() };
-    blocking(move || brain.wait(BRAIN_WAIT)?.respond(req, &tools)).await?.map_err(err)
+    blocking(move || brain.respond(req, &tools)).await?.map_err(err)
 }
 
 /// The frontend's answer to a `tool` event.
@@ -431,79 +310,24 @@ pub fn voice_tool_result(state: tauri::State<'_, Voice>, call: u64, result: Opti
     }
 }
 
-/// SPEC §6: a progress sentence; None without a model (still loading) – the frontend says its template then.
+/// SPEC §6: a progress sentence; None when the model has none within a second (or its channel isn't open) – the
+/// frontend says its template then.
 #[tauri::command]
-pub async fn voice_narrate(state: tauri::State<'_, Voice>, step: BrainStep, lang: Lang) -> Result<Option<String>, String> {
-    let brain = state.with(|s| s.brain.clone()).await?;
-    blocking(move || brain.now().and_then(|b| b.narrate(&step, lang))).await
+pub async fn voice_narrate(state: tauri::State<'_, Voice>, server: String, step: BrainStep, lang: Lang) -> Result<Option<String>, String> {
+    let brain = state.with(|s| s.brains.on(&server)).await?;
+    blocking(move || brain.narrate(&step, lang)).await
 }
 
 /// SPEC §8.4: omp's answer as 1–3 (short) or 4–6 (medium) spoken sentences.
 #[tauri::command]
-pub async fn voice_summarize(state: tauri::State<'_, Voice>, answer: String, length: SummaryLength, lang: Lang) -> Result<String, String> {
-    let brain = state.with(|s| s.brain.clone()).await?;
-    blocking(move || brain.wait(BRAIN_WAIT)?.summarize(&answer, length, lang)).await?.map_err(err)
-}
-
-/// Linux: downloads the model in the background; `voice-brain-download` events {progress} / {done} / {cancelled} /
-/// {error} follow.
-#[tauri::command]
-pub fn voice_brain_download(app: AppHandle, state: tauri::State<'_, Voice>) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
-    {
-        use super::linux::model;
-        let cancel = Arc::new(AtomicBool::new(false));
-        {
-            let mut running = state.download.lock().unwrap();
-            if running.is_some() {
-                return Ok(());
-            }
-            *running = Some(cancel.clone());
-        }
-        let dir = model::dir(&state.app_data);
-        std::thread::spawn(move || {
-            let result = model::download(&dir, &cancel, |p| {
-                let _ = app.emit("voice-brain-download", json!({ "progress": p }));
-            });
-            app.state::<Voice>().download.lock().unwrap().take();
-            let msg = match result {
-                Ok(_) => json!({ "done": true }),
-                Err(_) if cancel.load(Ordering::Relaxed) => json!({ "cancelled": true }),
-                Err(e) => json!({ "error": err(e) }),
-            };
-            let _ = app.emit("voice-brain-download", msg);
-        });
-        Ok(())
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = (app, state);
-        Err("Das lokale Sprachmodell lädt nur Linux herunter".into())
-    }
-}
-
-#[tauri::command]
-pub fn voice_brain_download_cancel(state: tauri::State<'_, Voice>) {
-    if let Some(flag) = state.download.lock().unwrap().as_ref() {
-        flag.store(true, Ordering::Relaxed);
-    }
+pub async fn voice_summarize(state: tauri::State<'_, Voice>, server: String, answer: String, length: SummaryLength, lang: Lang) -> Result<String, String> {
+    let brain = state.with(|s| s.brains.on(&server)).await?;
+    blocking(move || brain.summarize(&answer, length, lang)).await?.map_err(err)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn answer_question_reaches_the_frontend_zero_based() {
-        let args = json!({ "picks": [{ "question": 1, "option": 2 }, { "question": 2, "text": "lieber B" }] });
-        let out = session_args("answer_question", args.clone());
-        if cfg!(target_os = "macos") {
-            assert_eq!(out, json!({ "picks": [{ "question": 0, "option": 1 }, { "question": 1, "text": "lieber B" }] }));
-        } else {
-            assert_eq!(out, args);
-        }
-        assert_eq!(session_args("send_to_agent", json!({ "text": "x" })), json!({ "text": "x" }));
-    }
 
     #[test]
     fn tool_calls_wait_for_the_frontend() {
@@ -527,39 +351,25 @@ mod tests {
         assert!(calls.waiting.lock().unwrap().is_empty());
     }
 
-    #[test]
-    fn a_loading_brain_is_waited_for() {
-        let slot = BrainSlot::new(BrainState::Loading);
-        assert!(slot.now().is_none());
-        assert!(slot.wait(Duration::from_millis(20)).is_err());
-        let later = slot.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(30));
-            later.set(BrainState::Failed("kein Modell".into()));
-        });
-        assert_eq!(slot.wait(Duration::from_secs(2)).err().unwrap().to_string(), "kein Modell");
-    }
-
-    /// The real pipeline on this Mac: helper (voice processing + Apple's model), Whisper, Phonon. Hollr speaks through
-    /// the real speaker and the real microphone listens for its echo; the "user" is `say` fed into the listener in
-    /// real time (voice processing cancels anything the speakers play, so a played user would never be heard). Needs
-    /// the bundled helper (cargo build), the dictation's Whisper model and the Phonon model in the app's data folder:
+    /// The real audio pipeline on this Mac: helper (voice processing), Whisper, Phonon. Hollr speaks through the real
+    /// speaker and the real microphone listens for its echo; the "user" is `say` fed into the listener in real time
+    /// (voice processing cancels anything the speakers play, so a played user would never be heard). Needs the bundled
+    /// helper (cargo build), the dictation's Whisper model and the Phonon model in the app's data folder (the model is
+    /// measured in brain.rs `real_gate`):
     /// `cargo test --lib voice::session::tests::real_device -- --ignored --nocapture`
     #[cfg(target_os = "macos")]
     #[test]
     #[ignore]
     fn real_device() {
-        use super::super::mac::{Helper, MacAudio, MacBrain};
-        use super::super::{BrainContext, BrainTurn};
+        use super::super::mac::{Helper, MacAudio};
         use phonon_core::Loaded;
+        use std::path::PathBuf;
         use std::process::Command;
+        use std::sync::atomic::AtomicBool;
+        use std::time::Instant;
 
         let data = dirs::data_dir().unwrap().join("app.hollr.desktop");
         let helper = Helper::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("binaries/hollr-voice-aarch64-apple-darwin"));
-        let brain = MacBrain::new(helper.clone());
-        let t = Instant::now();
-        assert!(brain.available(), "Apple Intelligence");
-        eprintln!("available: {:?}", t.elapsed());
 
         let events: Arc<Mutex<Vec<(Instant, Value)>>> = Default::default();
         let sink = events.clone();
@@ -585,13 +395,8 @@ mod tests {
         voices.prewarm();
         eprintln!("phonon loaded: {:?}", t.elapsed());
         let speaker = Speaker::new(audio.clone(), Box::new(voices), emit.clone());
-        let brain: Arc<dyn VoiceBrain> = Arc::new(brain);
-        let judge = {
-            let brain = brain.clone();
-            Arc::new(move |text: &str, lang: Lang| brain.is_turn_complete(text, lang))
-        };
         let options = ListenOptions { language: "auto".into(), vocabulary: vec![], lang: Lang::De };
-        listening.run(&ctx, options, Hooks { emit: emit.clone(), speaker: speaker.clone(), judge }).unwrap();
+        listening.run(&ctx, options, Hooks { emit: emit.clone(), speaker: speaker.clone() }).unwrap();
 
         let wait_for = |what: &str, since: Instant, limit: Duration, f: &dyn Fn(&Value) -> bool| -> Option<(Instant, Value)> {
             let deadline = Instant::now() + limit;
@@ -700,49 +505,8 @@ mod tests {
             eprintln!("D turn {:?} after the voice ended (language locked): {}", turn.0 - end, turn.1);
         }
 
-        // E: the model
-        let tools = TestTools::default();
-        let ctx = BrainContext {
-            session_title: "Chatliste".into(),
-            status: "working".into(),
-            phase: Some("Build".into()),
-            todo_done: 2,
-            todo_total: 5,
-            intent: Some("Editing ChatList.svelte".into()),
-            ..Default::default()
-        };
-        for utterance in ["Wie weit bist du?", "Bau noch ein Archiv in die Chatliste.", "Was macht er gerade?", "Lass die Tests nochmal laufen."] {
-            let req = BrainRequest { utterance: utterance.into(), lang: Lang::De, context: ctx.clone(), memory: vec![BrainTurn { user: "Hallo".into(), hollr: "Hallo!".into() }] };
-            let t = Instant::now();
-            let said = brain.respond(req, &tools);
-            eprintln!("E respond {utterance:?} in {:?}: {said:?}, tools {:?}", t.elapsed(), tools.0.lock().unwrap().drain(..).collect::<Vec<_>>());
-        }
-        for text in ["Bau die Chatliste und", "Nimm die zweite Option, äh,"] {
-            let t = Instant::now();
-            let complete = brain.is_turn_complete(text, Lang::De);
-            eprintln!("E isTurnComplete {text:?} → {complete} in {:?}", t.elapsed());
-        }
-        let t = Instant::now();
-        let narrated = brain.narrate(&BrainStep { phase: Some("Build".into()), intent: Some("Editing ChatList.svelte".into()) }, Lang::De);
-        eprintln!("E narrate in {:?}: {narrated:?}", t.elapsed());
-        let t = Instant::now();
-        let summary = brain.summarize("Ich habe die Chatliste umgebaut: Chats sind nach Tagen gruppiert, angeheftete stehen oben, und es gibt ein Archiv. 42 Tests laufen grün.", SummaryLength::Short, Lang::De);
-        eprintln!("E summarize in {:?}: {summary:?}", t.elapsed());
-
         listening.stop();
         speaker.close();
         audio.lock().unwrap().stop();
-    }
-
-    #[cfg(target_os = "macos")]
-    #[derive(Default)]
-    struct TestTools(Mutex<Vec<(String, Value)>>);
-
-    #[cfg(target_os = "macos")]
-    impl BrainToolCaller for TestTools {
-        fn call(&self, name: &str, args: Value) -> Result<String> {
-            self.0.lock().unwrap().push((name.to_string(), args));
-            Ok(if name == "get_status" { "„Chatliste“ arbeitet – Phase Build (2 von 5) – gerade: Editing ChatList.svelte.".into() } else { "Gesendet.".into() })
-        }
     }
 }

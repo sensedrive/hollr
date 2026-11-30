@@ -1,19 +1,17 @@
 import Foundation
 import VoiceAudioEngine
 
-// hollr-voice: microphone with echo cancellation, speech output and the local model for the desktop app's voice
-// conversation (docs/live-local/SPEC.md §10.2). Commands come as JSON lines on stdin (`m`), events go out as JSON
-// lines on stdout (`ev`). Commands with an `id` get exactly one `{"ev":"result","id",…}` – `value` or `error`.
+// hollr-voice: microphone with echo cancellation and speech output for the desktop app's voice conversation
+// (docs/live-local/SPEC.md §10.2) – audio only, the model runs on the server. Commands come as JSON lines on stdin
+// (`m`), events go out as JSON lines on stdout (`ev`). Commands with an `id` get exactly one
+// `{"ev":"result","id",…}` – `value` or `error`.
 //
-//   start{id} · stop · play{tag,pcm} · flush · duck{on} · played{id,tag}             audio
-//   available{id} · respond{id,req} · turnComplete{id,text,lang} · narrate{id,step,lang}
-//   summarize{id,answer,len,lang} · toolResult{id,result|error}                       model
-//   events: mic{pcm} (16 kHz s16, 20 ms) · tool{id,req,name,args} · error{msg}
+//   start{id} · stop · play{tag,pcm} · flush · duck{on} · played{id,tag}
+//   events: mic{pcm} (16 kHz s16, 20 ms) · error{msg}
 //
 // stdin closing (the app quit or crashed) ends the helper.
 
 let audio = VoiceAudioEngine(onFailure: Wire.error)
-let brain = BrainHost()
 
 func handle(_ msg: [String: Any]) {
     let id = msg["id"] as? Int
@@ -22,7 +20,6 @@ func handle(_ msg: [String: Any]) {
         do {
             try audio.start { frame in Wire.send(["ev": "mic", "pcm": Wire.pcm(frame)]) }
             if let id { Wire.reply(id, nil) }
-            brain.prewarm()
         } catch {
             if let id { Wire.fail(id, error) }
         }
@@ -40,14 +37,12 @@ func handle(_ msg: [String: Any]) {
     case "played":
         guard let id, let tag = msg["tag"] as? UInt64 else { return Wire.error("played: id and tag required") }
         Wire.reply(id, audio.playedSamples(tag: tag))
-    case "available", "respond", "turnComplete", "narrate", "summarize", "toolResult":
-        brain.handle(msg)
     case let other:
         Wire.error("unknown command \(other ?? "–")")
     }
 }
 
-// commands are read on their own thread and handled in order; the model's calls run as tasks (BrainHost)
+// commands are read on their own thread and handled in order
 Thread {
     while let line = readLine(strippingNewline: true) {
         guard !line.isEmpty else { continue }

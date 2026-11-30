@@ -140,7 +140,10 @@
       } catch {}
     });
   });
-  $effect(() => void checkVoice());
+  // the model runs on the chat's server: „Sprechen“ shows when one of them has it
+  $effect(() => {
+    for (const s of servers) void checkVoice(s);
+  });
   let talking = $state(false);
   async function talk() {
     if (talking) return;
@@ -225,7 +228,7 @@
     <button class="add" disabled={!target || adding} onclick={() => void newOne()}>
       <Icon name={adding ? "loader" : "chat-plus"} size={15} spin={adding} /><span>{t("Neuer Chat")}</span>
     </button>
-    {#if useLocalLive()}
+    {#if servers.some(useLocalLive)}
       <button class="add talk" disabled={talking || voiceActive()} title={t("Mit dem zuletzt gewählten Chat sprechen – Live lokal")} onclick={() => void talk()}>
         <Icon name={talking ? "loader" : "mic"} size={15} spin={talking} /><span>{t("Sprechen")}</span>
       </button>

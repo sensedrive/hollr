@@ -33,8 +33,6 @@ fn voice_helper() {
     for watched in ["Package.swift", "Sources"] {
         println!("cargo:rerun-if-changed={}", package.join(watched).display());
     }
-    // Sources/hollr-voice/Brain links here; cargo does not follow the link
-    println!("cargo:rerun-if-changed={}", manifest.join("../../ios/Sources/Hollr/Voice/Brain").display());
 
     // one build directory per target: the Intel DMG is cross-built on the same Apple Silicon runner
     let scratch = package.join(".build").join(&target);

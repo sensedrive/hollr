@@ -1,10 +1,12 @@
-//! On-device voice conversation with an omp session (docs/live-local/SPEC.md). This module holds the interfaces the
-//! platform backends implement: audio with echo cancellation and the local model. macOS talks to the Swift helper
-//! `hollr-voice` (mac.rs), Linux runs webrtc-audio-processing and llama.cpp in-process (linux.rs). The session
-//! (session.rs) runs one conversation with them: listening with Whisper (listen.rs, turn.rs) and speaking with
-//! Phonon or the system voice (speak.rs). The conversation itself (states, fast rules, fillers, progress, the omp
-//! session it talks to) lives in the frontend (desktop/src/lib/voice/).
+//! On-device voice conversation with an omp session (docs/live-local/SPEC.md). This module holds the interfaces:
+//! audio with echo cancellation, which the platforms implement – macOS talks to the Swift helper `hollr-voice`
+//! (mac.rs), Linux runs webrtc-audio-processing in-process (linux.rs) – and the model, which runs on the server of
+//! the bound session for all of them (brain.rs, `hollr gate brain`). The session (session.rs) runs one conversation
+//! with them: listening with Whisper (listen.rs, turn.rs) and speaking with Phonon or the system voice (speak.rs).
+//! The conversation itself (states, fast rules, fillers, progress, the omp session it talks to) lives in the
+//! frontend (desktop/src/lib/voice/).
 
+mod brain;
 #[cfg(target_os = "linux")]
 pub mod linux;
 mod listen;
@@ -37,13 +39,16 @@ pub enum SummaryLength {
 
 /// One round of the conversation as the user really heard it (SPEC §7.3, §8.2).
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BrainTurn {
     pub user: String,
     pub hollr: String,
 }
 
-/// The session state the model sees (SPEC §8.2); text fields already prepared for speech.
+/// The session state the model sees (SPEC §8.2); text fields already prepared for speech. camelCase on the wire to
+/// the server (SPEC §8.5) and from the frontend.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BrainContext {
     pub session_title: String,
     pub status: String,
@@ -59,9 +64,10 @@ pub struct BrainContext {
     pub sessions: Vec<String>,
 }
 
-/// One open question of omp. Indexes are 0-based here like the server's ask; the model's `answer_question` tool
-/// counts from 1 (as spoken: "die zweite") and the brain converts.
+/// One open question of omp. Indexes are 0-based like the session's ask; the model's `answer_question` counts from 1
+/// (as spoken: "die zweite") and the server converts its arguments back before they reach the device.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BrainQuestion {
     pub question: String,
     pub options: Vec<String>,
@@ -70,6 +76,7 @@ pub struct BrainQuestion {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BrainRequest {
     pub utterance: String,
     pub lang: Lang,
@@ -79,6 +86,7 @@ pub struct BrainRequest {
 
 /// A new step while omp works (SPEC §6).
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BrainStep {
     pub phase: Option<String>,
     pub intent: Option<String>,
@@ -104,12 +112,10 @@ pub trait BrainToolCaller: Sync {
     fn call(&self, name: &str, args: serde_json::Value) -> anyhow::Result<String>;
 }
 
-/// The local model (SPEC §8).
+/// The model (SPEC §8): `brain::ServerBrain` over the channel of SPEC §8.5; tool calls go to the frontend.
 pub trait VoiceBrain: Send + Sync {
     /// what Hollr says (empty = nothing); tool calls run through `tools` before it returns
     fn respond(&self, req: BrainRequest, tools: &dyn BrainToolCaller) -> anyhow::Result<String>;
-    /// SPEC §3, within 400 ms; false on timeout
-    fn is_turn_complete(&self, text: &str, lang: Lang) -> bool;
     fn narrate(&self, step: &BrainStep, lang: Lang) -> Option<String>;
     fn summarize(&self, answer: &str, len: SummaryLength, lang: Lang) -> anyhow::Result<String>;
 }

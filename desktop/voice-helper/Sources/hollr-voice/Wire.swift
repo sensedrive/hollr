@@ -1,7 +1,7 @@
 import Foundation
 
-/// The stdout side of the protocol with the app (SPEC §10.2): one JSON object per line. Audio callbacks, the model
-/// and replies write from different threads; one write per line keeps lines whole.
+/// The stdout side of the protocol with the app (SPEC §10.2): one JSON object per line. Audio callbacks and replies
+/// write from different threads; one write per line keeps lines whole.
 enum Wire {
     private static let lock = NSLock()
 
@@ -13,15 +13,9 @@ enum Wire {
         lock.unlock()
     }
 
-    /// `value` may come from generic code as an optional inside `Any` (narrate's `String?`): nil goes out as null
+    /// nil goes out as null
     static func reply(_ id: Int, _ value: Any?) {
-        var value: Any = value ?? NSNull()
-        var mirror = Mirror(reflecting: value)
-        while mirror.displayStyle == .optional {
-            value = mirror.children.first?.value ?? NSNull()
-            mirror = Mirror(reflecting: value)
-        }
-        send(["ev": "result", "id": id, "value": value])
+        send(["ev": "result", "id": id, "value": value ?? NSNull()])
     }
 
     static func fail(_ id: Int, _ error: Error) {

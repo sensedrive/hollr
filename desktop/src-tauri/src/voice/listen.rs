@@ -3,7 +3,7 @@
 //! words that confirm a barge-in and the text a turn ends with. Mirrors the iOS Listener (Voice/Listener.swift).
 //!
 //! `Core` is the logic, clocked by the audio itself (20 ms frames), so tests drive it frame by frame; `Listening`
-//! runs it on a thread with Whisper on a second one and the brain's turn check (≤ 400 ms) on short-lived ones.
+//! runs it on a thread with Whisper on a second one.
 
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -125,8 +125,6 @@ pub enum Out {
     Turn { text: String, lang: Lang },
     /// transcribe the utterance's audio so far (`upto` samples)
     Transcribe { utt: u64, upto: usize, samples: Vec<f32> },
-    /// SPEC §3.2: the brain decides whether an uncertain end is one
-    Judge { utt: u64, round: u64, text: String, lang: Lang },
 }
 
 struct Utterance {
@@ -150,9 +148,6 @@ struct Utterance {
     check: bool,
     /// turnMaxSilenceMs passed: any text ends the turn
     forced: bool,
-    /// bumped when speech resumes: a judgement asked for before is void
-    round: u64,
-    judging: bool,
 }
 
 pub struct Core {
@@ -186,10 +181,8 @@ impl Core {
             u.frames += 1;
             if change == Some(Change::Onset) {
                 u.voiced_run = 0;
-                u.round += 1;
                 u.check = false;
                 u.forced = false;
-                u.judging = false;
                 out.push(Out::Onset);
             }
         } else if change == Some(Change::Onset) {
@@ -211,8 +204,6 @@ impl Core {
                 words: false,
                 check: false,
                 forced: false,
-                round: 0,
-                judging: false,
             });
             out.push(Out::Onset);
         }
@@ -291,12 +282,10 @@ impl Core {
         out
     }
 
-    /// SPEC §3 once the text covers everything said: empty → listen on, sure → turn, uncertain → the brain.
+    /// SPEC §3 once the text covers everything said: empty → listen on, sure → turn, uncertain (it ends on "und",
+    /// "äh") → listen on until the user goes on or turnMaxSilenceMs makes it sure.
     fn check(&mut self, out: &mut Vec<Out>) {
         let Some(u) = self.open.as_mut() else { return };
-        if u.judging {
-            return;
-        }
         if u.upto < u.loud_end {
             Self::request(u, out);
             return;
@@ -308,24 +297,9 @@ impl Core {
                     self.open = None;
                 }
             }
-            TurnEnd::Uncertain if !u.forced => {
-                u.judging = true;
-                out.push(Out::Judge { utt: u.id, round: u.round, text: u.text.clone(), lang: u.lang });
-            }
+            TurnEnd::Uncertain if !u.forced => {}
             _ => self.close(out),
         }
-    }
-
-    /// The brain's answer for an uncertain end; void if the user spoke on since.
-    pub fn judged(&mut self, utt: u64, round: u64, complete: bool) -> Vec<Out> {
-        let mut out = Vec::new();
-        let Some(u) = self.open.as_mut().filter(|u| u.id == utt && u.round == round && u.judging) else { return out };
-        u.judging = false;
-        // "fertig" → closeTurn(); not finished stays open until the user goes on or turnMaxSilenceMs
-        if complete || u.forced {
-            self.close(&mut out);
-        }
-        out
     }
 
     fn close(&mut self, out: &mut Vec<Out>) {
@@ -359,7 +333,6 @@ impl Core {
 enum Msg {
     Frame(Vec<f32>),
     Heard { utt: u64, upto: usize, text: String, lang: Lang },
-    Judged { utt: u64, round: u64, complete: bool },
     Mute(bool),
     Stop,
 }
@@ -368,8 +341,6 @@ enum Msg {
 pub struct Hooks {
     pub emit: Emit,
     pub speaker: Arc<Speaker>,
-    /// SPEC §3.2 within 400 ms (false on timeout, or while the brain is still loading)
-    pub judge: Arc<dyn Fn(&str, Lang) -> bool + Send + Sync>,
 }
 
 pub struct ListenOptions {
@@ -414,8 +385,7 @@ impl Listening {
         let lock = Arc::new(Mutex::new(turn::LangLock::new(&options.language, lang)));
         let locked = lock.clone();
         let whisper = std::thread::Builder::new().name("voice-whisper".into()).spawn(move || whisper(state, options, work_rx, heard, locked))?;
-        let judged = self.tx.clone();
-        let listen = std::thread::Builder::new().name("voice-listen".into()).spawn(move || run(Core::new(lang), rx, judged, work_tx, hooks, lock))?;
+        let listen = std::thread::Builder::new().name("voice-listen".into()).spawn(move || run(Core::new(lang), rx, work_tx, hooks, lock))?;
         *self.threads.lock().unwrap() = vec![listen, whisper];
         Ok(())
     }
@@ -433,7 +403,7 @@ impl Listening {
     }
 }
 
-fn run(mut core: Core, rx: Receiver<Msg>, back: Sender<Msg>, work: Sender<(u64, usize, Vec<f32>)>, hooks: Hooks, lock: Arc<Mutex<turn::LangLock>>) {
+fn run(mut core: Core, rx: Receiver<Msg>, work: Sender<(u64, usize, Vec<f32>)>, hooks: Hooks, lock: Arc<Mutex<turn::LangLock>>) {
     let mut pending: Vec<f32> = Vec::new();
     let mut muted = false;
     // the utterance that began while Hollr spoke (or just after): its words may be Hollr's own echo
@@ -473,7 +443,6 @@ fn run(mut core: Core, rx: Receiver<Msg>, back: Sender<Msg>, work: Sender<(u64, 
                 outs
             }
             Msg::Heard { utt, upto, text, lang } => core.transcribed(utt, upto, text, lang),
-            Msg::Judged { utt, round, complete } => core.judged(utt, round, complete),
         };
         for out in outs {
             match out {
@@ -502,13 +471,6 @@ fn run(mut core: Core, rx: Receiver<Msg>, back: Sender<Msg>, work: Sender<(u64, 
                 }
                 Out::Transcribe { utt, upto, samples } => {
                     let _ = work.send((utt, upto, samples));
-                }
-                Out::Judge { utt, round, text, lang } => {
-                    let (judge, back) = (hooks.judge.clone(), back.clone());
-                    std::thread::spawn(move || {
-                        let complete = judge(&text, lang);
-                        let _ = back.send(Msg::Judged { utt, round, complete });
-                    });
                 }
             }
         }
@@ -614,62 +576,35 @@ mod tests {
     }
 
     #[test]
-    fn uncertain_end_asks_the_brain_and_closes_on_yes() {
+    fn uncertain_end_waits_for_max_silence() {
         let mut core = Core::new(Lang::De);
         settle(&mut core);
         let mut frames = voice(30);
-        frames.extend(noise(40, 0.002));
-        let log = drive(&mut core, frames, 0, "Bau die Chatliste und");
-        let judge = log.iter().find_map(|(_, o)| match o {
-            Out::Judge { utt, round, text, .. } => Some((*utt, *round, text.clone())),
-            _ => None,
-        });
-        let (utt, round, text) = judge.expect("uncertain → brain");
-        assert_eq!(text, "Bau die Chatliste und");
-        assert!(!log.iter().any(|(_, o)| matches!(o, Out::Turn { .. })));
-        assert_eq!(core.judged(utt, round, true), vec![Out::Turn { text, lang: Lang::De }]);
+        frames.extend(noise(60, 0.002));
+        let log = drive(&mut core, frames, 0, "Nimm die zweite Option, äh,");
+        // past turnSilenceMs, short of turnMaxSilenceMs: still open
+        assert!(!log.iter().any(|(_, o)| matches!(o, Out::Turn { .. })), "{log:?}");
+        let log = drive(&mut core, noise(60, 0.002), 90, "Nimm die zweite Option, äh,");
+        let (at, turn) = log.iter().find(|(_, o)| matches!(o, Out::Turn { .. })).expect("turnMaxSilenceMs ends it");
+        assert_eq!(*turn, Out::Turn { text: "Nimm die zweite Option, äh,".into(), lang: Lang::De });
+        let silence_ms = (at - 29) * FRAME_MS;
+        assert!((TURN_MAX_SILENCE_MS..TURN_MAX_SILENCE_MS + 100).contains(&silence_ms), "turn after {silence_ms} ms of silence");
     }
 
     #[test]
-    fn not_finished_waits_for_more_and_the_next_end_carries_all() {
+    fn speech_after_an_uncertain_end_carries_the_whole_text() {
         let mut core = Core::new(Lang::De);
         settle(&mut core);
         let mut frames = voice(30);
-        frames.extend(noise(40, 0.002));
+        frames.extend(noise(60, 0.002));
         let log = drive(&mut core, frames, 0, "Bau die Chatliste und");
-        let (utt, round) = log.iter().find_map(|(_, o)| if let Out::Judge { utt, round, .. } = o { Some((*utt, *round)) } else { None }).unwrap();
-        assert!(core.judged(utt, round, false).is_empty());
+        assert!(!log.iter().any(|(_, o)| matches!(o, Out::Turn { .. })));
         let mut more = voice(30);
         more.extend(noise(50, 0.002));
         let log = drive(&mut core, more, 0, "Bau die Chatliste und das Archiv.");
         let turns: Vec<_> = log.iter().filter(|(_, o)| matches!(o, Out::Turn { .. })).collect();
         assert_eq!(turns.len(), 1);
         assert_eq!(turns[0].1, Out::Turn { text: "Bau die Chatliste und das Archiv.".into(), lang: Lang::De });
-    }
-
-    #[test]
-    fn late_judgement_after_more_speech_is_void_and_max_silence_ends_anyway() {
-        let mut core = Core::new(Lang::De);
-        settle(&mut core);
-        let mut frames = voice(30);
-        frames.extend(noise(40, 0.002));
-        let log = drive(&mut core, frames, 0, "Nimm die zweite Option, äh,");
-        let (utt, round) = log.iter().find_map(|(_, o)| if let Out::Judge { utt, round, .. } = o { Some((*utt, *round)) } else { None }).unwrap();
-        // the user goes on before the brain answers: its "yes" no longer counts
-        drive(&mut core, voice(10), 0, "Nimm die zweite Option, äh,");
-        assert!(core.judged(utt, round, true).is_empty());
-        // still ending on "äh": the brain says no, and after 2 s of silence it ends regardless
-        let log = drive(&mut core, noise(50, 0.002), 0, "Nimm die zweite Option, äh,");
-        let (utt, round) = log.iter().find_map(|(_, o)| if let Out::Judge { utt, round, .. } = o { Some((*utt, *round)) } else { None }).unwrap();
-        assert!(core.judged(utt, round, false).is_empty());
-        let log = drive(&mut core, noise(70, 0.002), 0, "Nimm die zweite Option, äh,");
-        assert!(log.iter().any(|(_, o)| matches!(o, Out::Turn { .. })), "turnMaxSilenceMs ends it: {log:?}");
-        // a judgement still out when turnMaxSilenceMs passes: its "no" ends the turn too
-        let mut frames = voice(30);
-        frames.extend(noise(110, 0.002));
-        let log = drive(&mut core, frames, 0, "Bau das und");
-        let (utt, round) = log.iter().find_map(|(_, o)| if let Out::Judge { utt, round, .. } = o { Some((*utt, *round)) } else { None }).unwrap();
-        assert_eq!(core.judged(utt, round, false), vec![Out::Turn { text: "Bau das und".into(), lang: Lang::De }]);
     }
 
     #[test]
@@ -680,7 +615,7 @@ mod tests {
         frames.extend(noise(120, 0.002));
         let log = drive(&mut core, frames, 0, "");
         assert!(log.iter().any(|(_, o)| *o == Out::Onset));
-        assert!(!log.iter().any(|(_, o)| matches!(o, Out::Turn { .. } | Out::Words(_) | Out::Judge { .. })));
+        assert!(!log.iter().any(|(_, o)| matches!(o, Out::Turn { .. } | Out::Words(_))));
         assert!(core.open.is_none(), "forgotten after turnMaxSilenceMs");
     }
 

@@ -27,9 +27,9 @@ bun run tauri build                                            # Linux: deb, rpm
 bun run tauri build --bundles dmg --target aarch64-apple-darwin  # macOS DMG (ad-hoc signed)
 ```
 
-On macOS every cargo build also builds the Swift helper `hollr-voice` (`voice-helper/`, needs Xcode 16+, the model
-part the macOS 26 SDK): microphone with echo cancellation, speech output and Apple's on-device model for the local
-voice conversation. It is bundled as a sidecar next to the app binary. `cd voice-helper && swift run -c release
+On macOS every cargo build also builds the Swift helper `hollr-voice` (`voice-helper/`, needs Xcode 16+): microphone
+with echo cancellation and speech output for the local voice conversation, whose model runs on the server (`hollr
+gate brain`). It is bundled as a sidecar next to the app binary. `cd voice-helper && swift run -c release
 voice-check` measures it on a real Mac (mic frames, echo cancellation, duck latency – with the built-in speaker as
 output).
 

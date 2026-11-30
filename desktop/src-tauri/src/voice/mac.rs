@@ -1,9 +1,7 @@
 //! macOS backend: the Swift helper `hollr-voice` (desktop/voice-helper/, bundled as a Tauri sidecar next to the app
-//! binary) runs the microphone with the system's echo cancellation, the speaker it cancels and Apple's on-device
-//! model. One helper process serves both `MacAudio` and `MacBrain`. Protocol (SPEC §10.2): JSON lines, commands
-//! `{"m":…}` on its stdin, events `{"ev":…}` on its stdout; a command with an `id` gets exactly one
-//! `{"ev":"result","id",value|error}`. The model's tool calls come as `{"ev":"tool","id","req","name","args"}`
-//! (`req` = the `respond` they belong to) and are answered with `{"m":"toolResult","id",result|error}`.
+//! binary) runs the microphone with the system's echo cancellation and the speaker it cancels – audio only, the model
+//! runs on the server (brain.rs). Protocol (SPEC §10.2): JSON lines, commands `{"m":…}` on its stdin, events
+//! `{"ev":…}` on its stdout; a command with an `id` gets exactly one `{"ev":"result","id",value|error}`.
 //!
 //! The helper crashing fails the calls in flight; the next call starts a new one, and a running microphone is
 //! restarted at once (unless it keeps crashing).
@@ -22,21 +20,12 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::{json, Value};
 
-use super::{BrainRequest, BrainStep, BrainToolCaller, Lang, SummaryLength, VoiceAudio, VoiceBrain};
+use super::VoiceAudio;
 
 /// voice processing takes ~2 s to come up on a MacBook
 const START_TIMEOUT: Duration = Duration::from_secs(10);
-/// SPEC §3 / §8.4: isTurnComplete within 400 ms, else "not finished"
-const TURN_TIMEOUT: Duration = Duration::from_millis(400);
-/// an utterance's answer, tool calls included (SPEC §2: 1.5 s for actions, 2.5 s in words – this only ends a hang)
-const RESPOND_TIMEOUT: Duration = Duration::from_secs(8);
-/// SPEC §6: after a second the conversation says its template sentence
-const NARRATE_TIMEOUT: Duration = Duration::from_secs(1);
-const SUMMARIZE_TIMEOUT: Duration = Duration::from_secs(6);
 /// asked during barge-in; the helper answers from memory
 const PLAYED_TIMEOUT: Duration = Duration::from_millis(250);
-/// the first `available` loads nothing, it only asks the system
-const AVAILABLE_TIMEOUT: Duration = Duration::from_secs(5);
 /// more crashes than this within `CRASH_WINDOW` and the microphone is not restarted again
 const MAX_RESTARTS: usize = 3;
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
@@ -47,10 +36,7 @@ pub fn bundled_path() -> Result<PathBuf> {
     Ok(exe.with_file_name("hollr-voice"))
 }
 
-enum Reply {
-    Done(Result<Value, String>),
-    Tool { id: Value, name: String, args: Value },
-}
+type Reply = Result<Value, String>;
 
 struct Proc {
     child: Child,
@@ -121,8 +107,8 @@ impl Shared {
         write_line(&mut p.stdin, msg)
     }
 
-    /// A command with `id`; the reply (and, for `respond`, tool calls) arrive on the receiver. The sender is
-    /// dropped when the helper exits, so the receiver never waits for a dead process.
+    /// A command with `id`; the reply arrives on the receiver. The sender is dropped when the helper exits, so the
+    /// receiver never waits for a dead process.
     fn request(self: &Arc<Self>, mut msg: Value, spawn: bool) -> Result<(u64, Receiver<Reply>)> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         msg["id"] = json!(id);
@@ -141,22 +127,16 @@ impl Shared {
     }
 
     /// waits for the result of `request`, at most `timeout`
-    fn call(self: &Arc<Self>, msg: Value, spawn: bool, timeout: Option<Duration>) -> Result<Value> {
+    fn call(self: &Arc<Self>, msg: Value, spawn: bool, timeout: Duration) -> Result<Value> {
         let (id, rx) = self.request(msg, spawn)?;
-        let reply = match timeout {
-            Some(t) => rx.recv_timeout(t).map_err(|e| match e {
-                RecvTimeoutError::Timeout => {
-                    self.pending.lock().unwrap().remove(&id);
-                    anyhow!("hollr-voice did not answer within {} ms", t.as_millis())
-                }
-                RecvTimeoutError::Disconnected => anyhow!("hollr-voice stopped"),
-            })?,
-            None => rx.recv().map_err(|_| anyhow!("hollr-voice stopped"))?,
-        };
-        match reply {
-            Reply::Done(result) => result.map_err(|e| anyhow!(e)),
-            Reply::Tool { .. } => Err(anyhow!("hollr-voice: tool call outside respond")),
-        }
+        let reply = rx.recv_timeout(timeout).map_err(|e| match e {
+            RecvTimeoutError::Timeout => {
+                self.pending.lock().unwrap().remove(&id);
+                anyhow!("hollr-voice did not answer within {} ms", timeout.as_millis())
+            }
+            RecvTimeoutError::Disconnected => anyhow!("hollr-voice stopped"),
+        })?;
+        reply.map_err(|e| anyhow!(e))
     }
 
     fn ensure_running<'a>(self: &Arc<Self>, proc: &'a mut Option<Proc>) -> Result<&'a mut Proc> {
@@ -220,19 +200,7 @@ impl Shared {
                     Some(e) => Err(e.to_string()),
                     None => Ok(msg.get("value").cloned().unwrap_or(Value::Null)),
                 };
-                let _ = tx.send(Reply::Done(result));
-            }
-            Some("tool") => {
-                let tx = msg["req"].as_u64().and_then(|req| self.pending.lock().unwrap().get(&req).map(|(_, tx)| tx.clone()));
-                let tool = Reply::Tool {
-                    id: msg["id"].clone(),
-                    name: msg["name"].as_str().unwrap_or_default().to_string(),
-                    args: msg.get("args").cloned().unwrap_or(json!({})),
-                };
-                // the respond it belongs to is gone (RESPOND_TIMEOUT passed): the model must not wait for an answer forever
-                if tx.is_none_or(|tx| tx.send(tool).is_err()) {
-                    let _ = self.send(&json!({"m": "toolResult", "id": msg["id"], "error": "the request is gone"}), false);
-                }
+                let _ = tx.send(result);
             }
             Some("error") => crate::diag::write(&format!("hollr-voice: {}", msg["msg"].as_str().unwrap_or_default())),
             _ => {}
@@ -272,7 +240,7 @@ impl Shared {
         match self.request(json!({"m": "start"}), true) {
             Ok((_, rx)) => {
                 std::thread::spawn(move || {
-                    if let Ok(Reply::Done(Err(e))) = rx.recv_timeout(START_TIMEOUT) {
+                    if let Ok(Err(e)) = rx.recv_timeout(START_TIMEOUT) {
                         crate::diag::write(&format!("hollr-voice: microphone restart failed: {e}"));
                     }
                 });
@@ -326,7 +294,7 @@ impl VoiceAudio for MacAudio {
         let shared = &self.helper.shared;
         *shared.on_frame.lock().unwrap() = Some(on_frame);
         shared.audio_on.store(true, Ordering::Relaxed);
-        let started = shared.call(json!({"m": "start"}), true, Some(START_TIMEOUT));
+        let started = shared.call(json!({"m": "start"}), true, START_TIMEOUT);
         if started.is_err() {
             shared.audio_on.store(false, Ordering::Relaxed);
             *shared.on_frame.lock().unwrap() = None;
@@ -350,7 +318,7 @@ impl VoiceAudio for MacAudio {
     }
 
     fn played_samples(&self, tag: u64) -> usize {
-        let played = self.helper.shared.call(json!({"m": "played", "tag": tag}), false, Some(PLAYED_TIMEOUT));
+        let played = self.helper.shared.call(json!({"m": "played", "tag": tag}), false, PLAYED_TIMEOUT);
         played.ok().and_then(|v| v.as_u64()).unwrap_or(0) as usize
     }
 
@@ -362,90 +330,15 @@ impl VoiceAudio for MacAudio {
     }
 }
 
-/// Apple's on-device model (macOS 27 with Apple Intelligence) through the helper.
-pub struct MacBrain {
-    helper: Arc<Helper>,
-}
-
-impl MacBrain {
-    pub fn new(helper: Arc<Helper>) -> Self {
-        Self { helper }
-    }
-
-    /// the helper's answer: false before macOS 27, with Apple Intelligence off or the model not downloaded – and without the helper
-    pub fn available(&self) -> bool {
-        let reply = self.helper.shared.call(json!({"m": "available"}), true, Some(AVAILABLE_TIMEOUT));
-        reply.map(|v| v.as_bool() == Some(true)).unwrap_or_else(|e| {
-            crate::diag::write(&format!("hollr-voice available: {e:#}"));
-            false
-        })
-    }
-}
-
-impl VoiceBrain for MacBrain {
-    fn respond(&self, req: BrainRequest, tools: &dyn BrainToolCaller) -> Result<String> {
-        let shared = &self.helper.shared;
-        let (id, rx) = shared.request(json!({"m": "respond", "req": req}), true)?;
-        let deadline = Instant::now() + RESPOND_TIMEOUT;
-        loop {
-            let reply = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).map_err(|e| match e {
-                RecvTimeoutError::Timeout => {
-                    // its late tool calls get an error (the "tool" event finds no request)
-                    shared.pending.lock().unwrap().remove(&id);
-                    anyhow!("hollr-voice did not answer within {} s", RESPOND_TIMEOUT.as_secs())
-                }
-                RecvTimeoutError::Disconnected => anyhow!("hollr-voice stopped"),
-            })?;
-            match reply {
-                Reply::Done(result) => {
-                    let value = result.map_err(|e| anyhow!(e))?;
-                    return Ok(value.as_str().unwrap_or_default().to_string());
-                }
-                Reply::Tool { id, name, args } => {
-                    let answer = match tools.call(&name, args) {
-                        Ok(result) => json!({"m": "toolResult", "id": id, "result": result}),
-                        Err(e) => json!({"m": "toolResult", "id": id, "error": format!("{e:#}")}),
-                    };
-                    shared.send(&answer, false)?;
-                }
-            }
-        }
-    }
-
-    fn is_turn_complete(&self, text: &str, lang: Lang) -> bool {
-        let msg = json!({"m": "turnComplete", "text": text, "lang": lang});
-        let reply = self.helper.shared.call(msg, true, Some(TURN_TIMEOUT));
-        reply.ok().and_then(|v| v.as_bool()).unwrap_or(false)
-    }
-
-    fn narrate(&self, step: &BrainStep, lang: Lang) -> Option<String> {
-        let msg = json!({"m": "narrate", "step": step, "lang": lang});
-        match self.helper.shared.call(msg, true, Some(NARRATE_TIMEOUT)) {
-            Ok(v) => v.as_str().filter(|s| !s.trim().is_empty()).map(str::to_string),
-            Err(e) => {
-                crate::diag::write(&format!("hollr-voice narrate: {e:#}"));
-                None
-            }
-        }
-    }
-
-    fn summarize(&self, answer: &str, len: SummaryLength, lang: Lang) -> Result<String> {
-        let msg = json!({"m": "summarize", "answer": answer, "len": len, "lang": lang});
-        let value = self.helper.shared.call(msg, true, Some(SUMMARIZE_TIMEOUT))?;
-        value.as_str().map(str::to_string).ok_or_else(|| anyhow!("hollr-voice summarize: no text"))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::voice::BrainContext;
     use std::os::unix::fs::PermissionsExt;
 
-    /// Stands in for hollr-voice: answers every command, logs each start (pid) to `spawns`, crashes on the
-    /// utterance "crash" and answers turnComplete for "slow" too late.
+    /// Stands in for hollr-voice: answers every command, logs each start (pid) to `spawns` and crashes when asked
+    /// for the played samples of tag 99.
     const FAKE: &str = r#"#!/usr/bin/env python3
-import base64, json, os, sys, time
+import base64, json, os, sys
 with open(sys.argv[0] + ".spawns", "a") as f:
     f.write("%d\n" % os.getpid())
 def out(m):
@@ -460,29 +353,9 @@ for line in sys.stdin:
     elif c == "play":
         played[m["tag"]] = played.get(m["tag"], 0) + len(base64.b64decode(m["pcm"])) // 2
     elif c == "played":
-        out({"ev": "result", "id": i, "value": played.get(m["tag"], 0)})
-    elif c == "available":
-        out({"ev": "result", "id": i, "value": True})
-    elif c == "respond":
-        u = m["req"]["utterance"]
-        if u == "crash":
+        if m["tag"] == 99:
             os._exit(3)
-        out({"ev": "tool", "id": 7, "req": i, "name": "get_status", "args": {"u": u}})
-        r = json.loads(sys.stdin.readline())
-        assert r["m"] == "toolResult" and r["id"] == 7
-        out({"ev": "result", "id": i, "value": "Stand: " + r.get("result", "Fehler " + r.get("error", ""))})
-    elif c == "turnComplete":
-        if m["text"] == "slow":
-            time.sleep(1)
-        out({"ev": "result", "id": i, "value": m["text"].endswith(".")})
-    elif c == "narrate":
-        p = m["step"]["phase"]
-        out({"ev": "result", "id": i, "value": None if p is None else "Jetzt: %s." % p})
-    elif c == "summarize":
-        if m["len"] != "short":
-            out({"ev": "result", "id": i, "error": "nur kurz"})
-        else:
-            out({"ev": "result", "id": i, "value": m["answer"][:5] + "|" + m["lang"]})
+        out({"ev": "result", "id": i, "value": played.get(m["tag"], 0)})
 "#;
 
     struct Fake {
@@ -525,49 +398,6 @@ for line in sys.stdin:
         }
     }
 
-    fn request(utterance: &str) -> BrainRequest {
-        BrainRequest { utterance: utterance.into(), lang: Lang::De, context: BrainContext::default(), memory: vec![] }
-    }
-
-    struct Tools(Mutex<Vec<(String, Value)>>);
-
-    impl BrainToolCaller for Tools {
-        fn call(&self, name: &str, args: Value) -> Result<String> {
-            self.0.lock().unwrap().push((name.to_string(), args));
-            Ok("omp arbeitet".into())
-        }
-    }
-
-    #[test]
-    fn requests_get_their_answers() {
-        let fake = Fake::new("calls");
-        let brain = MacBrain::new(Helper::new(fake.path.clone()));
-        assert!(brain.available());
-        assert_eq!(brain.summarize("Alles erledigt", SummaryLength::Short, Lang::En).unwrap(), "Alles|en");
-        assert_eq!(brain.summarize("x", SummaryLength::Medium, Lang::De).unwrap_err().to_string(), "nur kurz");
-        assert_eq!(brain.narrate(&BrainStep { phase: Some("Tests".into()), intent: None }, Lang::De).as_deref(), Some("Jetzt: Tests."));
-        assert_eq!(brain.narrate(&BrainStep { phase: None, intent: None }, Lang::De), None);
-        assert!(brain.is_turn_complete("Mach das.", Lang::De));
-        assert!(!brain.is_turn_complete("und dann", Lang::De));
-        // too late counts as "not finished" – and the late answer must not confuse the next call
-        let t = Instant::now();
-        assert!(!brain.is_turn_complete("slow", Lang::De));
-        assert!(t.elapsed() < Duration::from_millis(600));
-        // the fake answers one at a time: let the late answer arrive, it goes nowhere
-        std::thread::sleep(Duration::from_millis(700));
-        assert!(brain.is_turn_complete("Fertig.", Lang::De));
-        assert_eq!(fake.spawns().len(), 1);
-    }
-
-    #[test]
-    fn tool_calls_go_through_the_caller() {
-        let fake = Fake::new("tools");
-        let brain = MacBrain::new(Helper::new(fake.path.clone()));
-        let tools = Tools(Mutex::new(vec![]));
-        assert_eq!(brain.respond(request("wie weit?"), &tools).unwrap(), "Stand: omp arbeitet");
-        assert_eq!(*tools.0.lock().unwrap(), vec![("get_status".to_string(), json!({"u": "wie weit?"}))]);
-    }
-
     #[test]
     fn audio_frames_and_playback() {
         let fake = Fake::new("audio");
@@ -594,29 +424,27 @@ for line in sys.stdin:
         let fake = Fake::new("crash");
         let helper = Helper::new(fake.path.clone());
         let mut audio = MacAudio::new(helper.clone());
-        let brain = MacBrain::new(helper.clone());
         let frames = Arc::new(Mutex::new(0usize));
         let sink = frames.clone();
         audio.start(Box::new(move |_| *sink.lock().unwrap() += 1)).unwrap();
         until("mic frames", || *frames.lock().unwrap() == 3);
-        let tools = Tools(Mutex::new(vec![]));
-        assert_eq!(brain.respond(request("crash"), &tools).unwrap_err().to_string(), "hollr-voice stopped");
-        // a new helper with the microphone running again, and the model answers
+        assert_eq!(audio.played_samples(99), 0);
+        // a new helper with the microphone running again, and it answers
         until("restart", || *frames.lock().unwrap() == 6);
-        assert_eq!(brain.respond(request("und?"), &tools).unwrap(), "Stand: omp arbeitet");
+        audio.enqueue(&[0; 10], 5);
+        assert_eq!(audio.played_samples(5), 10);
         let spawns = fake.spawns();
         assert_eq!(spawns.len(), 2);
         assert!(!alive(spawns[0]));
 
         // dropping the last handle ends the helper
-        drop((audio, brain, helper));
+        drop((audio, helper));
         until("helper exit", || !alive(spawns[1]));
     }
 
     #[test]
-    fn missing_helper_is_not_available() {
-        let brain = MacBrain::new(Helper::new(PathBuf::from("/nonexistent/hollr-voice")));
-        assert!(!brain.available());
-        assert!(brain.summarize("x", SummaryLength::Short, Lang::De).is_err());
+    fn missing_helper_fails_the_start() {
+        let mut audio = MacAudio::new(Helper::new(PathBuf::from("/nonexistent/hollr-voice")));
+        assert!(audio.start(Box::new(|_| {})).is_err());
     }
 }
