@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 87,
+    version: "0.60.2",
+    date: "30.11.2026",
+    items: [
+      { icon: ">_", text: "Helles Terminal: zu blasser Text (hellgrün, graue Pfade, die Eingabe) wird dunkler gezeichnet und ist lesbar." },
+    ],
+  },
+  {
     build: 86,
     version: "0.60.1",
     date: "30.11.2026",
