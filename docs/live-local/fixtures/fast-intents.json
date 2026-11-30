@@ -1,0 +1,38 @@
+{
+  "maxWordsForShortIntents": 6,
+  "rules": {
+    "de": {
+      "stop_agent": { "exact": [], "prefix": ["stopp hör auf", "stop hör auf", "hör auf damit", "brich ab", "abbrechen", "stopp alles", "stopp abbrechen"] },
+      "stop": { "exact": ["stopp", "stop", "halt", "warte", "moment", "ruhe", "pst", "sei still", "warte mal", "stopp bitte"], "prefix": [] },
+      "end_call": { "exact": ["ende", "danke das wars", "danke das war's", "das wars", "das war's", "tschüss", "auflegen", "gespräch beenden", "danke tschüss"], "prefix": [] },
+      "mute": { "exact": ["stumm", "mikro aus", "mikrofon aus", "stummschalten"], "prefix": [] },
+      "details": { "exact": ["lies vor", "details", "lies alles vor", "mehr details", "lies die antwort vor", "ganz vorlesen"], "prefix": [] }
+    },
+    "en": {
+      "stop_agent": { "exact": [], "prefix": ["stop cancel", "cancel that", "abort", "stop everything", "stop the agent"] },
+      "stop": { "exact": ["stop", "wait", "hold on", "quiet", "shush", "be quiet"], "prefix": [] },
+      "end_call": { "exact": ["end", "thanks thats it", "thanks that's it", "thats all", "that's all", "bye", "goodbye", "hang up", "end call"], "prefix": [] },
+      "mute": { "exact": ["mute", "mic off", "mute mic"], "prefix": [] },
+      "details": { "exact": ["read it", "details", "read it all", "more details", "read the answer"], "prefix": [] }
+    }
+  },
+  "order": ["stop_agent", "end_call", "mute", "details", "stop"],
+  "cases": [
+    { "lang": "de", "text": "Stopp!", "expect": "stop" },
+    { "lang": "de", "text": "Warte.", "expect": "stop" },
+    { "lang": "de", "text": "Stopp, hör auf damit.", "expect": "stop_agent" },
+    { "lang": "de", "text": "Brich ab, das ist falsch.", "expect": "stop_agent" },
+    { "lang": "de", "text": "Danke, das war's.", "expect": "end_call" },
+    { "lang": "de", "text": "Tschüss", "expect": "end_call" },
+    { "lang": "de", "text": "Mikro aus", "expect": "mute" },
+    { "lang": "de", "text": "Lies vor", "expect": "details" },
+    { "lang": "de", "text": "Warte, nimm lieber die Variante mit dem Archiv und den Tests zuerst", "expect": "none" },
+    { "lang": "de", "text": "Wie weit bist du?", "expect": "none" },
+    { "lang": "de", "text": "Stopp das ist falsch nimm lieber die andere Datei", "expect": "none" },
+    { "lang": "en", "text": "Stop.", "expect": "stop" },
+    { "lang": "en", "text": "Cancel that, wrong file.", "expect": "stop_agent" },
+    { "lang": "en", "text": "Thanks, that's it.", "expect": "end_call" },
+    { "lang": "en", "text": "Read it.", "expect": "details" },
+    { "lang": "en", "text": "Run the tests again please", "expect": "none" }
+  ]
+}
