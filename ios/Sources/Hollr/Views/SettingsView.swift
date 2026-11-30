@@ -6,6 +6,8 @@ struct SettingsView: View {
     @Environment(ServerStore.self) private var store
     @AppStorage(AppLock.key) private var lockEnabled = false
     @AppStorage(TextScale.key) private var scaleIndex = TextScale.system
+    /// Gesprächs-Test (local voice conversation on a real device): long press on „Build“ shows/hides it
+    @AppStorage("conversationLab") private var conversationLab = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showSpeech = UserDefaults.standard.string(forKey: "hollrTab") == "speech"
 
@@ -124,6 +126,12 @@ struct SettingsView: View {
                     Text(verbatim: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")
                         .font(Typo.monoSmall).foregroundStyle(Theme.muted)
                 } label: { Text("Build") }
+                    .onLongPressGesture { conversationLab.toggle() }
+                if conversationLab {
+                    NavigationLink { ConversationLabView() } label: {
+                        Label("Gesprächs-Test", systemImage: "mic")
+                    }
+                }
             } header: {
                 SectionHeader(title: String(localized: "Über"))
             }

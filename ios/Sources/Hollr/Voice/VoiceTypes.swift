@@ -41,6 +41,9 @@ protocol ListeningEngine: AnyObject {
     func start(language: VoiceLanguage?) async throws
     func stop() async
     func setMuted(_ muted: Bool)
+    /// After `turnEnded(certain: false)` the utterance stays open (more speech continues it, else a certain end with
+    /// the same text follows at turnMaxSilenceMs). The brain judged it complete: start a new one, no follow-up end.
+    func closeTurn()
 }
 
 /// How much of an utterance the user really heard before it was cut off.

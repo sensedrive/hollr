@@ -136,7 +136,12 @@ targets:
   HollrTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests/HollrTests]
+    sources:
+      - Tests/HollrTests
+      # the shared test data of the local voice conversation (docs/live-local/SPEC.md), as the folder `fixtures`
+      - path: ../docs/live-local/fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Hollr
     settings:

@@ -666,7 +666,13 @@ actor ParakeetCache {
 
     func isLoaded(_ model: String) -> Bool { loaded?.model == model }
 
+    /// a live conversation listens with the model: background and memory warnings must not take it away (SPEC §13)
+    private var pins = 0
+    func pin() { pins += 1 }
+    func unpin() { pins = max(0, pins - 1) }
+
     func unload() {
+        guard pins == 0 else { return }
         loaded = nil
         loading = nil
         boosting = nil
@@ -701,7 +707,14 @@ actor WhisperCache {
 
     func transcribe(_ samples: [Float], model: String, folder: String, language: String, vocabulary: [String],
                     context: String = "", fallbacks: Int, vad: Bool) async throws -> String {
-        guard samples.count > 8_000 else { return "" }
+        try await recognise(samples, model: model, folder: folder, language: language, vocabulary: vocabulary,
+                            context: context, fallbacks: fallbacks, vad: vad).text
+    }
+
+    /// `transcribe` plus the language Whisper heard – the live conversation answers in it (SPEC §9)
+    func recognise(_ samples: [Float], model: String, folder: String, language: String, vocabulary: [String],
+                   context: String = "", fallbacks: Int, vad: Bool) async throws -> (text: String, language: String?) {
+        guard samples.count > 8_000 else { return ("", nil) }
         let kit = try await kit(model: model, folder: folder)
         var prompt: [Int]?
         if (!vocabulary.isEmpty || !context.isEmpty), let tok = kit.tokenizer {
@@ -714,11 +727,11 @@ actor WhisperCache {
         let auto = language == "auto"
         if samples.count > 30 * 16_000 { prompt = nil } // long audio: VAD chunks without prompt
         if silentWithPrompt.contains(model) { prompt = nil }
-        let text = try await decode(kit, samples, language: auto ? nil : language, prompt: prompt, fallbacks: fallbacks, vad: vad)
-        guard text.trimmingCharacters(in: .whitespaces).isEmpty, prompt != nil else { return text }
+        let heard = try await decode(kit, samples, language: auto ? nil : language, prompt: prompt, fallbacks: fallbacks, vad: vad)
+        guard heard.text.trimmingCharacters(in: .whitespaces).isEmpty, prompt != nil else { return heard }
         // nothing with a prompt: try once without – if that hears something, this model can't take prompts
         let plain = try await decode(kit, samples, language: auto ? nil : language, prompt: nil, fallbacks: fallbacks, vad: vad)
-        if !plain.trimmingCharacters(in: .whitespaces).isEmpty {
+        if !plain.text.trimmingCharacters(in: .whitespaces).isEmpty {
             silentWithPrompt.insert(model)
             HollrLog.info("whisper: \(model) is silent with a prompt – transcribing without")
         }
@@ -726,7 +739,7 @@ actor WhisperCache {
     }
 
     private func decode(_ kit: WhisperKit, _ samples: [Float], language: String?, prompt: [Int]?, fallbacks: Int,
-                        vad: Bool) async throws -> String {
+                        vad: Bool) async throws -> (text: String, language: String?) {
         let options = DecodingOptions(
             task: .transcribe, language: language,
             temperatureFallbackCount: fallbacks, usePrefillPrompt: language != nil, detectLanguage: language == nil,
@@ -735,12 +748,18 @@ actor WhisperCache {
             chunkingStrategy: vad && (prompt == nil || samples.count > 30 * 16_000) ? .vad : ChunkingStrategy.none
         )
         let results: [TranscriptionResult] = try await kit.transcribe(audioArray: samples, decodeOptions: options)
-        return results.map(\.text).joined(separator: " ")
+        return (results.map(\.text).joined(separator: " "), results.first?.language)
     }
 
     func isLoaded(_ model: String) -> Bool { current?.model == model }
 
+    /// a live conversation listens with the model: background and memory warnings must not take it away (SPEC §13)
+    private var pins = 0
+    func pin() { pins += 1 }
+    func unpin() { pins = max(0, pins - 1) }
+
     func unload() {
+        guard pins == 0 else { return }
         current = nil
         loading = nil
     }
