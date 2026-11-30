@@ -6,7 +6,7 @@ enum HIcon: String, CaseIterable {
     case plus, x, check, grid, search, sliders, branch, globe, info, maximize, more, terminal, paperclip, mic
     case arrowUp, refresh, pencil, file, chevronRight, chevronDown, chevronLeft, alert, message, reply, activity
     case server, cpu, folder, help, wifiOff, corner, list, sun, lock, copy, external, volume, pause, trash, stop
-    case sparkle, bell, key, image, eyeSlash
+    case sparkle, bell, key, image, eyeSlash, chats, pin, pinSlash
 
     var symbol: String {
         switch self {
@@ -55,6 +55,9 @@ enum HIcon: String, CaseIterable {
         case .key: return "key"
         case .image: return "photo"
         case .eyeSlash: return "eye.slash"
+        case .chats: return "bubble.left.and.bubble.right"
+        case .pin: return "pin"
+        case .pinSlash: return "pin.slash"
         }
     }
 }

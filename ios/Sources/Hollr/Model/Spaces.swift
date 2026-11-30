@@ -30,13 +30,13 @@ struct Space: Codable, Identifiable, Hashable {
     var missing: Bool? = nil
     /// taken off the apps' lists with „Verstecken“ (kept on the server, same on every device); older servers don't send it
     var hidden: Bool? = nil
-    /// opened by Hollr: "sandcastle" / "grill" for a run or a grill (listed apart), "chat" for the Chats workspace (its own
-    /// section); older servers don't send it
+    /// opened by Hollr: "sandcastle" / "grill" for a run or a grill (listed apart), "chat" for the Chats workspace (the
+    /// Chats tab); older servers don't send it
     var origin: String? = nil
 
     var folder: String { root.split(separator: "/").last.map(String.init) ?? root }
     var isHidden: Bool { hidden == true }
-    /// the Chats workspace: omp chats without a project, shown in the Chats section instead of the spaces
+    /// the Chats workspace: omp chats without a project, shown in the Chats tab instead of the spaces
     var isChats: Bool { origin == "chat" }
 }
 

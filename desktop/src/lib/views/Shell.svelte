@@ -10,6 +10,7 @@
     serverById, tabName,
   } from "$lib/store.svelte";
   import SpacesSidebar from "$lib/components/SpacesSidebar.svelte";
+  import ChatList from "$lib/components/ChatList.svelte";
   import WorkspaceTabs from "$lib/components/WorkspaceTabs.svelte";
   import ServerTabs from "$lib/components/ServerTabs.svelte";
   import LivePill from "$lib/components/LivePill.svelte";
@@ -178,6 +179,16 @@
   });
   const mod = navigator.platform.toLowerCase().includes("mac") ? "⌘" : "Ctrl+";
 
+  // ---- the sidebar below the navigation: the spaces of the current server, or the chats of all of them (remembered)
+  const SIDE_MODE = "hollr.sidebar.mode";
+  let sideMode = $state<"spaces" | "chats">(localStorage.getItem(SIDE_MODE) === "chats" ? "chats" : "spaces");
+  function setSideMode(m: "spaces" | "chats") {
+    sideMode = m;
+    try {
+      localStorage.setItem(SIDE_MODE, m);
+    } catch {}
+  }
+
   // ---- sidebar width: drag its right edge (double-click resets), remembered per computer
   const SW = "hollr.sidebarWidth";
   const SIDE_DEFAULT = 270;
@@ -254,10 +265,22 @@
         </button>
       {/each}
     </nav>
-    <ServerTabs />
-    <div class="list">
-      <SpacesSidebar />
+    <div class="seg" role="radiogroup" aria-label={t("Seitenleiste: Spaces oder Chats")}>
+      {#each [["spaces", t("Spaces")], ["chats", t("Chats")]] as const as [m, label] (m)}
+        <button role="radio" aria-checked={sideMode === m} class:on={sideMode === m} onclick={() => setSideMode(m)}>{label}</button>
+      {/each}
     </div>
+    <!-- the spaces stay mounted while the chats show: the server tabs keep their shortcuts (⌘⌥1…9) and remember the
+         session opened per server, the spaces list its safety-net poll -->
+    <div class="keep" class:off={sideMode === "chats"}>
+      <ServerTabs />
+      <div class="list">
+        <SpacesSidebar />
+      </div>
+    </div>
+    {#if sideMode === "chats"}
+      <div class="list"><ChatList /></div>
+    {/if}
     <div class="bottom">
       <LivePill />
       <button class="nav" class:active={nav.route.view === "settings"} onclick={() => go({ view: "settings" })}>
@@ -350,6 +373,12 @@
     font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--bg); background: var(--orange); }
   .ico { width: 16px; display: grid; place-items: center; }
   .list { flex: 1; overflow-y: auto; padding: 4px 8px; display: flex; flex-direction: column; }
+  .keep { display: contents; }
+  .keep.off { display: none; }
+  .seg { display: flex; margin: 8px 8px 4px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 2px; }
+  .seg button { all: unset; cursor: pointer; flex: 1; text-align: center; padding: 3px 10px; border-radius: 6px; font-size: 12px; color: var(--muted); }
+  .seg button.on { background: var(--raised); color: var(--fg); box-shadow: 0 0 0 1px var(--border); }
+  .seg button:focus-visible { outline: 2px solid var(--accent); }
   .bottom { padding: 8px; border-top: 1px solid var(--border); display: grid; gap: 1px; }
   .main { min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr); }
   .view { min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr); }
