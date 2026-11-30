@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Runs what CI runs, before anything leaves this machine (skip once: git push --no-verify).
 set -euo pipefail
+# git hands hooks GIT_DIR (absolute in a linked worktree): the tests' own `git init` in temp folders would then
+# re-init this repository (core.bare, user.*) – the hook runs in the checkout's root, git finds the repo from there
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
 root="$(git rev-parse --show-toplevel)"
 
 # files touched by the commits being pushed (stdin: <local ref> <local sha> <remote ref> <remote sha>)
