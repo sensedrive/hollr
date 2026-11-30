@@ -188,7 +188,7 @@ async function promptWhenReady(server: string, pane: string, text: string) {
   let last: unknown;
   for (let i = 0; i < 15; i++) {
     try {
-      return await api.prompt(server, pane, text);
+      return await api.prompt(server, pane, text, true);
     } catch (e) {
       last = e;
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -201,7 +201,7 @@ async function promptWhenReady(server: string, pane: string, text: string) {
 
 /** the omp side of the conversation – also what the Chats sidebar's „Sprechen“ opens a chat with */
 export const voiceSession: Session = {
-  prompt: (s, p, text) => api.prompt(s, p, text),
+  prompt: (s, p, text) => api.prompt(s, p, text, true),
   answer: (s, p, ask, picks) => api.answer(s, p, ask, picks),
   keys: (s, p, k) => api.keys(s, p, k),
   follow(server, pane, onTimeline) {

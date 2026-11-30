@@ -67,15 +67,21 @@ export const TOOLS = [
       text: {
         type: "string",
         description:
-          'at most two short spoken sentences, in the language the user just spoke. You are Hollr, not omp: a question to "du"/"you" about the work means omp, so speak of omp in the third person (German "er", English "it"), never as "ich"/"I" or "du"/"you".',
+          'at most two short spoken sentences, in the language the user just spoke. You and omp are one assistant: speak of the work in the first person ("ich"/"I", e.g. "Ich baue gerade die Liste um."), never of omp or an agent as someone else.',
       },
     },
     ["text"],
   ),
   fn(
     "send_to_agent",
-    'Pass on to omp, in the user\'s words: tasks, corrections, and every question or look-up that needs the code, files, the server or knowledge (e.g. "Bau …", "Schreib Tests", "Nimm lieber …", "Was steht in der README?", "Liste die Dateien auf", "Add …", "What\'s in …?"). While omp works it steers the running work. Saying that you pass it on does nothing; only this tool reaches omp.',
-    { text: { type: "string", description: "the user's words, smoothed at most" } },
+    'Get work done by omp: tasks, corrections, and every question or look-up that needs the code, files, the server or knowledge (e.g. "Bau …", "Schreib Tests", "Nimm lieber …", "Was steht in der README?", "Liste die Dateien auf", "Add …", "What\'s in …?"). While omp works it steers the running work. Saying that you do it does nothing; only this tool reaches omp.',
+    {
+      text: {
+        type: "string",
+        description:
+          "the complete request in plain words, in the user's language: their words, plus what it refers to from the conversation when they only say \"das\"/\"it\"",
+      },
+    },
     ["text"],
   ),
   fn(
@@ -113,7 +119,7 @@ export const TOOLS = [
   ),
   fn(
     "switch_session",
-    'Switch to another session by its name (e.g. "Wechsel zu …", "Switch to …").',
+    'Switch to another session by its name, only when the user asks to switch (e.g. "Wechsel zu …", "Geh zum …", "Switch to …"). A task that only mentions the topic of another session stays in this session (send_to_agent).',
     { name: { type: "string", description: "the session's name as the user said it" } },
     ["name"],
   ),

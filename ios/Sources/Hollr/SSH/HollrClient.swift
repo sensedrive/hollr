@@ -378,10 +378,13 @@ enum HollrClient {
         _ = try await client.exec("keys \(pane) \(keys.joined(separator: " "))", on: server)
     }
 
-    /// Sends a message. If omp waits on a question, the server makes the text its own answer.
-    static func prompt(_ server: Server, pane: String, text: String) async throws {
+    /// Sends a message. If omp waits on a question, the server makes the text its own answer. `voice`: a spoken
+    /// request – the server tells omp its final answer is read aloud (older servers ignore the flag).
+    static func prompt(_ server: Server, pane: String, text: String, voice: Bool = false) async throws {
         let client = try await SSHPool.shared.client(for: server)
-        let line = try await requestLine(client, server: server, seconds: 30, command: "prompt \(pane)", body: ["text": text])
+        var body: [String: any Sendable] = ["text": text]
+        if voice { body["voice"] = true }
+        let line = try await requestLine(client, server: server, seconds: 30, command: "prompt \(pane)", body: body)
         if let reply = try? JSONDecoder().decode([String: String].self, from: Data(line.utf8)), let code = reply["error"] {
             throw HollrError.server(answerMessage(code))
         }
@@ -414,7 +417,7 @@ enum HollrClient {
 
     /// Sends one JSON line on stdin and returns the first line of stdout.
     private static func requestLine(_ client: SSHClient, server: Server? = nil, seconds: Double = 60,
-                                    command: String, body: [String: String]) async throws -> String {
+                                    command: String, body: [String: any Sendable]) async throws -> String {
         let box = DataBox()
         let run: @Sendable () async throws -> Void = {
             try await client.withExec(command) { inbound, outbound in

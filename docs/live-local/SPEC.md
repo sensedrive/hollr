@@ -81,6 +81,9 @@ Abgleich: klein geschrieben, Satzzeichen entfernt, ganze Äußerung oder Anfang 
 
 ## 6. Zwischenstände (während omp arbeitet)
 
+Standard: aus (wie `/live`, dessen Zwischenstände still bleiben). Eingeschaltet in Einstellungen › Live gilt dieser
+Abschnitt; sonst sieht das Modell die Zwischenstände nur still (§8.2 `progress`).
+
 Quelle: der `follow`-Strom der Sitzung. Ein **Schritt** ist neu, wenn sich eines davon ändert:
 - die laufende Todo-Phase (Name der Phase mit `in_progress`-Aufgabe),
 - die Absicht (`label`/intent) des zuletzt laufenden Werkzeugaufrufs.
@@ -121,13 +124,15 @@ Regeln (`fixtures/narration.json` mit Ereignisfolgen und erwarteten Ansagen):
 - Gesprächsgedächtnis: die letzten 8 Runden (Nutzer, Hollr – wie wirklich gehört, §7.3).
 - Sitzungsstand (`BrainContext`): Titel der Sitzung, Status (`working|blocked|idle|done`), laufende Todo-Phase mit
   erledigt/gesamt, Absicht des laufenden Werkzeugs, offene Rückfrage (Fragen, Optionen, Empfehlung), die letzte
-  Antwort von omp (gekürzt auf 1500 Zeichen, aufbereitet), Liste anderer Sitzungen (Titel, Status) für Wechsel/Abfrage.
+  Antwort von omp (gekürzt auf 1500 Zeichen, aufbereitet), Liste anderer Sitzungen (Titel, Status) für Wechsel/Abfrage,
+  `progress`: omps sichtbare Texte nach dem letzten Nutzer-Eintrag (höchstens 3, älteste zuerst, je 300 Zeichen) –
+  stille Zwischenstände wie `/live`s „commentary“: Grundlage für Fragen zum Stand, nie vorgelesen.
 
 ### 8.3 Werkzeuge (Namen und Argumente identisch auf allen Plattformen)
 
 | Name | Argumente | Wirkung |
 |---|---|---|
-| `send_to_agent` | `text: string` | `prompt` an die aktuelle Sitzung (auch während omp arbeitet = Korrektur) |
+| `send_to_agent` | `text: string` – der vollständige Auftrag mit dem Gesprächsbezug | `prompt {text, voice: true}` an die aktuelle Sitzung (auch während omp arbeitet = Korrektur) |
 | `answer_question` | `picks: [{question: int, option?: int, text?: string}]` – **ab 1 gezählt** (wie gesprochen) | `answer` auf die offene Rückfrage (das Gehirn rechnet auf 0-basiert um) |
 | `interrupt_agent` | – | `keys esc` |
 | `get_status` | – | aktueller Sitzungsstand als Text |
@@ -143,11 +148,17 @@ das Gerät.
 Die Antwort des Modells ist der Satz, den Hollr spricht (leer = nichts sagen). Höchstens 2 Sätze, außer der Nutzer
 bittet um mehr.
 
-Wie omp `/live`: Hollr und omp sind für den Nutzer ein Assistent. Alles, was Arbeit, Nachsehen oder Wissen braucht
-(auch Fragen zum Code, zu Dateien, zum Server), geht mit `send_to_agent` an omp; selbst antwortet Hollr nur bei
-Fragen zum Stand, Begrüßung, Dank und Small Talk, und behauptet nie Ergebnisse, bevor omp sie gemeldet hat. Ein
-`send_to_agent` neben bzw. nach `new_chat` mit Auftrag und ein `session_status` neben bzw. nach `switch_session` im
-selben Aufruf führt der Server nicht aus (derselbe Auftrag sonst zweimal).
+Wie omp `/live`: Hollr und omp sind für den Nutzer **ein** Assistent. Hollr spricht über die Arbeit in der Ich-Form und
+nie von omp oder einem Agenten. Alles, was Arbeit, Nachsehen oder Wissen braucht (auch Fragen zum Code, zu Dateien,
+zum Server), geht mit `send_to_agent` an omp; selbst antwortet Hollr nur bei Fragen zum Stand, Begrüßung, Dank und
+Small Talk, und behauptet nie Ergebnisse, bevor sie gemeldet sind. Ein `send_to_agent` neben bzw. nach `new_chat` mit
+Auftrag und ein `session_status` neben bzw. nach `switch_session` im selben Aufruf führt der Server nicht aus
+(derselbe Auftrag sonst zweimal).
+
+Gesprochene Aufträge (`prompt` mit `voice: true`) bekommen auf dem Server `/live`s Hinweis an omp vorangestellt
+(`server/src/voicerequest.ts`): seine Schlussantwort wird vorgelesen – kurze gesprochene Prosa, keine Tabellen oder
+Listen, Entscheidungen in der Antwort erfragen statt per Formular. Die Timeline zeigt den Auftrag ohne den Hinweis,
+mit `source: "voice"`.
 
 ### 8.4 Weitere Aufrufe
 - `narrate(step, lang) → string` (§6), ein kurzer Satz.
@@ -160,8 +171,9 @@ selben Aufruf führt der Server nicht aus (derselbe Auftrag sonst zweimal).
   `new_chat` mit Auftrag) merkt sich das Gerät die id des letzten Nutzer-Eintrags der Timeline. Die Antwort ist da,
   wenn ein neuerer Nutzer-Eintrag existiert, die Timeline nicht läuft, keine Rückfrage offen ist, omp nicht von hier
   gestoppt wurde und entweder eine Antwort dasteht oder die Timeline seit dem Auftrag laufend gesehen wurde. Dazu
-  bleibt der Weg „arbeitet → fertig“. Beide lesen je Runde (id des Nutzer-Eintrags) genau einmal: bis 280 Zeichen
-  wörtlich, länger über `summarize`, leer = „omp ist fertig.“ (nur wenn laufend gesehen).
+  bleibt der Weg „arbeitet → fertig“. Beide lesen je Runde (id des Nutzer-Eintrags) genau einmal: bis 600 Zeichen
+  wörtlich (omp antwortet dank des Hinweises schon gesprochen), länger über `summarize` (Ich-Form, als eigenes
+  Ergebnis), leer = „omp ist fertig.“ (nur wenn laufend gesehen).
 
 ### 8.5 Gehirn-Kanal (`hollr gate brain`)
 

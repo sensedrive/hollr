@@ -29,7 +29,7 @@ export interface Settings {
   liveNarration: boolean;
   /** local Live: the spoken summary when omp is done – short 1–3 sentences, medium 4–6 */
   liveSummary: "short" | "medium";
-  /** local Live: an acknowledgement ("Okay, gebe ich weiter.") right after each utterance */
+  /** local Live: an acknowledgement ("Okay, mach ich.") right after each utterance */
   liveFillers: boolean;
   /** the chat's overview ruler at its right edge (⋯ menu "Übersicht") */
   chatOverview: boolean;
@@ -53,7 +53,7 @@ const defaults: Settings = {
   viewMode: "chat",
   liveHeadphones: false,
   liveMode: "local",
-  liveNarration: true,
+  liveNarration: false,
   liveSummary: "short",
   liveFillers: true,
   chatOverview: true,

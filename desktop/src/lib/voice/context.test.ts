@@ -31,6 +31,19 @@ describe("timeline → model context (SPEC §8.2)", () => {
     expect(brainContext(t, "x", []).ask).toEqual([{ question: "Welche Variante?", options: ["Tab", "Seitenleiste"], recommended: 1, multi: false }]);
   });
 
+  test("progress: omp's texts after the last user item only, the last 3, cut to 300", () => {
+    const text = (id: string, t: string): TimelineItem => ({ k: "text", id, text: t });
+    const t = tl({
+      running: true,
+      items: [text("old", "Vorher."), { k: "user", id: "u", text: "Bau das." }, text("a", "Eins."), text("b", "**Zwei**."), text("c", "Drei."), text("d", "Vier. ".repeat(100))],
+    });
+    const progress = brainContext(t, "x", []).progress;
+    expect(progress.slice(0, 2)).toEqual(["Zwei.", "Drei."]);
+    expect(progress.length).toBe(3);
+    expect(progress[2].length <= 300).toBe(true);
+    expect(brainContext(tl({ items: [text("a", "Fertig."), { k: "user", id: "u", text: "Und?" }] }), "x", []).progress).toEqual([]);
+  });
+
   test("a bare tool name is no intent; done vs idle", () => {
     const t = tl({ running: true, items: [{ k: "tools", id: "t", calls: [{ id: "c", name: "bash", label: "bash", status: "running" }] }] });
     expect(stepOf(t)).toEqual({ phase: undefined, intent: undefined });

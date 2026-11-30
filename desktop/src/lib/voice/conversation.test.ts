@@ -360,7 +360,7 @@ describe("while omp works (SPEC §6)", () => {
 
   test("done: a long answer becomes a spoken summary of the chosen length", async () => {
     start({ summary: "medium" });
-    const long = `Ich habe **die Chatliste** gebaut. ${"Sie zeigt jeden Chat mit Titel und Datum. ".repeat(8)}`;
+    const long = `Ich habe **die Chatliste** gebaut. ${"Sie zeigt jeden Chat mit Titel und Datum. ".repeat(16)}`;
     session.push(tl({ running: true, items: [tool("baut")] }));
     session.push(tl({ status: "done", items: [{ k: "text", id: "a", text: long }] }));
     await settle();
@@ -418,7 +418,7 @@ describe("while omp works (SPEC §6)", () => {
     session.push(tl({ running: true, items: [user] }));
     session.push(tl({ status: "idle", items: [user] }));
     await settle();
-    expect(backend.said("speak").map((s) => s.text)).toEqual(["omp ist fertig."]);
+    expect(backend.said("speak").map((s) => s.text)).toEqual(["Fertig."]);
   });
 
   test("the prompt's user item before omp starts is no end: nothing said until it ran and answered, then once", async () => {

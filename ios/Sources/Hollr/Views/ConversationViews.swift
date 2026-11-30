@@ -111,7 +111,7 @@ struct ConversationStrip: View {
 struct LiveSettingsView: View {
     @Environment(DictationSettings.self) private var dictation
     @AppStorage(LiveSettings.modeKey) private var mode = LiveSettings.Mode.local.rawValue
-    @AppStorage(LiveSettings.narrationKey) private var narration = true
+    @AppStorage(LiveSettings.narrationKey) private var narration = false
     @AppStorage(LiveSettings.fillersKey) private var fillers = true
     @AppStorage(LiveSettings.summaryKey) private var summary = SummaryLength.short.rawValue
     @AppStorage(LiveSettings.speedKey) private var speed = 1.0
@@ -183,7 +183,7 @@ struct LiveSettingsView: View {
         } header: {
             SectionHeader(title: String(localized: "Gespräch (Lokal)"))
         } footer: {
-            Text("Zwischenstände: was omp gerade tut, höchstens alle 15 Sekunden. Füllsätze: „Okay, gebe ich weiter.“ sofort nach deinem Satz. Zusammenfassung: wenn omp fertig ist, kurz (1–3 Sätze) oder mittel (4–6). „Lies vor“ liest die ganze Antwort.")
+            Text("Zwischenstände (standardmäßig aus): was omp gerade tut, höchstens alle 15 Sekunden. Füllsätze: „Okay, mach ich.“ sofort nach deinem Satz. Zusammenfassung: wenn omp fertig ist, kurz (1–3 Sätze) oder mittel (4–6). „Lies vor“ liest die ganze Antwort.")
                 .font(Typo.sm).foregroundStyle(Theme.dim)
         }
     }

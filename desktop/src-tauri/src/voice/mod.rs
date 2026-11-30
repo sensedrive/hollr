@@ -62,6 +62,9 @@ pub struct BrainContext {
     pub last_answer: Option<String>,
     /// other sessions: "title (status)"
     pub sessions: Vec<String>,
+    /// omp's interim texts of the running turn (last 3, oldest first, at most 300 characters each): silent
+    /// progress for the model, never read out
+    pub progress: Vec<String>,
 }
 
 /// One open question of omp. Indexes are 0-based like the session's ask; the model's `answer_question` counts from 1

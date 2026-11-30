@@ -92,6 +92,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(conversation.phase, .acknowledging)
         await conversation.settle()
         XCTAssertEqual(pane.prompts, ["Bau die Chatliste mit Archiv"])
+        XCTAssertEqual(pane.voice, [true], "a spoken request: omp knows its answer is read aloud")
         XCTAssertEqual(brain.utterances, ["Bau die Chatliste mit Archiv."])
         XCTAssertEqual(brain.contexts.last?.sessionTitle, "Hollr Chatliste")
         XCTAssertEqual(brain.contexts.last?.sessions, ["Login-Fix (idle)"])
@@ -118,7 +119,7 @@ final class ConversationTests: XCTestCase {
         var options = Conversation.Options()
         options.fillers = false
         await start(options: options)
-        XCTAssertFalse(speech.rendered.contains("Okay, gebe ich weiter."))
+        XCTAssertFalse(speech.rendered.contains("Okay, mach ich."))
         XCTAssertTrue(speech.rendered.contains("Dauert noch etwas."))
         say("Bau die Liste.")
         XCTAssertTrue(speech.played.isEmpty)
@@ -184,7 +185,7 @@ final class ConversationTests: XCTestCase {
         say("Brich ab, das ist falsch.")
         await conversation.settle()
         XCTAssertEqual(pane.interrupts, 1)
-        XCTAssertEqual(speech.spoken.last?.text, "Ich habe omp gestoppt.")
+        XCTAssertEqual(speech.spoken.last?.text, "Okay, ich höre auf.")
         XCTAssertTrue(brain.utterances.isEmpty)
     }
 
@@ -295,7 +296,9 @@ final class ConversationTests: XCTestCase {
     // MARK: Following omp (SPEC §6, §8.4)
 
     func testNarratesNewStepsWithTheGapAndStillWorking() async {
-        await start()
+        var options = Conversation.Options()
+        options.narration = true
+        await start(options: options)
         clock = 1
         pane.push(running("Reading sidebar", phase: "Investigate"))
         await conversation.settle()
@@ -317,12 +320,24 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(Fillers.sentences[.stillWorking]?[.de]?.contains(speech.played.last?.text ?? "") == true)
     }
 
+    /// Like /live: by default omp works silently – no step sentences, no "still working"; its texts are context.
+    func testNoNarrationByDefault() async {
+        await start()
+        clock = 1
+        pane.push(running("Reading sidebar", phase: "Investigate"))
+        await conversation.settle()
+        clock = 60
+        conversation.tick()
+        await conversation.settle()
+        XCTAssertTrue(speech.played.isEmpty, "\(speech.played.map(\.text))")
+    }
+
     func testSummaryWhenOmpFinishes() async {
         await start()
         pane.push(running("Running tests"))
         await conversation.settle()
         finishAll()
-        let long = String(repeating: "Die Liste hat jetzt ein Archiv und Tests. ", count: 10)
+        let long = String(repeating: "Die Liste hat jetzt ein Archiv und Tests. ", count: 16)
         pane.push(Timeline(items: [.user(id: "u1", text: "Bau", source: "app", at: 0), .text(id: "a", text: long)], jobs: [],
                            running: false, waiting: false))
         await conversation.settle()
@@ -389,7 +404,7 @@ final class ConversationTests: XCTestCase {
         pane.push(running("Building"))
         await conversation.settle()
         finishAll()
-        let long = String(repeating: "Die Liste hat jetzt ein Archiv und Tests. ", count: 10)
+        let long = String(repeating: "Die Liste hat jetzt ein Archiv und Tests. ", count: 16)
         let done = Timeline(items: [.user(id: "u1", text: "Bau", source: "app", at: 0), .text(id: "a", text: long)], jobs: [],
                             running: false, waiting: false)
         pane.push(done)
@@ -465,9 +480,10 @@ final class ConversationTests: XCTestCase {
         }
         say("Neuer Chat: schreib Release Notes.")
         await conversation.settle()
-        XCTAssertEqual(result, "Neuer Chat ist offen, omp hat den Auftrag.")
+        XCTAssertEqual(result, "Neuer Chat ist offen, ich bin dran.")
         XCTAssertEqual(conversation.paneId, "srv|new")
         XCTAssertEqual(host.panes.last?.prompts, ["Schreib Release Notes"])
+        XCTAssertEqual(host.panes.last?.voice, [true])
 
         host.panes[1].timeline = running("Running tests", phase: "Verify")
         brain.reply = { _, tools in
@@ -696,6 +712,8 @@ private final class FakePane: ConversationPane {
     var paneStatus = "idle"
     var timeline: Timeline?
     var prompts: [String] = []
+    /// the `voice` flag of each prompt
+    var voice: [Bool] = []
     var replies: [(ask: String, picks: [AskPick])] = []
     var interrupts = 0
     var lines: [VoiceLine] = []
@@ -719,8 +737,9 @@ private final class FakePane: ConversationPane {
         changed?(timeline)
     }
 
-    func prompt(_ text: String) async throws {
+    func prompt(_ text: String, voice: Bool) async throws {
         prompts.append(text)
+        self.voice.append(voice)
         if let onPrompt {
             self.onPrompt = nil
             push(onPrompt)

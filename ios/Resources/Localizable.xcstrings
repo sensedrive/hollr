@@ -10929,12 +10929,12 @@
         }
       }
     },
-    "Zwischenstände: was omp gerade tut, höchstens alle 15 Sekunden. Füllsätze: „Okay, gebe ich weiter.“ sofort nach deinem Satz. Zusammenfassung: wenn omp fertig ist, kurz (1–3 Sätze) oder mittel (4–6). „Lies vor“ liest die ganze Antwort.": {
+    "Zwischenstände (standardmäßig aus): was omp gerade tut, höchstens alle 15 Sekunden. Füllsätze: „Okay, mach ich.“ sofort nach deinem Satz. Zusammenfassung: wenn omp fertig ist, kurz (1–3 Sätze) oder mittel (4–6). „Lies vor“ liest die ganze Antwort.": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Progress updates: what omp is doing, at most every 15 seconds. Fillers: \"Okay, passing it on.\" right after you speak. Summary: when omp is done, short (1–3 sentences) or medium (4–6). \"Read it\" reads the whole answer."
+            "value": "Progress updates (off by default): what omp is doing, at most every 15 seconds. Fillers: \"Okay, will do.\" right after you speak. Summary: when omp is done, short (1–3 sentences) or medium (4–6). \"Read it\" reads the whole answer."
           }
         }
       }

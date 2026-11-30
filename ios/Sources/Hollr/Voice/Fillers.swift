@@ -19,8 +19,8 @@ enum Fillers {
 
     static let sentences: [Group: [VoiceLanguage: [String]]] = [
         .ackTask: [
-            .de: ["Okay, gebe ich weiter.", "Alles klar, mach ich.", "Gut, ich sag's ihm.", "Okay, ich kümmere mich drum."],
-            .en: ["Okay, passing it on.", "Got it, on it.", "Alright, I'll tell it.", "Okay, I'm on it."],
+            .de: ["Okay, mach ich.", "Alles klar, mach ich.", "Gut, ich bin dran.", "Okay, ich kümmere mich drum."],
+            .en: ["Okay, will do.", "Got it, on it.", "Alright, I'm on it.", "Okay, I'll take care of it."],
         ],
         .ackQuestion: [
             .de: ["Moment, ich schau mal nach.", "Ich schau kurz nach.", "Gute Frage, Moment.", "Lass mich nachsehen."],
@@ -31,7 +31,7 @@ enum Fillers {
             .en: ["Okay.", "Got it.", "Understood."],
         ],
         .stillWorking: [
-            .de: ["Dauert noch etwas.", "Er ist noch dran.", "Ist noch in Arbeit."],
+            .de: ["Dauert noch etwas.", "Ich bin noch dran.", "Ist noch in Arbeit."],
             .en: ["Still working on it.", "This takes a bit longer.", "Still at it."],
         ],
         .goodbye: [

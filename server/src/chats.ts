@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { type Agent, type Exec, type Herdr, newChat } from "./herdr";
 import { sessionDirCandidates } from "./sessionlog";
+import { unwrapVoiceRequest } from "./voicerequest";
 import { loadOrigins, pruneOrigins } from "./spaceorigins";
 
 export const chatsDir = (home = homedir()): string => join(home, "chats");
@@ -80,8 +81,9 @@ function readHead(file: string, mtime: number): Head {
                   .join(" ")
               : ""
         ).trim();
-        // injected notices start with a tag
-        if (text && !text.startsWith("<")) head.firstUser = text.replace(/\s+/g, " ");
+        // a spoken request without its notice; other injected notices start with a tag
+        const shown = unwrapVoiceRequest(text) ?? text;
+        if (shown && !shown.startsWith("<")) head.firstUser = shown.replace(/\s+/g, " ");
       }
       if (head.id && head.title && head.firstUser) break;
     }

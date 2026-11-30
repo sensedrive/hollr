@@ -857,6 +857,7 @@ mod tests {
             ask,
             last_answer: None,
             sessions: vec!["Server-Doku (idle)".into()],
+            progress: vec![],
         };
         let question = BrainQuestion { question: "Wo soll das Archiv hin?".into(), options: vec!["Tab".into(), "Seitenleiste".into()], recommended: Some(1), multi: false };
         let cases = [

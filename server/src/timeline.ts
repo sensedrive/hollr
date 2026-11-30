@@ -5,6 +5,7 @@
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { LogTail } from "./sessionlog";
+import { unwrapVoiceRequest } from "./voicerequest";
 import { cut } from "./wire";
 
 export type ToolStatus = "running" | "ok" | "error";
@@ -783,14 +784,17 @@ export function timelineBuilder(opts: TimelineOptions = {}): TimelineBuilder {
     const m = e.message;
     if (!m) return;
     if (m.role === "user") {
-      const text = textOf(m.content).trim();
-      if (!text || text.startsWith("<")) return;
+      const raw = textOf(m.content).trim();
+      // a spoken request: the notice to omp stays out of the chat
+      const spoken = unwrapVoiceRequest(raw);
+      const text = spoken ?? raw;
+      if (!text || (spoken === undefined && text.startsWith("<"))) return;
       if (!m.steering) startTurn(m.timestamp ?? at);
       pushItem({
         k: "user",
         id: nid(e.id),
         text: clip(text, 4000),
-        source: m.steering ? "agent" : "typed",
+        source: spoken !== undefined ? "voice" : m.steering ? "agent" : "typed",
         at: m.timestamp ?? at,
       });
       return;

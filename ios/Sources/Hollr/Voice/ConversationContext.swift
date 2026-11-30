@@ -49,6 +49,21 @@ enum ConversationContext {
         return nil
     }
 
+    /// omp's visible texts after the last user message, the last `BrainContext.progressCount`, oldest first, prepared
+    /// for speech and cut to `BrainContext.progressTextLimit` – the turn's progress as silent context.
+    static func progress(_ timeline: Timeline?) -> [String] {
+        var texts: [String] = []
+        for item in (timeline?.items ?? []).reversed() {
+            if case .user = item { break }
+            guard case let .text(_, text) = item else { continue }
+            let spoken = Speakable.shortened(Speakable.text(text), limit: BrainContext.progressTextLimit)
+            guard !spoken.isEmpty else { continue }
+            texts.append(spoken)
+            if texts.count == BrainContext.progressCount { break }
+        }
+        return texts.reversed()
+    }
+
     /// The id of the last user message – the turn an answer belongs to (SPEC §8.4); nil when there is none.
     static func lastUserId(_ timeline: Timeline?) -> String? {
         for item in (timeline?.items ?? []).reversed() {
@@ -83,6 +98,7 @@ enum ConversationContext {
         }
         context.ask = questions(pendingAsk(timeline)?.questions ?? [])
         context.lastAnswer = lastAnswer(timeline).map { Speakable.shortened(Speakable.text($0), limit: BrainContext.lastAnswerLimit) }
+        context.progress = progress(timeline)
         context.sessions = others.map { "\($0.title) (\($0.status ?? "closed"))" }
         return context
     }

@@ -36,7 +36,7 @@ enum LiveSettings {
     static func options(_ dictation: DictationSettings) -> Conversation.Options {
         let defaults = UserDefaults.standard
         var options = Conversation.Options()
-        options.narration = defaults.object(forKey: narrationKey) as? Bool ?? true
+        options.narration = defaults.object(forKey: narrationKey) as? Bool ?? false
         options.fillers = defaults.object(forKey: fillersKey) as? Bool ?? true
         options.summary = SummaryLength(rawValue: defaults.string(forKey: summaryKey) ?? "") ?? .short
         options.language = dictation.language == "en" ? .en : .de

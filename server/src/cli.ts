@@ -83,6 +83,7 @@ import { parseStartScreen } from "./startscreen";
 import { runTerm } from "./term";
 import { saveDiag, saveUpload, UPLOAD_LIMIT } from "./uploads";
 import { runBrain } from "./voicebrain";
+import { wrapVoiceRequest } from "./voicerequest";
 import {
   pushConfig,
   pushDevices,
@@ -913,10 +914,11 @@ async function gate(): Promise<number> {
       });
       return 0;
     case "prompt": {
-      const { text } = JSON.parse((await readStdinLine()) || "{}") as { text?: string };
+      // voice: a request spoken in the conversation – omp learns that its answer is read aloud (like /live)
+      const { text, voice } = JSON.parse((await readStdinLine()) || "{}") as { text?: string; voice?: boolean };
       if (!text) return 2;
       try {
-        await herdr.prompt(pane, text);
+        await herdr.prompt(pane, voice === true ? wrapVoiceRequest(text) : text);
       } catch (err) {
         // herdr refuses prompts while the agent waits – omp's open question takes the text as its answer
         if (!(err instanceof HerdrError && err.code === "agent_blocked")) throw err;
