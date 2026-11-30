@@ -19,7 +19,7 @@ use phonon_core::{Loaded, local_models, model_dir};
 use serde::Serialize;
 use serde_json::json;
 
-use super::{Emit, Lang, VoiceAudio};
+use super::{Emit, Lang, VoiceAudio, turn};
 use crate::speech::{self, Choice};
 
 pub type Audio = Arc<Mutex<Box<dyn VoiceAudio>>>;
@@ -33,6 +33,8 @@ const MONITOR: Duration = Duration::from_millis(30);
 const CHARS_PER_SECOND: usize = 14;
 /// 100 ms: the size of the pieces speech goes to the speaker in
 const PIECE: usize = RATE / 10;
+/// an output whose played count stalls counts as finished this long after its audio should have ended
+const STALL_GRACE: Duration = Duration::from_secs(2);
 
 /// Text → 24 kHz PCM, chunk by chunk, until `stop`.
 pub trait Synthesizer: Send + Sync {
@@ -137,6 +139,8 @@ struct Output {
     generating: bool,
     started: bool,
     stop: Arc<AtomicBool>,
+    /// generation ended: from here the audio plays out
+    done_at: Option<Instant>,
 }
 
 impl Output {
@@ -153,6 +157,17 @@ enum Job {
     Pcm { id: u64, pcm: Arc<Vec<i16>> },
 }
 
+/// A sentence Hollr said (or is saying) – for the self-echo guard.
+struct Said {
+    id: u64,
+    text: String,
+    /// when it stopped being audible; None while queued or playing
+    ended: Option<Instant>,
+}
+
+/// how long a sentence can still come back as echo in a transcript (the turn end comes ≥ 700 ms after the speech)
+const ECHO_MEMORY: Duration = Duration::from_secs(10);
+
 struct Inner {
     audio: Audio,
     synth: Box<dyn Synthesizer>,
@@ -165,6 +180,7 @@ struct Inner {
     playing: AtomicBool,
     level: AtomicU32,
     closing: AtomicBool,
+    said: Mutex<Vec<Said>>,
 }
 
 pub struct Speaker {
@@ -185,6 +201,7 @@ impl Speaker {
             playing: AtomicBool::new(false),
             level: AtomicU32::new(0),
             closing: AtomicBool::new(false),
+            said: Mutex::new(Vec::new()),
         });
         let (tx, rx) = mpsc::channel();
         let worker = inner.clone();
@@ -194,8 +211,14 @@ impl Speaker {
         Arc::new(Self { inner, jobs: Mutex::new(Some(tx)) })
     }
 
-    fn submit(&self, id: u64, chars: usize, job: Job) {
-        self.inner.outputs.lock().unwrap().push(Output { id, chars, enqueued: 0, generating: true, started: false, stop: Arc::new(AtomicBool::new(false)) });
+    fn submit(&self, id: u64, text: &str, job: Job) {
+        {
+            let mut said = self.inner.said.lock().unwrap();
+            said.retain(|s| s.ended.is_none_or(|at| at.elapsed() < ECHO_MEMORY));
+            said.push(Said { id, text: text.to_string(), ended: None });
+        }
+        let chars = text.chars().count();
+        self.inner.outputs.lock().unwrap().push(Output { id, chars, enqueued: 0, generating: true, started: false, stop: Arc::new(AtomicBool::new(false)), done_at: None });
         if let Some(jobs) = self.jobs.lock().unwrap().as_ref() {
             let _ = jobs.send(job);
         }
@@ -203,16 +226,26 @@ impl Speaker {
 
     /// Speaks `text` after what is already queued.
     pub fn speak(&self, id: u64, text: &str, lang: Lang) {
-        self.submit(id, text.chars().count(), Job::Speak { id, text: text.to_string(), lang });
+        self.submit(id, text, Job::Speak { id, text: text.to_string(), lang });
     }
 
     /// A pre-rendered filler; spoken like any sentence if it isn't rendered (yet).
     pub fn play_filler(&self, id: u64, key: &str, text: &str, lang: Lang) {
         let pcm = self.inner.fillers.lock().unwrap().get(key).cloned();
         match pcm {
-            Some(pcm) => self.submit(id, text.chars().count(), Job::Pcm { id, pcm }),
+            Some(pcm) => self.submit(id, text, Job::Pcm { id, pcm }),
             None => self.speak(id, text, lang),
         }
+    }
+
+    /// Hollr is speaking or stopped at most `within` ago: speech beginning now may be its echo.
+    pub fn spoke_within(&self, within: Duration) -> bool {
+        self.playing() || self.inner.said.lock().unwrap().iter().any(|s| s.ended.is_none_or(|at| at.elapsed() <= within))
+    }
+
+    /// `heard` is what Hollr says or said lately (turn::is_echo).
+    pub fn echoes(&self, heard: &str) -> bool {
+        self.inner.said.lock().unwrap().iter().any(|s| s.ended.is_none_or(|at| at.elapsed() < ECHO_MEMORY) && turn::is_echo(heard, &s.text))
     }
 
     /// SPEC §5: every filler of the conversation's language, rendered once; returns how many are ready.
@@ -314,10 +347,12 @@ impl Inner {
                 Ok(()) => {
                     if let Some(o) = outputs.iter_mut().find(|o| o.id == id) {
                         o.generating = false;
+                        o.done_at = Some(Instant::now());
                     }
                 }
                 Err(e) => {
                     outputs.retain(|o| o.id != id);
+                    self.ended(&[id]);
                     (self.emit)(json!({ "t": "spoken", "id": id, "phase": "failed", "error": format!("{e:#}") }));
                 }
             }
@@ -347,10 +382,8 @@ impl Inner {
         while !self.closing.load(Ordering::Relaxed) {
             std::thread::sleep(MONITOR);
             let ids: Vec<u64> = self.outputs.lock().unwrap().iter().filter(|o| o.enqueued > 0 || !o.generating).map(|o| o.id).collect();
-            let played: Vec<(u64, usize)> = {
-                let audio = self.audio.lock().unwrap();
-                ids.iter().map(|id| (*id, audio.played_samples(*id))).collect()
-            };
+            // one round trip per lock: a duck (SPEC §7.1, ≤ 200 ms) must not wait behind all of them
+            let played: Vec<(u64, usize)> = ids.iter().map(|id| (*id, self.audio.lock().unwrap().played_samples(*id))).collect();
             let mut events = Vec::new();
             {
                 let mut outputs = self.outputs.lock().unwrap();
@@ -360,11 +393,16 @@ impl Inner {
                         o.started = true;
                         events.push(json!({ "t": "spoken", "id": id, "phase": "started" }));
                     }
-                    if !o.generating && played >= o.enqueued {
+                    // the count can stall (the helper restarted, an enqueue went nowhere): once the audio's own length
+                    // has passed it is over anyway – never stuck on „spricht“
+                    let overdue = o.done_at.is_some_and(|at| at.elapsed() > Duration::from_secs_f64(o.enqueued as f64 / RATE as f64) + STALL_GRACE);
+                    if !o.generating && (played >= o.enqueued || overdue) {
                         events.push(json!({ "t": "spoken", "id": id, "phase": "finished", "spokenChars": o.chars, "totalChars": o.chars }));
                         o.stop.store(true, Ordering::Relaxed);
                     }
                 }
+                let gone: Vec<u64> = outputs.iter().filter(|o| o.stop.load(Ordering::Relaxed)).map(|o| o.id).collect();
+                self.ended(&gone);
                 outputs.retain(|o| !o.stop.load(Ordering::Relaxed));
                 self.playing.store(!outputs.is_empty(), Ordering::Relaxed);
             }
@@ -390,6 +428,7 @@ impl Inner {
         for o in &outputs {
             o.stop.store(true, Ordering::Relaxed);
         }
+        self.ended(&outputs.iter().map(|o| o.id).collect::<Vec<_>>());
         let progress: Vec<SpokenProgress> = {
             let mut audio = self.audio.lock().unwrap();
             let progress = outputs.iter().map(|o| o.progress(if o.enqueued > 0 { audio.played_samples(o.id) } else { 0 })).collect();
@@ -403,6 +442,14 @@ impl Inner {
             (self.emit)(json!({ "t": "spoken", "id": p.id, "phase": "interrupted", "spokenChars": p.spoken_chars, "totalChars": p.total_chars }));
         }
         progress
+    }
+
+    /// these outputs are no longer audible
+    fn ended(&self, ids: &[u64]) {
+        let now = Instant::now();
+        for s in self.said.lock().unwrap().iter_mut().filter(|s| ids.contains(&s.id)) {
+            s.ended.get_or_insert(now);
+        }
     }
 }
 
@@ -581,6 +628,33 @@ mod tests {
         speaker.on_words();
         assert!(!log.lock().unwrap().contains(&"flush".to_string()));
         speaker.close();
+    }
+
+    #[test]
+    fn remembers_what_it_said_for_the_echo_guard() {
+        let (speaker, _, events, _) = setup(240_000);
+        let soon = Duration::from_millis(500);
+        assert!(!speaker.spoke_within(soon));
+        speaker.speak(9, "Hallo, ich bin Hollr.", Lang::De);
+        assert!(speaker.spoke_within(soon));
+        assert!(speaker.echoes("Hallo."));
+        assert!(!speaker.echoes("Stopp, warte mal."));
+        until("finished", || phases(&events, 9).contains(&"finished".to_string()));
+        assert!(speaker.spoke_within(soon));
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(!speaker.spoke_within(soon));
+        // a turn end comes later than that: the sentence is still known
+        assert!(speaker.echoes("ich bin Hollr"));
+    }
+
+    #[test]
+    fn a_stalled_played_count_still_finishes() {
+        // a speaker that never reports anything played (the helper restarted under it)
+        let (speaker, _, events, _) = setup(0);
+        let t = Instant::now();
+        speaker.speak(6, "Kurzer Satz", Lang::De);
+        until("finished anyway", || phases(&events, 6).contains(&"finished".to_string()));
+        assert!(t.elapsed() >= STALL_GRACE && !speaker.playing());
     }
 
     #[test]

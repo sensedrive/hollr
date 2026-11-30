@@ -74,6 +74,69 @@ pub fn detect(text: &str, fallback: Lang) -> Lang {
     if de > en { Lang::De } else { Lang::En }
 }
 
+/// Self-echo guard: recognised words that are Hollr's own sentence leaking through the echo canceller (it adapts at
+/// the start of each output). At least 60 % of the heard words occur in what Hollr said – a fragment or the
+/// sentence's beginning; someone talking over Hollr ("Stopp, warte mal") uses words of their own.
+pub fn is_echo(heard: &str, spoken: &str) -> bool {
+    let heard = words(heard);
+    if heard.is_empty() {
+        return false;
+    }
+    let spoken: HashSet<String> = words(spoken).into_iter().collect();
+    let hits = heard.iter().filter(|w| spoken.contains(*w)).count();
+    hits * 10 >= heard.len() * 6
+}
+
+/// SPEC §9 without Whisper's per-utterance cost: "auto" (a second pass, ~0.5 s per turn end) until the first words of
+/// the conversation name de or en, then that language is locked; a transcript the word check clearly finds in the
+/// other language switches the lock for the following utterances.
+pub struct LangLock {
+    auto: bool,
+    locked: Option<Lang>,
+    last: Lang,
+}
+
+impl LangLock {
+    /// `setting`: "de", "en" (fixed) or "auto"; `first`: the language until something is heard
+    pub fn new(setting: &str, first: Lang) -> Self {
+        let fixed = match setting {
+            "de" => Some(Lang::De),
+            "en" => Some(Lang::En),
+            _ => None,
+        };
+        Self { auto: fixed.is_none(), locked: fixed, last: fixed.unwrap_or(first) }
+    }
+
+    /// what Whisper is asked for
+    pub fn whisper(&self) -> &'static str {
+        match self.locked {
+            Some(Lang::De) => "de",
+            Some(Lang::En) => "en",
+            None => "auto",
+        }
+    }
+
+    /// The language of a transcript; `named`: what Whisper detected (only when asked with "auto").
+    pub fn lang_of(&self, text: &str, named: Option<Lang>) -> Lang {
+        if text.trim().is_empty() {
+            return self.last;
+        }
+        match self.locked {
+            None => named.unwrap_or_else(|| detect(text, self.last)),
+            Some(locked) => detect(text, locked),
+        }
+    }
+
+    /// A user's turn in `lang` was heard: locked (or switched) to it. Only turns count – Hollr's echo or a noise
+    /// must not pick the language.
+    pub fn heard(&mut self, lang: Lang) {
+        if self.auto {
+            self.locked = Some(lang);
+        }
+        self.last = lang;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,5 +165,41 @@ mod tests {
         assert_eq!(detect("How far are you with the tests?", Lang::De), Lang::En);
         assert_eq!(detect("Stopp", Lang::En), Lang::En);
         assert_eq!(detect("Läuft", Lang::En), Lang::De);
+    }
+
+    #[test]
+    fn own_words_are_echo() {
+        let said = "Hallo, ich bin Hollr. Ich lese dir gleich die Antwort von omp vor.";
+        assert!(is_echo("Hallo.", said));
+        assert!(is_echo("ich lese dir gleich", said));
+        assert!(is_echo("Ich lese die Antwort vor", said));
+        assert!(!is_echo("Stopp, warte mal.", said));
+        assert!(!is_echo("Nein, lies lieber die Tests vor", said));
+        assert!(!is_echo("", said));
+        assert!(!is_echo("Hallo", ""));
+    }
+
+    #[test]
+    fn language_is_detected_once_then_locked() {
+        let mut lock = LangLock::new("auto", Lang::De);
+        assert_eq!(lock.whisper(), "auto");
+        assert_eq!(lock.lang_of("", None), Lang::De);
+        // a transcript alone (a partial, an echo) locks nothing
+        assert_eq!(lock.lang_of("How far are you?", Some(Lang::En)), Lang::En);
+        assert_eq!(lock.whisper(), "auto");
+        // the first turn does
+        lock.heard(Lang::En);
+        assert_eq!(lock.whisper(), "en");
+        // a short or mixed one keeps the lock, a clearly German one switches it for the next ones
+        assert_eq!(lock.lang_of("Okay", None), Lang::En);
+        let de = lock.lang_of("Wie weit bist du mit den Tests?", None);
+        assert_eq!(de, Lang::De);
+        lock.heard(de);
+        assert_eq!(lock.whisper(), "de");
+        // a fixed setting stays fixed
+        let mut fixed = LangLock::new("de", Lang::En);
+        assert_eq!(fixed.whisper(), "de");
+        fixed.heard(Lang::En);
+        assert_eq!(fixed.whisper(), "de");
     }
 }

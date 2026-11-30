@@ -28,6 +28,11 @@ use super::{BrainRequest, BrainStep, BrainToolCaller, Lang, SummaryLength, Voice
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 /// SPEC §3 / §8.4: isTurnComplete within 400 ms, else "not finished"
 const TURN_TIMEOUT: Duration = Duration::from_millis(400);
+/// an utterance's answer, tool calls included (SPEC §2: 1.5 s for actions, 2.5 s in words – this only ends a hang)
+const RESPOND_TIMEOUT: Duration = Duration::from_secs(8);
+/// SPEC §6: after a second the conversation says its template sentence
+const NARRATE_TIMEOUT: Duration = Duration::from_secs(1);
+const SUMMARIZE_TIMEOUT: Duration = Duration::from_secs(6);
 /// asked during barge-in; the helper answers from memory
 const PLAYED_TIMEOUT: Duration = Duration::from_millis(250);
 /// the first `available` loads nothing, it only asks the system
@@ -224,7 +229,7 @@ impl Shared {
                     name: msg["name"].as_str().unwrap_or_default().to_string(),
                     args: msg.get("args").cloned().unwrap_or(json!({})),
                 };
-                // the respond it belongs to is gone (timed out): the model must not wait for an answer forever
+                // the respond it belongs to is gone (RESPOND_TIMEOUT passed): the model must not wait for an answer forever
                 if tx.is_none_or(|tx| tx.send(tool).is_err()) {
                     let _ = self.send(&json!({"m": "toolResult", "id": msg["id"], "error": "the request is gone"}), false);
                 }
@@ -236,18 +241,19 @@ impl Shared {
 
     /// The helper's stdout closed: it exited or crashed.
     fn exited(self: &Arc<Self>, generation: u64) {
-        {
+        // taken out under the lock, waited for outside it: other calls must not queue behind the dying process
+        let gone = {
             let mut proc = self.proc.lock().unwrap();
-            if proc.as_ref().is_some_and(|p| p.generation == generation) {
-                let mut p = proc.take().expect("checked");
-                let status = p.child.wait();
-                if !self.closing.load(Ordering::Relaxed) {
-                    crate::diag::write(&format!("hollr-voice exited: {status:?}"));
-                }
+            if proc.as_ref().is_some_and(|p| p.generation == generation) { proc.take() } else { None }
+        };
+        if let Some(mut p) = gone {
+            let status = p.child.wait();
+            if !self.closing.load(Ordering::Relaxed) {
+                crate::diag::write(&format!("hollr-voice exited: {status:?}"));
             }
-            // dropping the senders fails the calls that went to this process
-            self.pending.lock().unwrap().retain(|_, (g, _)| *g != generation);
         }
+        // dropping the senders fails the calls that went to this process
+        self.pending.lock().unwrap().retain(|_, (g, _)| *g != generation);
         if self.closing.load(Ordering::Relaxed) || !self.audio_on.load(Ordering::Relaxed) {
             return;
         }
@@ -356,7 +362,7 @@ impl VoiceAudio for MacAudio {
     }
 }
 
-/// Apple's on-device model (macOS 26 with Apple Intelligence) through the helper.
+/// Apple's on-device model (macOS 27 with Apple Intelligence) through the helper.
 pub struct MacBrain {
     helper: Arc<Helper>,
 }
@@ -366,7 +372,7 @@ impl MacBrain {
         Self { helper }
     }
 
-    /// false without macOS 26, with Apple Intelligence off or the model not downloaded – and without the helper
+    /// the helper's answer: false before macOS 27, with Apple Intelligence off or the model not downloaded – and without the helper
     pub fn available(&self) -> bool {
         let reply = self.helper.shared.call(json!({"m": "available"}), true, Some(AVAILABLE_TIMEOUT));
         reply.map(|v| v.as_bool() == Some(true)).unwrap_or_else(|e| {
@@ -379,9 +385,18 @@ impl MacBrain {
 impl VoiceBrain for MacBrain {
     fn respond(&self, req: BrainRequest, tools: &dyn BrainToolCaller) -> Result<String> {
         let shared = &self.helper.shared;
-        let (_, rx) = shared.request(json!({"m": "respond", "req": req}), true)?;
+        let (id, rx) = shared.request(json!({"m": "respond", "req": req}), true)?;
+        let deadline = Instant::now() + RESPOND_TIMEOUT;
         loop {
-            match rx.recv().map_err(|_| anyhow!("hollr-voice stopped"))? {
+            let reply = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).map_err(|e| match e {
+                RecvTimeoutError::Timeout => {
+                    // its late tool calls get an error (the "tool" event finds no request)
+                    shared.pending.lock().unwrap().remove(&id);
+                    anyhow!("hollr-voice did not answer within {} s", RESPOND_TIMEOUT.as_secs())
+                }
+                RecvTimeoutError::Disconnected => anyhow!("hollr-voice stopped"),
+            })?;
+            match reply {
                 Reply::Done(result) => {
                     let value = result.map_err(|e| anyhow!(e))?;
                     return Ok(value.as_str().unwrap_or_default().to_string());
@@ -405,7 +420,7 @@ impl VoiceBrain for MacBrain {
 
     fn narrate(&self, step: &BrainStep, lang: Lang) -> Option<String> {
         let msg = json!({"m": "narrate", "step": step, "lang": lang});
-        match self.helper.shared.call(msg, true, None) {
+        match self.helper.shared.call(msg, true, Some(NARRATE_TIMEOUT)) {
             Ok(v) => v.as_str().filter(|s| !s.trim().is_empty()).map(str::to_string),
             Err(e) => {
                 crate::diag::write(&format!("hollr-voice narrate: {e:#}"));
@@ -416,7 +431,7 @@ impl VoiceBrain for MacBrain {
 
     fn summarize(&self, answer: &str, len: SummaryLength, lang: Lang) -> Result<String> {
         let msg = json!({"m": "summarize", "answer": answer, "len": len, "lang": lang});
-        let value = self.helper.shared.call(msg, true, None)?;
+        let value = self.helper.shared.call(msg, true, Some(SUMMARIZE_TIMEOUT))?;
         value.as_str().map(str::to_string).ok_or_else(|| anyhow!("hollr-voice summarize: no text"))
     }
 }

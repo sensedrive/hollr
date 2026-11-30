@@ -25,7 +25,7 @@
   // in a new tab. Pins and own titles live in the server's shared doc (chatPins, chatTitles), so the phone shows them
   // too. Servers without the command (not_allowed) just add nothing.
   import { tick, untrack } from "svelte";
-  import { statusLabel, t } from "$lib/i18n";
+  import { lang as uiLang, statusLabel, t } from "$lib/i18n";
   import Icon from "./git/Icon.svelte";
   import LiveMark from "./LiveMark.svelte";
   import ContextMenu from "$lib/views/dashboard/ContextMenu.svelte";
@@ -38,7 +38,7 @@
   import { ordered } from "$lib/tabOrder";
   import { serverOrder } from "$lib/tabOrders.svelte";
   import { chatItems, groupChats, ownTitle, TITLE_MAX, togglePin, type ChatItem, type GroupKey } from "$lib/chatList";
-  import { checkVoice, startVoice, useLocalLive, voiceActive } from "$lib/voice/voice.svelte";
+  import { checkVoice, startVoice, useLocalLive, voiceActive, voiceSession } from "$lib/voice/voice.svelte";
 
   // the server tabs' order
   const servers = $derived(ordered(app.servers, serverOrder.ids, (s) => s.id).map((s) => s.id));
@@ -148,14 +148,12 @@
     addErr = "";
     try {
       const open = items.filter((c) => c.pane);
-      const chosen = open.find((c) => `${c.server}|${c.pane}` === lastChat) ?? open[0];
-      const past = items.find((c) => c.id && !c.pane);
-      let at: { server: string; pane: string; title: string };
-      if (chosen) at = { server: chosen.server, pane: chosen.pane!, title: chosen.title };
-      else if (past) at = { server: past.server, pane: await api.resumeChat(past.server, past.id!), title: past.title };
-      else if (target) at = { server: target, pane: await api.newChatInChats(target), title: t("Neuer Chat") };
+      const chosen = open.find((c) => `${c.server}|${c.pane}` === lastChat) ?? open[0] ?? items.find((c) => c.id && !c.pane);
+      // the conversation's own way to a chat: an open one as is, a past one resumed, else a new one
+      let at;
+      if (chosen) at = await voiceSession.open({ server: chosen.server, pane: chosen.pane, chatId: chosen.id, title: chosen.title });
+      else if (target) at = await voiceSession.newChat(target, undefined, uiLang() === "en" ? "en" : "de");
       else return;
-      await Promise.all([refresh(at.server), refreshSpaces(at.server)]);
       go({ view: "agent", server: at.server, pane: at.pane });
       await startVoice(at.server, at.pane, at.title);
     } catch (e) {

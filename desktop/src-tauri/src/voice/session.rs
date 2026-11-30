@@ -445,18 +445,6 @@ pub async fn voice_summarize(state: tauri::State<'_, Voice>, answer: String, len
     blocking(move || brain.wait(BRAIN_WAIT)?.summarize(&answer, length, lang)).await?.map_err(err)
 }
 
-/// Linux: the model's state for Settings › Live.
-#[tauri::command]
-pub fn voice_brain_status(state: tauri::State<'_, Voice>) -> Option<ModelStatus> {
-    #[cfg(target_os = "linux")]
-    return Some(model_status(&state));
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = state;
-        None
-    }
-}
-
 /// Linux: downloads the model in the background; `voice-brain-download` events {progress} / {done} / {cancelled} /
 /// {error} follow.
 #[tauri::command]
@@ -602,7 +590,7 @@ mod tests {
             let brain = brain.clone();
             Arc::new(move |text: &str, lang: Lang| brain.is_turn_complete(text, lang))
         };
-        let options = ListenOptions { language: "de".into(), vocabulary: vec![], lang: Lang::De };
+        let options = ListenOptions { language: "auto".into(), vocabulary: vec![], lang: Lang::De };
         listening.run(&ctx, options, Hooks { emit: emit.clone(), speaker: speaker.clone(), judge }).unwrap();
 
         let wait_for = |what: &str, since: Instant, limit: Duration, f: &dyn Fn(&Value) -> bool| -> Option<(Instant, Value)> {
@@ -698,7 +686,7 @@ mod tests {
         let t = Instant::now();
         speaker.speak(3, "Er hat die Chatliste gebaut, das Archiv angelegt, alle Tests laufen lassen und ist jetzt dabei, die Seitenleiste umzubauen, damit die Chats nach Tagen gruppiert erscheinen.", Lang::De);
         wait_for("started", t, Duration::from_secs(5), &|v| v["id"] == 3 && v["phase"] == "started");
-        let (start, _) = feed("Stopp, warte mal.", 2500).join().unwrap();
+        let (start, end) = feed("Stopp, warte mal.", 2500).join().unwrap();
         let on = wait_for("onset", start, Duration::from_millis(1), &|v| v["t"] == "speechStarted");
         let words = wait_for("words", start, Duration::from_millis(1), &|v| v["t"] == "wordsConfirmed");
         let cut = wait_for("interrupted", start, Duration::from_millis(1), &|v| v["id"] == 3 && v["phase"] != "started");
@@ -709,7 +697,7 @@ mod tests {
             );
         }
         if let Some(turn) = wait_for("turn", start, Duration::from_millis(1), &|v| v["t"] == "turnEnded") {
-            eprintln!("D turn: {}", turn.1);
+            eprintln!("D turn {:?} after the voice ended (language locked): {}", turn.0 - end, turn.1);
         }
 
         // E: the model
