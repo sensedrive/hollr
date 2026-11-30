@@ -43,7 +43,7 @@ struct RootView: View {
 
     private var spacesTab: some View {
         NavigationStack(path: $spacesPath) {
-            SpacesView()
+            SpacesView(onChatStarted: openNew, onOpenSession: { spacesPath.append($0) })
                 .navigationDestination(for: String.self) { id in
                     // switching chats (chips) replaces the chat on the stack, closing pops it
                     AgentDetailView(agentId: id, path: spacesChatPath(id))
@@ -59,6 +59,17 @@ struct RootView: View {
                 if let next = new.last { spacesPath.append(next) }
             }
         )
+    }
+
+    /// a new session opens as sheet over the dashboard, like tapping a card
+    private func openNew(_ server: Server, _ pane: String) {
+        let id = "\(server.id.uuidString)|\(pane)"
+        Task { await herdr.started(server, pane: pane) }
+        tab = .home
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            sheetAgent = id
+        }
     }
 
     @ViewBuilder private var agentsTab: some View {
@@ -93,36 +104,40 @@ struct RootView: View {
         }
     }
 
+    private var tabs: some View {
+        TabView(selection: $tab) {
+            NavigationStack {
+                DashboardView(onNew: { newChat = true }, sheetAgent: $sheetAgent)
+                    .safeAreaInset(edge: .bottom) { LiveBar(path: $agentPath, tab: $tab) }
+            }
+            .tabItem { TabLabel(title: "Übersicht", icon: .grid) }
+            .tag(RootTab.home)
+
+            spacesTab
+            .tabItem { TabLabel(title: "Spaces", icon: .folder) }
+            .tag(RootTab.spaces)
+
+            agentsTab
+            .safeAreaInset(edge: .bottom) { LiveBar(path: $agentPath, tab: $tab) }
+            .tabItem { TabLabel(title: "Agents", icon: .message) }
+            .tag(RootTab.agents)
+
+            pluginsTab
+            .tabItem { TabLabel(title: "Plugins", icon: .list) }
+            .tag(RootTab.plugins)
+
+            NavigationStack { SettingsView(onPair: { pairing = PairingRequest() }) }
+                .tabItem { TabLabel(title: "Einstellungen", icon: .sliders) }
+                .tag(RootTab.settings)
+        }
+    }
+
     private var content: some View {
         Group {
             if store.servers.isEmpty {
                 WelcomeView { pairing = PairingRequest() }
             } else {
-                TabView(selection: $tab) {
-                    NavigationStack {
-                        DashboardView(onNew: { newChat = true }, sheetAgent: $sheetAgent)
-                            .safeAreaInset(edge: .bottom) { LiveBar(path: $agentPath, tab: $tab) }
-                    }
-                    .tabItem { TabLabel(title: "Übersicht", icon: .grid) }
-                    .tag(RootTab.home)
-
-                    spacesTab
-                    .tabItem { TabLabel(title: "Spaces", icon: .folder) }
-                    .tag(RootTab.spaces)
-
-                    agentsTab
-                    .safeAreaInset(edge: .bottom) { LiveBar(path: $agentPath, tab: $tab) }
-                    .tabItem { TabLabel(title: "Agents", icon: .message) }
-                    .tag(RootTab.agents)
-
-                    pluginsTab
-                    .tabItem { TabLabel(title: "Plugins", icon: .list) }
-                    .tag(RootTab.plugins)
-
-                    NavigationStack { SettingsView(onPair: { pairing = PairingRequest() }) }
-                        .tabItem { TabLabel(title: "Einstellungen", icon: .sliders) }
-                        .tag(RootTab.settings)
-                }
+                tabs
                 .onChange(of: BoardLink.shared.request) { _, request in
                     guard let request else { return }
                     BoardLink.shared.request = nil
@@ -195,16 +210,7 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $newChat) {
-            NewChatView { server, pane in
-                // new sessions open as sheet over the dashboard, like tapping a card
-                let id = "\(server.id.uuidString)|\(pane)"
-                Task { await herdr.started(server, pane: pane) }
-                tab = .home
-                Task {
-                    try? await Task.sleep(for: .milliseconds(450))
-                    sheetAgent = id
-                }
-            }
+            NewChatView(onCreated: openNew)
         }
         .sheet(item: $pairing) { request in
             PairView(initialLink: request.link) { pairing = nil }

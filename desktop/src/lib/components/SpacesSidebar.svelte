@@ -17,6 +17,7 @@
   import CloseSpaceDialog from "$lib/views/spaces/CloseSpaceDialog.svelte";
   import OpenWorktree from "./OpenWorktree.svelte";
   import LiveMark from "./LiveMark.svelte";
+  import ChatsSection from "./ChatsSection.svelte";
   import { hiddenSpaces } from "$lib/hiddenSpaces.svelte";
   import { sortable } from "$lib/sortable";
   import { dotStatus, markUnread, resultSeen } from "$lib/inbox.svelte";
@@ -109,7 +110,8 @@
     app.servers.filter((s) => s.id === currentServer()).map((s) => {
       const spaces = (app.spaces[s.id] ?? []) as FullSpace[];
       // hidden ones (also off the dashboard) live in the „Versteckt“ list below until they need you; the ones Hollr
-      // opened for a Sandcastle run or a grill get their own list („Sandcastle & Grills“)
+      // opened for a Sandcastle run or a grill get their own list („Sandcastle & Grills“), the chats workspace its
+      // own section („Chats“)
       const visible = spaces.filter((sp) => (!sp.hidden || statusOf(s.id, sp) === "blocked") && !sp.origin);
       return { server: s, loaded: app.spaces[s.id] !== undefined, groups: sortGroups(s.id, groupSpaces(visible)) };
     }),
@@ -297,9 +299,9 @@
 
   const hiddenList = $derived(hiddenSpaces.list(currentServer()));
   /** spaces Hollr opened for runs and grills (server's `origin`): their own fold-out list – hidden ones only while
-   *  they wait for you, like the main list */
+   *  they wait for you, like the main list. The chats workspace has its own section (ChatsSection). */
   const hollrList = $derived(((app.spaces[currentServer()] ?? []) as FullSpace[])
-    .filter((sp) => sp.origin && (!sp.hidden || statusOf(currentServer(), sp) === "blocked")));
+    .filter((sp) => sp.origin && sp.origin !== "chat" && (!sp.hidden || statusOf(currentServer(), sp) === "blocked")));
   const HOLLR_OPEN = "hollr.sidebar.hollrOpen";
   let hollrOpen = $state(localStorage.getItem(HOLLR_OPEN) !== "0");
   function toggleHollr() {
@@ -421,6 +423,7 @@
     <Icon name="plus" size={14} /> {t("Neuer Space")}
   </button>
   {#if addErr}<div class="adderr">{addErr}</div>{/if}
+  {#if currentServer()}<ChatsSection server={currentServer()} />{/if}
 </div>
 
 <!-- pinned to the sidebar's bottom edge; a space dragged onto it is hidden, one dragged up from it comes back -->

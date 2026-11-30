@@ -19,6 +19,7 @@ import { join } from "node:path";
 import QRCode from "qrcode";
 import { type AskPick, answerAsk, answerWithText } from "./ask";
 import { closePane } from "./close";
+import { listChats, newChatInChats, type OpenChatRequest, resumeChat } from "./chats";
 import { listDirs } from "./dirs";
 import { runDoctor } from "./doctor";
 import { jobDetail } from "./jobs";
@@ -283,6 +284,8 @@ async function gate(): Promise<number> {
       "links",
       // polled by every open Sandcastle board; start/release/queue-set are logged below
       "sandcastle",
+      // the chats list is polled by both apps; new / resume are logged below
+      "chats",
       "shared",
       "diag",
       "machines",
@@ -361,6 +364,30 @@ async function gate(): Promise<number> {
       } catch (err) {
         // an answer either way: an empty reply reads as "no pane" in the apps
         log("gate", `new failed: ${err}`);
+        json({ error: err instanceof Error ? err.message : String(err) });
+      }
+      return 0;
+    }
+    case "chats": {
+      // chats without a project (chats.ts): {"op":"list"} · {"op":"new", model?, level?, label?, focus?} ·
+      // {"op":"resume", "id", focus?} → {workspace?, chats} / {pane} / {error}
+      const req = JSON.parse((await readStdinLine()) || "{}") as OpenChatRequest & {
+        op?: string;
+        id?: string;
+      };
+      try {
+        if (req.op === "new") {
+          log("gate", "chats new");
+          json({ pane: await newChatInChats(herdr, execHerdr, req) });
+        } else if (req.op === "resume") {
+          log("gate", `chats resume ${req.id ?? ""}`);
+          json({ pane: await resumeChat(herdr, execHerdr, String(req.id ?? ""), req) });
+        } else {
+          const { workspace, chats } = await listChats(herdr, execHerdr);
+          json({ ...(workspace ? { workspace } : {}), chats: chats.map(({ file: _, ...c }) => c) });
+        }
+      } catch (err) {
+        log("gate", `chats ${req.op ?? "list"} failed: ${err}`);
         json({ error: err instanceof Error ? err.message : String(err) });
       }
       return 0;
@@ -942,7 +969,7 @@ async function gate(): Promise<number> {
     default:
       json({
         error: "not_allowed",
-        hint: "hello | events | tree | kinds | new | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | plugins | links | secrets | sandcastle | shared | machines | pairlink",
+        hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | plugins | links | secrets | sandcastle | shared | machines | pairlink",
       });
       return 2;
   }

@@ -30,11 +30,30 @@ struct Space: Codable, Identifiable, Hashable {
     var missing: Bool? = nil
     /// taken off the apps' lists with „Verstecken“ (kept on the server, same on every device); older servers don't send it
     var hidden: Bool? = nil
-    /// opened by Hollr for a Sandcastle run or a grill ("sandcastle" / "grill"): listed apart; older servers don't send it
+    /// opened by Hollr: "sandcastle" / "grill" for a run or a grill (listed apart), "chat" for the Chats workspace (its own
+    /// section); older servers don't send it
     var origin: String? = nil
 
     var folder: String { root.split(separator: "/").last.map(String.init) ?? root }
     var isHidden: Bool { hidden == true }
+    /// the Chats workspace: omp chats without a project, shown in the Chats section instead of the spaces
+    var isChats: Bool { origin == "chat" }
+}
+
+/// `gate chats list`: the Chats workspace (once a chat was started) and every chat, newest first.
+struct ChatList: Codable, Equatable {
+    var workspace: String? = nil
+    let chats: [Chat]
+}
+
+/// An omp chat without a project (its session file in ~/chats); `pane` while it is open.
+struct Chat: Codable, Identifiable, Hashable {
+    let id: String
+    let title: String
+    /// ms – last change of its session
+    let at: Double
+    var pane: String? = nil
+    var status: String? = nil
 }
 
 /// Spaces hidden with „Verstecken“: off the main list, the overview and the inbox – herdr keeps them running.

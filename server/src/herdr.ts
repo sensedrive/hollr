@@ -429,7 +429,14 @@ export async function focusCreated(
  *  herdr's own wait); together with the first prompt this stays inside the board's 60 s start budget. */
 const PANE_BUSY_ATTEMPTS = 12;
 
-export async function newChat(herdr: Herdr, exec: Exec, req: NewChatRequest): Promise<string> {
+/** `opts.args`: extra agent arguments the gate's own request can't carry (a chat's `--resume=<file>`, chats.ts);
+ *  `opts.timeout`: herdr's wait for the agent (a big resumed session takes omp a while to load). */
+export async function newChat(
+  herdr: Herdr,
+  exec: Exec,
+  req: NewChatRequest,
+  opts: { args?: string[]; timeout?: number } = {},
+): Promise<string> {
   if (req.kind !== "shell" && !AGENT_KINDS.includes(req.kind))
     throw new HerdrError("bad_kind", `Unbekannter Agent ${req.kind}`);
   // `#` stays: grill sessions are labelled `Grill <KEY> · #<n>` (grills.ts)
@@ -471,8 +478,9 @@ export async function newChat(herdr: Herdr, exec: Exec, req: NewChatRequest): Pr
     req.kind,
     "--pane",
     pane,
+    ...(opts.timeout ? ["--timeout", String(opts.timeout)] : []),
     ...((): string[] => {
-      const extra = startArgs(req.kind, req.model, req.level);
+      const extra = [...startArgs(req.kind, req.model, req.level), ...(opts.args ?? [])];
       return extra.length ? ["--", ...extra] : [];
     })(),
   ];

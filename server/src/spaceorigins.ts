@@ -1,12 +1,13 @@
-// Spaces Hollr opened itself for a Sandcastle run or a grill: the apps list them apart from the user's own spaces.
-// Recorded when the session's workspace is created (herdr.ts newChat), kept on the server like hidden spaces.
+// Spaces Hollr opened itself for a Sandcastle run, a grill or the chats without a project (chats.ts): the apps list
+// them apart from the user's own spaces. Recorded when the session's workspace is created (herdr.ts newChat), kept on
+// the server like hidden spaces.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir } from "./hiddenspaces";
 
-export type SpaceOrigin = "sandcastle" | "grill";
+export type SpaceOrigin = "sandcastle" | "grill" | "chat";
 
-const ORIGINS: readonly SpaceOrigin[] = ["sandcastle", "grill"];
+const ORIGINS: readonly SpaceOrigin[] = ["sandcastle", "grill", "chat"];
 const originsFile = () => join(stateDir(), "space-origins.json");
 
 export function loadOrigins(): Map<string, SpaceOrigin> {

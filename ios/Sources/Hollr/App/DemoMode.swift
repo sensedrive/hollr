@@ -39,6 +39,7 @@ enum DemoMode {
         case "plugins": json = ["plugins": []]
         case "shared": json = sharedOp(body, on: server)
         case "machines": json = ["machines": [], "requests": []]
+        case "chats": json = chatsOp(body, on: server)
         default: json = [:]
         }
         return (try? JSONSerialization.data(withJSONObject: json)) ?? Data("{}".utf8)
@@ -120,6 +121,9 @@ enum DemoMode {
         workspace("w4", "finksmart-web", 4, "idle", [
             ("zsh", [pane("w4:p6", nil, "idle", "zsh", "/home/martin/code/finksmart-web")]),
         ]),
+        workspace("w5", "Chats", 5, "idle", [
+            ("Sauerteig-Zeitplan", [pane("w5:p7", "omp", "idle", "Sauerteig-Zeitplan", "/home/martin/chats")]),
+        ]),
     ]
 
     private static let studioTree: [[String: Any]] = [
@@ -150,12 +154,32 @@ enum DemoMode {
               subject: "Kundenliste: erste Version", minutes: 95, panes: 1),
         space("w4", "finksmart-web", 4, "idle", "/home/martin/code/finksmart-web", repo: "finksmart-web", branch: "main", behind: 2,
               subject: "Impressum aktualisiert", minutes: 60 * 26, panes: 1),
+        ["id": "w5", "label": "Chats", "number": 5, "focused": false, "status": "idle", "root": "/home/martin/chats",
+         "isWorktree": false, "paneCount": 1, "origin": "chat"],
     ]
 
     private static let studioSpaces: [[String: Any]] = [
         space("s1", "sandcastle", 1, "working", "/Users/martin/code/sandcastle", repo: "sandcastle", branch: "release/0.9",
               subject: "Bump version to 0.9.0", minutes: 2, panes: 1),
     ]
+
+    // MARK: chats without a project
+
+    private static let devboxChats: [[String: Any]] = [
+        ["id": "c1", "title": "Sauerteig-Zeitplan", "at": now - 120_000, "pane": "w5:p7", "status": "idle"],
+        ["id": "c2", "title": "Mietvertrag: Kündigungsfrist", "at": now - 3_600_000],
+        ["id": "c3", "title": "Regex für Rechnungsnummern", "at": now - 5 * 3_600_000],
+        ["id": "c4", "title": "Urlaubsplanung Gardasee", "at": now - 26 * 3_600_000],
+        ["id": "c5", "title": "SQL: doppelte Kunden finden", "at": now - 50 * 3_600_000],
+        ["id": "c6", "title": "Geschenkideen", "at": now - 4 * 86_400_000],
+        ["id": "c7", "title": "Steuer: Homeoffice-Pauschale", "at": now - 9 * 86_400_000],
+    ]
+
+    /// list: the devbox has chats, the mac-studio none yet; new / resume open the devbox's chat
+    private static func chatsOp(_ body: [String: Any], on server: Server) -> [String: Any] {
+        guard body["op"] as? String == "list" else { return ["pane": "w5:p7"] }
+        return server.label == "mac-studio" ? ["chats": []] : ["workspace": "w5", "chats": devboxChats]
+    }
 
     // MARK: timelines
 

@@ -14,8 +14,9 @@ export type FullSpace = Space & {
   missing?: boolean;
   /** hidden from the lists – kept on the server, the phone shows the same (hiddenSpaces.svelte.ts) */
   hidden?: boolean;
-  /** opened by Hollr for a Sandcastle run or a grill: listed apart from the user's own spaces */
-  origin?: "sandcastle" | "grill";
+  /** opened by Hollr for a Sandcastle run or a grill: listed apart from the user's own spaces; "chat": the one
+   *  workspace of omp chats without a project (sidebar „Chats“) */
+  origin?: "sandcastle" | "grill" | "chat";
   git?: Space["git"] & { lastCommit?: { hash: string; subject: string; at: number } };
 };
 

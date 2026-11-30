@@ -336,6 +336,24 @@ enum HollrClient {
         throw HollrError.server((obj["error"] as? String) ?? String(localized: "Chat konnte nicht geöffnet werden."))
     }
 
+    /// The omp chats without a project (`gate chats list`): the Chats workspace and every chat, newest first. A server
+    /// before that answers `HollrError.server("not_allowed")`.
+    static func chats(_ server: Server) async throws -> ChatList {
+        try await fs(server, ["op": "list"], as: ChatList.self, command: "chats")
+    }
+
+    /// A new omp chat in the Chats workspace (made on first use); returns its pane.
+    static func newChatInChats(_ server: Server) async throws -> String {
+        try await fs(server, ["op": "new"], as: ChatPane.self, command: "chats", seconds: 90).pane
+    }
+
+    /// Opens a past chat again (`omp --resume` in a new tab of the Chats workspace) – or returns its open pane.
+    static func resumeChat(_ server: Server, id: String) async throws -> String {
+        try await fs(server, ["op": "resume", "id": id], as: ChatPane.self, command: "chats", seconds: 150).pane
+    }
+
+    private struct ChatPane: Decodable { let pane: String }
+
     /// Closes a session; its space stays (for the space's last pane the server leaves an empty terminal).
     /// A refusal throws – older servers answer nothing then (no `ok`), never a silent no-op.
     static func close(_ server: Server, pane: String) async throws {
