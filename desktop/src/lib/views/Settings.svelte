@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from "$lib/components/git/Icon.svelte";
-  // Settings (iOS SettingsView) with a sub-navigation: general, design, servers, release notes, about.
+  // Settings (iOS SettingsView) with a sub-navigation: general, design, dictation, read aloud, Live, servers, release notes, about.
   import { t } from "$lib/i18n";
   import { hasUnseen } from "$lib/releaseNotes";
   import { go, type Route } from "$lib/store.svelte";
@@ -9,6 +9,7 @@
   import Dictation from "./settings/Dictation.svelte";
   import General from "./settings/General.svelte";
   import Integrations from "./settings/Integrations.svelte";
+  import Live from "./settings/Live.svelte";
   import Notes from "./settings/Notes.svelte";
   import Servers from "./settings/Servers.svelte";
   import Speech from "./settings/Speech.svelte";
@@ -21,6 +22,7 @@
     { page: "design", label: "Design", icon: "sun" },
     { page: "dictation", label: "Diktat", icon: "mic" },
     { page: "speech", label: "Vorlesen", icon: "volume" },
+    { page: "live", label: "Live", icon: "mic" },
     { page: "servers", label: "Server & Geräte", icon: "server" },
     { page: "integrations", label: "Integrationen", icon: "key" },
     { page: "notes", label: "Neuigkeiten", icon: "sparkle" },
@@ -50,6 +52,8 @@
       <Dictation />
     {:else if page === "speech"}
       <Speech />
+    {:else if page === "live"}
+      <Live />
     {:else if page === "notes"}
       <Notes />
     {:else if page === "about"}
