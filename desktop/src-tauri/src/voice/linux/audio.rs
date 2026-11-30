@@ -253,10 +253,19 @@ impl Drop for LinuxAudio {
     }
 }
 
-/// Keeps the streams open until `stop`; a stream that breaks is opened again. The first open's result goes to `ready`.
+/// Keeps the streams open until `stop`; a stream that breaks is opened again. The first open's result goes to `ready`;
+/// later breaks and failed reopens go to the diagnostic log (each message once in a row – a missing device would
+/// otherwise write every second).
 fn run(shared: Arc<Shared>, on_frame: OnFrame, stop: Arc<AtomicBool>, ready: mpsc::Sender<Result<()>>) {
     let host = cpal::default_host();
     let mut ready = Some(ready);
+    let mut logged = String::new();
+    let mut log = |message: String| {
+        if message != logged {
+            crate::diag::write(&format!("voice audio: {message}"));
+            logged = message;
+        }
+    };
     while !stop.load(Ordering::Relaxed) {
         let fault: Arc<Mutex<Option<String>>> = Arc::default();
         match open(&host, &shared, &on_frame, &fault) {
@@ -264,10 +273,19 @@ fn run(shared: Arc<Shared>, on_frame: OnFrame, stop: Arc<AtomicBool>, ready: mps
                 if let Some(r) = ready.take() {
                     let _ = r.send(Ok(()));
                 }
-                while !stop.load(Ordering::Relaxed) && fault.lock().unwrap().is_none() {
+                let broke = loop {
+                    if stop.load(Ordering::Relaxed) {
+                        break None;
+                    }
+                    if let Some(message) = fault.lock().unwrap().take() {
+                        break Some(message);
+                    }
                     std::thread::sleep(Duration::from_millis(100));
-                }
+                };
                 drop(streams);
+                if let Some(message) = broke {
+                    log(format!("{message}; reopening"));
+                }
                 // another device has another echo path
                 shared.apm.reinitialize();
             }
@@ -276,6 +294,7 @@ fn run(shared: Arc<Shared>, on_frame: OnFrame, stop: Arc<AtomicBool>, ready: mps
                     let _ = r.send(Err(e));
                     return;
                 }
+                log(format!("{e:#}"));
                 std::thread::sleep(Duration::from_secs(1));
             }
         }
