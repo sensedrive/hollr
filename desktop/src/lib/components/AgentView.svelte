@@ -734,10 +734,11 @@
   const liveHere = $derived(liveMine && liveActive());
   /** the local conversation (voice/voice.svelte.ts) runs with this session */
   const voiceHere = $derived(voiceOn(server, pane.pane));
-  /** Settings › Live › Modus „Lokal“ and it can run on this computer: the Live button talks locally, else omp /live */
-  const local = $derived(isOmp && useLocalLive());
+  /** Settings › Live › Modus „Lokal“, it can run on this computer and the server has the model: the Live button talks
+   *  locally, else omp /live */
+  const local = $derived(isOmp && useLocalLive(server));
   $effect(() => {
-    if (isOmp) void checkVoice();
+    if (isOmp) void checkVoice(server);
   });
   /** Live runs on another pane: starting here ends that call (one microphone) – asked first */
   let confirmLiveSwitch = $state(false);
@@ -777,7 +778,7 @@
 
 {#snippet liveButton()}
   {#if (pane.live || local) && !livePhase && !voiceHere}
-    <button class="livebtn" title={local ? t("Live lokal sprechen – Erkennen, Verstehen und Sprechen auf diesem Rechner") : t("Live mit omp sprechen")}
+    <button class="livebtn" title={local ? t("Live lokal sprechen – Erkennen und Sprechen auf diesem Rechner, Verstehen auf dem Server") : t("Live mit omp sprechen")}
       onclick={startLive}><Icon name="〰" size={15} /> Live</button>
   {/if}
 {/snippet}

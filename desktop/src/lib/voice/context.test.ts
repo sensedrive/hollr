@@ -17,9 +17,9 @@ describe("timeline → model context (SPEC §8.2)", () => {
       todo: [{ name: "Build", tasks: [{ content: "x", status: "completed" }, { content: "y", status: "in_progress" }, { content: "z", status: "pending" }] }],
     });
     const ctx = brainContext(t, "Chatliste", ["Server (idle)"]);
-    expect(ctx).toMatchObject({ session_title: "Chatliste", status: "working", phase: "Build", todo_done: 1, todo_total: 3, intent: "Reading sidebar", ask: [], sessions: ["Server (idle)"] });
-    expect(ctx.last_answer!.length <= 1500).toBe(true);
-    expect(ctx.last_answer!.startsWith("Ergebnis. Das ist wichtig.")).toBe(true);
+    expect(ctx).toMatchObject({ sessionTitle: "Chatliste", status: "working", phase: "Build", todoDone: 1, todoTotal: 3, intent: "Reading sidebar", ask: [], sessions: ["Server (idle)"] });
+    expect(ctx.lastAnswer!.length <= 1500).toBe(true);
+    expect(ctx.lastAnswer!.startsWith("Ergebnis. Das ist wichtig.")).toBe(true);
     expect(stepOf(t)).toEqual({ phase: "Build", intent: "Reading sidebar" });
   });
 

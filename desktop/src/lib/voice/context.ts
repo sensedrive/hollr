@@ -7,7 +7,7 @@ import { normalize, type VoiceLang } from "./rules";
 import { speakable } from "../speechText";
 import type { Step } from "./narration";
 
-/** SPEC §8.2, as Rust's `BrainContext` (snake_case on the wire) */
+/** SPEC §8.2, as Rust's `BrainContext` (camelCase on the wire, SPEC §8.5) */
 export interface BrainQuestion {
   question: string;
   options: string[];
@@ -16,14 +16,14 @@ export interface BrainQuestion {
 }
 
 export interface BrainContext {
-  session_title: string;
+  sessionTitle: string;
   status: OmpStatus;
   phase: string | null;
-  todo_done: number;
-  todo_total: number;
+  todoDone: number;
+  todoTotal: number;
   intent: string | null;
   ask: BrainQuestion[];
-  last_answer: string | null;
+  lastAnswer: string | null;
   sessions: string[];
 }
 
@@ -75,14 +75,14 @@ export function brainContext(tl: Timeline | null, title: string, sessions: strin
   const ask = tl ? pendingAsk(tl) : undefined;
   const answer = tl ? lastAnswer(tl) : undefined;
   return {
-    session_title: title,
+    sessionTitle: title,
     status: tl ? ompStatus(tl) : "idle",
     phase: phase?.name ?? null,
-    todo_done: phase ? phaseDone(phase) : 0,
-    todo_total: phase?.tasks.length ?? 0,
+    todoDone: phase ? phaseDone(phase) : 0,
+    todoTotal: phase?.tasks.length ?? 0,
     intent: (tl && intentOf(tl)) ?? null,
     ask: ask ? questionsOf(ask).map((q) => ({ question: q.question, options: q.options, recommended: q.recommended ?? null, multi: !!q.multi })) : [],
-    last_answer: answer ? spoken(answer, LAST_ANSWER_LIMIT) : null,
+    lastAnswer: answer ? spoken(answer, LAST_ANSWER_LIMIT) : null,
     sessions,
   };
 }
@@ -138,10 +138,10 @@ export function statusText(tl: Timeline | null, title: string, lang: VoiceLang):
   if (!tl) return de ? `„${title}“: noch kein Stand.` : `"${title}": no state yet.`;
   const ctx = brainContext(tl, title, []);
   const parts = [de ? `„${title}“ ${STATUS_WORDS.de[ctx.status]}` : `"${title}" ${STATUS_WORDS.en[ctx.status]}`];
-  if (ctx.phase) parts.push(de ? `Phase ${ctx.phase} (${ctx.todo_done} von ${ctx.todo_total})` : `phase ${ctx.phase} (${ctx.todo_done} of ${ctx.todo_total})`);
+  if (ctx.phase) parts.push(de ? `Phase ${ctx.phase} (${ctx.todoDone} von ${ctx.todoTotal})` : `phase ${ctx.phase} (${ctx.todoDone} of ${ctx.todoTotal})`);
   if (ctx.intent) parts.push(de ? `gerade: ${ctx.intent}` : `now: ${ctx.intent}`);
   if (ctx.ask.length) parts.push(`${de ? "Frage" : "question"}: ${ctx.ask.map((q) => q.question).join(" / ")}`);
-  else if (ctx.status === "done" && ctx.last_answer) parts.push(`${de ? "letzte Antwort" : "last answer"}: ${spoken(ctx.last_answer, 300)}`);
+  else if (ctx.status === "done" && ctx.lastAnswer) parts.push(`${de ? "letzte Antwort" : "last answer"}: ${spoken(ctx.lastAnswer, 300)}`);
   return `${parts.join(" – ")}.`;
 }
 

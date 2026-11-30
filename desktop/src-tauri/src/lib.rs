@@ -216,7 +216,7 @@ pub fn run() {
             let dir = app.path().app_data_dir().expect("app data dir");
             app.manage(dictation::Dictation::new(dir.join("whisper")));
             app.manage(speech::Speech::new(dir.join("speech")));
-            app.manage(voice::session::Voice::new(dir.clone()));
+            app.manage(voice::session::Voice::default());
             app.manage(Hollr::new(dir));
             app.manage(live::Lives::default());
             app.manage(feed::Feeds::default());
@@ -229,7 +229,7 @@ pub fn run() {
             awake::setup(app.handle())?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![diag::diag_log, feeds_sync, follow_start, follow_stop, servers, pair, pair_code, pair_invite, remove_server, tombstones, install_id, gate, gate_long, live_start, live_stop, live_mute, live_speaker, live_headphones, tunnel_open, tunnel_close, applock_available, applock_authenticate, term_start, term_write, term_resize, term_stop, notice::notice_show, awake::awake_texts, dictation::dictation_models, dictation::dictation_download, dictation::dictation_download_cancel, dictation::dictation_delete, dictation::dictation_prewarm, dictation::dictation_start, dictation::dictation_stop, dictation::dictation_cancel, speech::speech_status, speech::speech_download, speech::speech_download_cancel, speech::speech_delete, speech::speech_voices, speech::speech_speak, speech::speech_stop, speech::speech_prewarm, voice::session::voice_available, voice::session::voice_start, voice::session::voice_stop, voice::session::voice_mute, voice::session::voice_speak, voice::session::voice_play_filler, voice::session::voice_render_fillers, voice::session::voice_stop_speaking, voice::session::voice_respond, voice::session::voice_tool_result, voice::session::voice_narrate, voice::session::voice_summarize, voice::session::voice_brain_download, voice::session::voice_brain_download_cancel])
+        .invoke_handler(tauri::generate_handler![diag::diag_log, feeds_sync, follow_start, follow_stop, servers, pair, pair_code, pair_invite, remove_server, tombstones, install_id, gate, gate_long, live_start, live_stop, live_mute, live_speaker, live_headphones, tunnel_open, tunnel_close, applock_available, applock_authenticate, term_start, term_write, term_resize, term_stop, notice::notice_show, awake::awake_texts, dictation::dictation_models, dictation::dictation_download, dictation::dictation_download_cancel, dictation::dictation_delete, dictation::dictation_prewarm, dictation::dictation_start, dictation::dictation_stop, dictation::dictation_cancel, speech::speech_status, speech::speech_download, speech::speech_download_cancel, speech::speech_delete, speech::speech_voices, speech::speech_speak, speech::speech_stop, speech::speech_prewarm, voice::session::voice_available, voice::session::voice_brain_check, voice::session::voice_start, voice::session::voice_stop, voice::session::voice_mute, voice::session::voice_speak, voice::session::voice_play_filler, voice::session::voice_render_fillers, voice::session::voice_stop_speaking, voice::session::voice_respond, voice::session::voice_tool_result, voice::session::voice_narrate, voice::session::voice_summarize])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {

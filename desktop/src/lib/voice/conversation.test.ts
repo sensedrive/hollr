@@ -198,8 +198,8 @@ describe("a turn (SPEC §1, §5)", () => {
     expect(filler.key!.startsWith("ack_task:de:")).toBe(true);
     expect(backend.calls.findIndex((c) => c.what === "filler") < backend.calls.findIndex((c) => c.what === "respond")).toBe(true);
     expect(states()).toBe("acknowledging");
-    expect(backend.requests[0].context.session_title).toBe("Chatliste");
-    expect(backend.requests[0].context.last_answer).toBe("Fertig.");
+    expect(backend.requests[0].context.sessionTitle).toBe("Chatliste");
+    expect(backend.requests[0].context.lastAnswer).toBe("Fertig.");
   });
 
   test("the model's answer is spoken; what was heard goes into the memory", async () => {

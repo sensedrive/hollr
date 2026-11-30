@@ -27,7 +27,7 @@ pub enum TurnEnd {
     /// nothing was said – keep listening
     Empty,
     Complete,
-    /// it ends on a word that wants more ("und", "mit", "äh") – the brain decides
+    /// it ends on a word that wants more ("und", "mit", "äh") – listening goes on, turnMaxSilenceMs makes it sure
     Uncertain,
 }
 

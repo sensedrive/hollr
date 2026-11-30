@@ -13,45 +13,46 @@ export default {
   "Gespräch beenden": "End the conversation",
   "Gespräch beendet – es war eine Weile ruhig.": "Conversation ended – it was quiet for a while.",
   // composer, chat, sidebar
-  "Live lokal sprechen – Erkennen, Verstehen und Sprechen auf diesem Rechner":
-    "Talk live locally – recognition, understanding and speech on this computer",
+  "Live lokal sprechen – Erkennen und Sprechen auf diesem Rechner, Verstehen auf dem Server":
+    "Talk live locally – recognition and speech on this computer, understanding on the server",
   "Live lokal – nur auf diesem Rechner, nicht bei omp": "Live locally – only on this computer, not with omp",
   unterbrochen: "interrupted",
   Sprechen: "Talk",
   "Mit dem zuletzt gewählten Chat sprechen – Live lokal": "Talk with the chat you chose last – live locally",
   // what is missing
   "Wird geprüft …": "Checking …",
-  "Das lokale Gespräch braucht macOS 27 mit Apple Intelligence.": "The local conversation needs macOS 27 with Apple Intelligence.",
-  "Dieser Rechner kann das lokale Sprachmodell nicht ausführen (AVX2 fehlt).": "This computer can't run the local language model (no AVX2).",
-  "Das Sprachmodell ist noch nicht geladen – unten herunterladen.": "The language model isn't downloaded yet – download it below.",
+  "hollr-voice fehlt in dieser Installation.": "hollr-voice is missing from this installation.",
   "Lokale Gespräche gibt es auf diesem System nicht.": "Local conversations aren't available on this system.",
   "Ein Whisper-Modell fehlt – Einstellungen › Diktat.": "A Whisper model is missing – Settings › Dictation.",
   "Keine Stimme für Deutsch und Englisch – ein Phonon-Modell laden (Einstellungen › Vorlesen).":
     "No voice for German and English – download a Phonon model (Settings › Read aloud).",
-  // voice/session.rs and the Linux model
+  // voice/session.rs and the server's model (voice/brain.rs)
   "Keine Stimme für Deutsch und Englisch – Einstellungen › Vorlesen.": "No voice for German and English – Settings › Read aloud.",
   "Lokale Sprachgespräche gibt es auf diesem System nicht": "Local voice conversations aren't available on this system",
-  "Das lokale Sprachmodell lädt nur Linux herunter": "Only Linux downloads the local language model",
   "Kein Gespräch": "No conversation",
-  "Das Sprachmodell lädt noch": "The language model is still loading",
-  "Das Sprachmodell ist noch nicht geladen": "The language model isn't downloaded yet",
-  "hollr-brain fehlt in dieser Installation": "hollr-brain is missing from this installation",
-  "Der Prozessor ist für das lokale Sprachmodell zu alt (AVX2 fehlt)": "The processor is too old for the local language model (no AVX2)",
+  "Keine Verbindung zum Server": "No connection to the server",
+  "Unerwartete Antwort vom Server": "Unexpected answer from the server",
+  "Das Sprachmodell auf dem Server meldet sich nicht": "The language model on the server doesn't answer",
+  "Der Server hat den Kanal zum Sprachmodell geschlossen": "The server closed the channel to the language model",
+  "Verbindung zum Sprachmodell verloren": "Lost the connection to the language model",
+  "Das Sprachmodell hat nicht rechtzeitig geantwortet": "The language model didn't answer in time",
+  "omp ist auf dem Server nicht installiert": "omp isn't installed on the server",
+  "omp ist auf dem Server nicht angemeldet – dort einmal omp starten und /login":
+    "omp isn't logged in on the server – start omp there once and /login",
+  "Das Sprachmodell des Servers ist dort nicht verfügbar (HOLLR_VOICE_MODEL)":
+    "The server's language model isn't available there (HOLLR_VOICE_MODEL)",
   // Settings › Live
   Live: "Live",
   Modus: "Mode",
   "Der Live-Knopf im Chat startet": "The chat's Live button starts",
   "Bis dahin startet der Knopf omp /live.": "Until then the button starts omp /live.",
-  "Läuft auf diesem Rechner: Erkennen mit Whisper ({model}), Verstehen mit {brain}, Sprechen wie beim Vorlesen.":
-    "Runs on this computer: recognition with Whisper ({model}), understanding with {brain}, speech as in Read aloud.",
+  "Auf diesem Rechner: Erkennen mit Whisper ({model}), Sprechen wie beim Vorlesen. Verstehen: das Modell auf dem Server der Sitzung.":
+    "On this computer: recognition with Whisper ({model}), speech as in Read aloud. Understanding: the model on the session's server.",
   "Lokal: Hollr hört zu, versteht und spricht selbst und gibt Aufträge an omp weiter – schnelle Rückmeldung, Zwischenstände, Zusammenfassungen. Erkannte und gesprochene Sätze erscheinen nur hier im Chat, Audio wird nie gespeichert.":
     "Local: Hollr listens, understands and speaks itself and passes tasks on to omp – quick acknowledgements, progress updates, summaries. Recognized and spoken sentences appear only here in the chat; audio is never stored.",
   Sprachmodell: "Language model",
-  "Dieser Rechner kann das Modell nicht ausführen (AVX2 fehlt).": "This computer can't run the model (no AVX2).",
-  "Geladen – startet mit jedem Gespräch (etwa 20 s, Füllsätze überbrücken das).":
-    "Downloaded – starts with each conversation (about 20 s, fillers bridge it).",
-  "Läuft auf diesem Rechner (llama.cpp), einmal herunterladen.": "Runs on this computer (llama.cpp), download it once.",
-  Herunterladen: "Download",
+  "Der Server ruft das Modell mit dem Konto auf, mit dem omp dort angemeldet ist – kein Schlüssel auf diesem Rechner. Ohne Modell startet der Live-Knopf dort omp /live.":
+    "The server calls the model with the account omp is logged in with there – no key on this computer. Without a model the Live button starts omp /live there.",
   "Lokales Gespräch": "Local conversation",
   Zwischenstände: "Progress updates",
   "Sagt, woran omp gerade arbeitet – höchstens alle 15 Sekunden.": "Says what omp is working on – at most every 15 seconds.",

@@ -35,9 +35,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: |
-            desktop/src-tauri -> target
-            desktop/hollr-brain -> target
+          workspaces: "desktop/src-tauri -> target"
       - run: bun install --frozen-lockfile
       - name: Version from tag
         if: github.ref_type == 'tag'

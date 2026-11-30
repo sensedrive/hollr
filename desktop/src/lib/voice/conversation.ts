@@ -184,7 +184,7 @@ export class Conversation {
   /** the utterance so far (partial transcription) */
   partial = "";
   levels = { input: 0, output: 0 };
-  /** Linux loads its model during the first ~20 s */
+  /** the server's model channel: opens in ~2 s with the conversation, again after it was lost */
   brain: "" | "loading" | "ready" | "failed" = "";
   error = "";
 

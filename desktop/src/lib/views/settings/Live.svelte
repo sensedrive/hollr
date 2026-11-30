@@ -1,20 +1,21 @@
 <script lang="ts">
   import Icon from "$lib/components/git/Icon.svelte";
   // Settings → Live (docs/live-local/SPEC.md §11): which conversation the composer's Live button starts – the local
-  // one (recognition, understanding and speech on this computer) or omp /live – and the local one's options. Its
-  // voice and speed are the Vorlesen settings themselves (shown and linked, not a second set). On Linux the model
-  // is downloaded here; omp /live keeps its headphones switch.
+  // one (recognition and speech on this computer, understanding by the model on the session's server) or omp /live –
+  // and the local one's options. Its voice and speed are the Vorlesen settings themselves (shown and linked, not a
+  // second set). Each server shows whether it has the model; omp /live keeps its headphones switch.
   import { t } from "$lib/i18n";
   import { settings } from "$lib/settings.svelte";
   import { setLiveHeadphones } from "$lib/live.svelte";
-  import { go } from "$lib/store.svelte";
+  import { app, go } from "$lib/store.svelte";
   import { PHONON_MODELS, refreshSpeech, SPEED, speech, speechState } from "$lib/speech.svelte";
   import { dictation } from "$lib/dictation.svelte";
   import { WHISPER_MODELS } from "$lib/dictationText";
-  import { cancelBrainDownload, checkVoice, downloadBrain, voiceMissing, voiceSupport } from "$lib/voice/voice.svelte";
+  import { checkVoice, voiceMissing, voiceSupport } from "$lib/voice/voice.svelte";
 
   $effect(() => {
-    void checkVoice(true);
+    void checkVoice(undefined, true);
+    for (const s of app.servers) void checkVoice(s.id, true);
     void refreshSpeech();
   });
 
@@ -26,7 +27,6 @@
     if (e.engine === "phonon") return PHONON_MODELS.find((m) => m.id === e.label)?.name ?? "Phonon";
     return e.label ? `${t("Systemstimme")} · ${e.label}` : t("Systemstimme");
   }
-  const gb = (bytes: number) => (bytes / 1e9).toLocaleString(undefined, { maximumFractionDigits: 1 });
 </script>
 
 <div class="page">
@@ -48,9 +48,8 @@
             {missing} {t("Bis dahin startet der Knopf omp /live.")}
           {:else}
             <span class="ok"><Icon name="✓" size={13} /></span>
-            {t("Läuft auf diesem Rechner: Erkennen mit Whisper ({model}), Verstehen mit {brain}, Sprechen wie beim Vorlesen.", {
+            {t("Auf diesem Rechner: Erkennen mit Whisper ({model}), Sprechen wie beim Vorlesen. Verstehen: das Modell auf dem Server der Sitzung.", {
               model: whisperName,
-              brain: voiceSupport.platform === "linux" ? "Qwen3 (llama.cpp)" : "Apple Intelligence",
             })}
           {/if}
         </span>
@@ -59,31 +58,20 @@
   </div>
   <p class="foot">{t("Lokal: Hollr hört zu, versteht und spricht selbst und gibt Aufträge an omp weiter – schnelle Rückmeldung, Zwischenstände, Zusammenfassungen. Erkannte und gesprochene Sätze erscheinen nur hier im Chat, Audio wird nie gespeichert.")}</p>
 
-  {#if voiceSupport.platform === "linux" && voiceSupport.model}
-    {@const m = voiceSupport.model}
+  {#if settings.liveMode === "local" && app.servers.length}
     <div class="section">{t("Sprachmodell")}</div>
     <div class="rows">
-      <div class="row">
-        <span class="grow">
-          Qwen3-4B-Instruct · {gb(m.bytes)} GB
-          <div class="small muted">
-            {#if !m.supported}{t("Dieser Rechner kann das Modell nicht ausführen (AVX2 fehlt).")}
-            {:else if m.downloaded}{t("Geladen – startet mit jedem Gespräch (etwa 20 s, Füllsätze überbrücken das).")}
-            {:else}{t("Läuft auf diesem Rechner (llama.cpp), einmal herunterladen.")}{/if}
-          </div>
-        </span>
-        {#if voiceSupport.progress !== null}
-          <progress max="1" value={voiceSupport.progress}></progress>
-          <span class="small pct">{Math.round(voiceSupport.progress * 100)} %</span>
-          <button class="btn" onclick={cancelBrainDownload}>{t("Abbrechen")}</button>
-        {:else if m.supported && !m.downloaded}
-          <button class="btn primary" onclick={downloadBrain}>{t("Herunterladen")}</button>
-        {:else if m.downloaded}
-          <span class="ok"><Icon name="✓" size={13} /></span>
-        {/if}
-      </div>
+      {#each app.servers as s (s.id)}
+        {@const brain = voiceSupport.brains[s.id]}
+        <div class="row">
+          <span class="grow">{s.label}</span>
+          {#if !brain}<span class="small muted">{t("Wird geprüft …")}</span>
+          {:else if "error" in brain}<span class="small warn">{t(brain.error)}</span>
+          {:else}<span class="small">{brain.model}</span><span class="ok"><Icon name="✓" size={13} /></span>{/if}
+        </div>
+      {/each}
     </div>
-    {#if voiceSupport.downloadError}<p class="foot warn">{voiceSupport.downloadError}</p>{/if}
+    <p class="foot">{t("Der Server ruft das Modell mit dem Konto auf, mit dem omp dort angemeldet ist – kein Schlüssel auf diesem Rechner. Ohne Modell startet der Live-Knopf dort omp /live.")}</p>
   {/if}
 
   <div class="section">{t("Lokales Gespräch")}</div>
@@ -135,8 +123,6 @@
   .small { font-size: 12px; }
   .muted { color: var(--muted); }
   .ok { color: var(--green); }
-  progress { width: 90px; accent-color: var(--accent); }
-  .pct { width: 38px; text-align: right; }
   .num { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
   label.row { cursor: pointer; }
   input[type="range"] { width: 160px; accent-color: var(--accent); }
