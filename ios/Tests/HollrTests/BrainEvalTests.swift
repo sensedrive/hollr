@@ -6,6 +6,8 @@ import XCTest
 /// skipped elsewhere. Prints a report; fails below `requiredPassRate`.
 final class BrainEvalTests: XCTestCase {
     static let requiredPassRate = 0.8
+    /// SPEC §2 turnSilenceMs – the least time between two calls in a conversation
+    static let pause: Duration = .milliseconds(700)
 
     private enum Expect {
         case send
@@ -86,16 +88,23 @@ final class BrainEvalTests: XCTestCase {
 
         var passed = 0
         var latencies: [Double] = []
+        /// calls that answer in words (status, look-ups); the others act and leave the talking to the filler
+        var spokenLatencies: [Double] = []
         var sentenceCounts: [Int] = []
         var report: [String] = []
         for c in Self.cases {
             let tools = RecordingTools()
+            // the user speaks between two calls (the brain prepares the next session meanwhile)
+            try await Task.sleep(for: Self.pause)
             let start = ContinuousClock.now
             var said: String
             var ok: Bool
+            var ms = 0.0
             do {
                 said = try await brain.respond(to: c.utterance, language: c.language, context: Self.context(c), memory: [], tools: tools)
-                latencies.append(Self.ms(ContinuousClock.now - start))
+                ms = Self.ms(ContinuousClock.now - start)
+                latencies.append(ms)
+                if !said.isEmpty { spokenLatencies.append(ms) }
                 sentenceCounts.append(BrainText.sentences(said).count)
                 ok = Self.check(c.expect, tools: tools, said: said)
                 if case let .confirmThenSend(picks) = c.expect, ok {
@@ -110,7 +119,7 @@ final class BrainEvalTests: XCTestCase {
                 ok = false
             }
             if ok { passed += 1 }
-            report.append("\(ok ? "PASS" : "FAIL") [\(c.language.rawValue)] \(c.utterance) → \(tools.calls) „\(said)“")
+            report.append("\(ok ? "PASS" : "FAIL") \(Int(ms)) ms [\(c.language.rawValue)] \(c.utterance) → \(tools.calls) „\(said)“")
         }
 
         var turns: [String] = []
@@ -121,6 +130,8 @@ final class BrainEvalTests: XCTestCase {
         for case let item as [String: String] in turnEnd?["cases"] as? [Any] ?? [] {
             guard let text = item["text"], let expect = item["expect"], expect != "empty",
                   let language = item["lang"].flatMap(BrainLanguage.init(rawValue:)) else { continue }
+            // a turn check only follows turnSilenceMs of silence
+            try await Task.sleep(for: Self.pause)
             let start = ContinuousClock.now
             let complete = await brain.isTurnComplete(text, language: language)
             let ms = Self.ms(ContinuousClock.now - start)
@@ -146,7 +157,7 @@ final class BrainEvalTests: XCTestCase {
         print("""
         ==== Brain eval ====
         routing: \(passed)/\(Self.cases.count) = \(Int(rate * 100)) %
-        respond ms: first \(Int(latencies.first ?? 0)), \(Self.stats(latencies))
+        respond ms: first \(Int(latencies.first ?? 0)), all \(Self.stats(latencies)), spoken answers \(Self.stats(spokenLatencies))
         sentences per answer: max \(sentenceCounts.max() ?? 0), over 2: \(sentenceCounts.filter { $0 > 2 }.count)
         \(report.joined(separator: "\n"))
         isTurnComplete: \(turnRight)/\(turnCases) right, ms \(Self.stats(turnLatencies)), timeouts ≥ 400 ms: \(turnLatencies.filter { $0 >= 400 }.count)
