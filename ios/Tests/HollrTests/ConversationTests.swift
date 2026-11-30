@@ -207,6 +207,46 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(conversation.memory.last, BrainTurn(user: "Bau die Liste.", hollr: ""))
     }
 
+    func testOwnEchoDoesNotInterrupt() async {
+        await start()
+        let text = "Er baut gerade die Chatliste mit Archiv."
+        let id = await hollrSays(text)
+        clock = 10
+        conversation.handle(.speechStarted)
+        conversation.handle(.wordsConfirmed("Er baut"))
+        XCTAssertEqual(speech.stops, 0)
+        XCTAssertEqual(conversation.phase, .speaking)
+        conversation.handle(.turnEnded(text: "Er baut gerade die", language: .de, certain: true))
+        await conversation.settle()
+        XCTAssertEqual(brain.utterances, ["Was gibt's Neues?"], "the echo is no turn")
+        // just after Hollr stopped (≤ 500 ms) its echo is still its own
+        for call in speech.played { conversation.handle(.finished(call.id)) }
+        conversation.handle(.finished(id))
+        clock = 10.3
+        conversation.handle(.speechStarted)
+        conversation.handle(.turnEnded(text: "die Chatliste mit Archiv", language: .de, certain: true))
+        await conversation.settle()
+        XCTAssertEqual(brain.utterances, ["Was gibt's Neues?"])
+        // later the same words are the user's
+        clock = 11
+        conversation.handle(.speechStarted)
+        conversation.handle(.turnEnded(text: "Die Chatliste mit Archiv", language: .de, certain: true))
+        await conversation.settle()
+        XCTAssertEqual(brain.utterances, ["Was gibt's Neues?", "Die Chatliste mit Archiv"])
+    }
+
+    func testOtherWordsDuringHollrStillInterrupt() async {
+        await start()
+        _ = await hollrSays("Er baut gerade die Chatliste mit Archiv.")
+        conversation.handle(.speechStarted)
+        conversation.handle(.wordsConfirmed("Nein, nimm lieber"))
+        XCTAssertEqual(speech.stops, 1)
+        XCTAssertEqual(conversation.phase, .interrupted)
+        conversation.handle(.turnEnded(text: "Nein, nimm lieber den Papierkorb", language: .de, certain: true))
+        await conversation.settle()
+        XCTAssertEqual(brain.utterances.last, "Nein, nimm lieber den Papierkorb")
+    }
+
     func testNoiseRestoresTheVolumeAfterASecond() async {
         await start()
         _ = await hollrSays("Ein langer Satz über alles, was omp gerade macht.")

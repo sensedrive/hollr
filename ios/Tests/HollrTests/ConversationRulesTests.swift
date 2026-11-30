@@ -158,6 +158,26 @@ final class NarrationTests: XCTestCase {
     }
 }
 
+final class EchoGuardTests: XCTestCase {
+    func testOwnSentenceIsEcho() {
+        let spoken = "Okay, gebe ich weiter."
+        XCTAssertTrue(EchoGuard.isEcho(heard: "Okay", spoken: spoken))
+        XCTAssertTrue(EchoGuard.isEcho(heard: "okay geb", spoken: spoken), "the start, last word cut off")
+        XCTAssertTrue(EchoGuard.isEcho(heard: "Gebe ich weiter", spoken: spoken))
+        XCTAssertTrue(EchoGuard.isEcho(heard: "okay gebe ich das", spoken: spoken), "3 of 4 words")
+        XCTAssertTrue(EchoGuard.isEcho(heard: "Er liest gerade", spoken: "Er liest gerade die Seitenleiste."))
+    }
+
+    func testOtherWordsAreNoEcho() {
+        let spoken = "Okay, gebe ich weiter."
+        XCTAssertFalse(EchoGuard.isEcho(heard: "Nein, warte", spoken: spoken))
+        XCTAssertFalse(EchoGuard.isEcho(heard: "okay nimm lieber die andere Datei", spoken: spoken), "1 of 6 words")
+        XCTAssertFalse(EchoGuard.isEcho(heard: "Stopp", spoken: spoken))
+        XCTAssertFalse(EchoGuard.isEcho(heard: "", spoken: spoken))
+        XCTAssertFalse(EchoGuard.isEcho(heard: "Okay", spoken: ""))
+    }
+}
+
 final class ConversationContextTests: XCTestCase {
     private func call(_ label: String, running: Bool) -> ToolCall {
         ToolCall(id: label, name: "read", label: label, detail: nil, status: running ? "running" : "ok", ms: nil, add: nil,
