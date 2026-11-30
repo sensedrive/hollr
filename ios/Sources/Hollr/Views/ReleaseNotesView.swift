@@ -10,6 +10,9 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 81, date: "30.11.2026", items: [
+            ("waveform", String(localized: "Live-Gespräch näher an /live: Hollr spricht als ein Assistent in der Ich-Form, omp weiß, dass seine Antwort vorgelesen wird, und antwortet kurz und gesprochen; Zwischenstände bleiben still.")),
+        ]),
         ReleaseNote(build: 80, date: "30.11.2026", items: [
             ("waveform", String(localized: "Live-Gespräch wie /live: Fragen und Aufträge gehen an omp, sein Ergebnis wird kurz zusammengefasst vorgelesen. Die Phonon-Stimme lädt sich beim ersten Gespräch von selbst.")),
             ("ear", String(localized: "Im Gespräch hört Parakeet zu, wenn es geladen ist – viel schneller als Whisper")),

@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 90,
+    version: "0.61.2",
+    date: "30.11.2026",
+    items: [
+      { icon: "🎙", text: "Live-Gespräch näher an /live: Hollr spricht als ein Assistent in der Ich-Form, omp weiß, dass seine Antwort vorgelesen wird, und antwortet kurz und gesprochen; Zwischenstände bleiben still." },
+    ],
+  },
+  {
     build: 89,
     version: "0.61.1",
     date: "30.11.2026",

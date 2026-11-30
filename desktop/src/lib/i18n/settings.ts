@@ -185,6 +185,8 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "Live-Gespräch näher an /live: Hollr spricht als ein Assistent in der Ich-Form, omp weiß, dass seine Antwort vorgelesen wird, und antwortet kurz und gesprochen; Zwischenstände bleiben still.":
+    "Live conversation closer to /live: Hollr speaks as one assistant in the first person, omp knows its answer is read aloud and answers briefly in spoken words; progress stays silent.",
   "Live-Gespräch wie /live: Fragen und Aufträge gehen an omp, sein Ergebnis wird kurz zusammengefasst vorgelesen. Die Phonon-Stimme lädt sich beim ersten Gespräch von selbst.":
     "Live conversation like /live: questions and tasks go to omp, and its result is read out as a short summary. The Phonon voice downloads itself on the first conversation.",
   "Live als Gespräch: Hollr hört zu, erkennt, wann du fertig bist, antwortet sofort („Moment, ich schau mal nach“), meldet Zwischenstände, liest Rückfragen und Ergebnisse vor und verstummt, wenn du dazwischensprichst. Erkennen und Sprechen laufen auf dem Rechner, das Verstehen auf deinem Server (Claude Haiku über omp). Braucht Hollr 0.61 auf dem Server, sonst startet /live wie bisher.":
