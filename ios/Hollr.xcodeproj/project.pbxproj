@@ -86,6 +86,7 @@
 		818CFA492AACF2673D190F1B /* ChatIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59E01882A33F02DB05802843 /* ChatIndex.swift */; };
 		831DF3CFA3E88A34A57DA0F3 /* TimelineViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C577BF328A3A26A824FF673 /* TimelineViews.swift */; };
 		856F4B68158DCDED6DE454D9 /* AgentActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06AF766E32AE6F1D0411CDCE /* AgentActivity.swift */; };
+		88B77F3C1A3089D625984951 /* EchoGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87A4726E4046C0AE1C1B4778 /* EchoGuard.swift */; };
 		8A575E6E850F340FB5D79772 /* GitModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32AD6EE69ADDD4E7DF04704C /* GitModels.swift */; };
 		8A61225AA1193EA3B7C09AAC /* IntegrationsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F4FA31235EFFFDC4718BBAC /* IntegrationsTests.swift */; };
 		8D567991AE75A14ABDD3BD73 /* GrillLabelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC6343D22D7A9F39BAC1D58C /* GrillLabelTests.swift */; };
@@ -281,6 +282,7 @@
 		829F5BE22EBF9E2907264AD2 /* PhononModelsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhononModelsTests.swift; sourceTree = "<group>"; };
 		834464FCAB246AC3556B31AB /* NotificationViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationViewController.swift; sourceTree = "<group>"; };
 		839D4D17A770C43AC204CED4 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		87A4726E4046C0AE1C1B4778 /* EchoGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EchoGuard.swift; sourceTree = "<group>"; };
 		884677C6949E69CFF3B16284 /* AgentLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentLiveActivity.swift; sourceTree = "<group>"; };
 		8A89D1B9F1C1DAC1100A1E16 /* SpeechOutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechOutTests.swift; sourceTree = "<group>"; };
 		8E6C6778C1B747ED7054B014 /* ConversationLabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationLabView.swift; sourceTree = "<group>"; };
@@ -502,6 +504,7 @@
 				75B4BA4813E799E30967EF61 /* ConversationAudio.swift */,
 				FEC3AD678F95BEDBB0E7C493 /* ConversationContext.swift */,
 				8E6C6778C1B747ED7054B014 /* ConversationLabView.swift */,
+				87A4726E4046C0AE1C1B4778 /* EchoGuard.swift */,
 				E9D388AFB8FBEFA3BB68321A /* FastIntents.swift */,
 				A036DB974671C8C4CCB33BD4 /* Fillers.swift */,
 				FAA223B2FC6DE9F502371D55 /* Listener.swift */,
@@ -1040,6 +1043,7 @@
 				51F68E40F60C46E32A53305B /* DictationSettings.swift in Sources */,
 				5D1B9D75B607E536BB19C722 /* DiffViewer.swift in Sources */,
 				0D8E9580AD1E6920F450C428 /* Drafts.swift in Sources */,
+				88B77F3C1A3089D625984951 /* EchoGuard.swift in Sources */,
 				156353834768DB4B06236558 /* FastIntents.swift in Sources */,
 				FD88A8CBF66AEF7443ECBE73 /* Fillers.swift in Sources */,
 				DC0185B6A82AC4BEA8C9BFA6 /* FolderPicker.swift in Sources */,

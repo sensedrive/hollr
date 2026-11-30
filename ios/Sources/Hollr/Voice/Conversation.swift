@@ -170,6 +170,11 @@ final class Conversation: BrainTools {
     @ObservationIgnored private var turnSerial = 0
     /// barge-ins so far: a reply to an utterance the user then talked over is not said
     @ObservationIgnored private var barges = 0
+    /// what Hollr said when the user's voice began (while speaking or within EchoGuard.window after) – words that are
+    /// mostly these sentences are its own echo. Kept until the next onset: an uncertain end is followed by a certain one.
+    @ObservationIgnored private var echoOf: [String] = []
+    /// the last sentence that finished playing, and when
+    @ObservationIgnored private var lastSaid: (text: String, at: TimeInterval)?
     @ObservationIgnored private var uncertainText: String?
     @ObservationIgnored private var lastActivity: TimeInterval = 0
     @ObservationIgnored private var wasWorking = false
@@ -316,6 +321,8 @@ final class Conversation: BrainTools {
             heardWords = false
             turnSerial += 1
             lastActivity = time
+            echoOf = queued.compactMap { spoken[$0]?.text }
+            if let lastSaid, time - lastSaid.at <= EchoGuard.window { echoOf.append(lastSaid.text) }
             if !queued.isEmpty, duckedAt == nil {
                 listener.sink.setDucked(true)
                 duckedAt = time
@@ -327,14 +334,22 @@ final class Conversation: BrainTools {
                 self.uncertainText = nil
                 turnSerial += 1
             }
-        case .wordsConfirmed:
+        case let .wordsConfirmed(text):
             guard !muted, !ending else { return }
+            if isEcho(text) {
+                HollrLog.info("conversation: own echo ignored: \(text)")
+                return
+            }
             heardWords = true
             turnSerial += 1
             if !queued.isEmpty { bargeIn() }
         case let .turnEnded(text, language, certain):
             partial = ""
             voiceAt = nil
+            if isEcho(text) {
+                HollrLog.info("conversation: own echo dropped as a turn: \(text)")
+                return
+            }
             interrupted = false
             turnEnded(text, language: language, certain: certain)
         case let .levels(input, output):
@@ -343,6 +358,11 @@ final class Conversation: BrainTools {
         case let .failed(message):
             fail(message)
         }
+    }
+
+    /// SPEC §7: Hollr's own voice leaking through the echo cancellation is neither a barge-in nor a turn.
+    private func isEcho(_ heard: String) -> Bool {
+        echoOf.contains { EchoGuard.isEcho(heard: heard, spoken: $0) }
     }
 
     /// SPEC §7.3: words while Hollr speaks – stop, keep what was heard.
@@ -515,7 +535,7 @@ final class Conversation: BrainTools {
 
     private func finished(_ id: UUID) {
         queued.remove(id)
-        spoken[id] = nil
+        if let said = spoken.removeValue(forKey: id) { lastSaid = (said.text, now()) }
         lastActivity = now()
         if queued.isEmpty, duckedAt != nil {
             listener.sink.setDucked(false)
