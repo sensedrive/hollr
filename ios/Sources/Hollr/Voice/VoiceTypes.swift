@@ -62,6 +62,9 @@ enum SpeechEvent: Sendable {
 protocol SpeechOutput: AnyObject {
     /// load the neural voice for `language` if its model is downloaded (else the system voice speaks)
     func prepare(language: VoiceLanguage) async
+    /// SPEC §10: no neural voice speaks `language` – downloads the recommended model (or joins its running download);
+    /// the task ends with true once it is on the device. nil = a model for `language` is there already.
+    func fetchNeuralVoice(for language: VoiceLanguage) -> Task<Bool, Never>?
     /// a whole sentence as PCM (fillers are rendered ahead, SPEC §5)
     func render(_ text: String, language: VoiceLanguage) async throws -> Data
     /// streamed into the sink

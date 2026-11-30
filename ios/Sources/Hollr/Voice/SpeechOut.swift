@@ -78,6 +78,13 @@ final class SpeechOut: SpeechOutput {
         if await phonon(for: language) == nil { _ = SystemVoice.voice(language) }
     }
 
+    func fetchNeuralVoice(for language: VoiceLanguage) -> Task<Bool, Never>? {
+        guard models.folder(for: language) == nil else { return nil }
+        let id = PhononModels.recommended
+        models.download(id)
+        return Task { [models] in await models.finished(id) }
+    }
+
     func render(_ text: String, language: VoiceLanguage) async throws -> Data {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return Data() }
         if let engine = await phonon(for: language) {
@@ -359,6 +366,11 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate, @unchecked Senda
         let locale = language == .de ? "de-DE" : "en-US"
         let better = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == locale && $0.quality != .default }
         let voice = better.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: locale)
+        if better.isEmpty {
+            HollrLog.info("speech: only the compact system voice for \(locale) (\(voice?.name ?? "none")) – better ones come from iOS Settings › Accessibility › Spoken Content › Voices")
+        } else if let voice {
+            HollrLog.info("speech: system voice \(voice.name) (\(voice.quality == .premium ? "premium" : "enhanced")) for \(locale)")
+        }
         voices[language] = voice
         return voice
     }

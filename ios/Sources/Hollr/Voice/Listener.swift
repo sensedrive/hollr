@@ -25,6 +25,8 @@ final class Listener: ListeningEngine {
     private var fixed: VoiceLanguage?
     private var lastLanguage: VoiceLanguage
     private var running = false
+    /// bumped by every stop: a start still loading the model when it came doesn't open the microphone
+    private var stops = 0
     private var utterance: Utterance?
     private var busy = false
     private var wanted: Need?
@@ -76,8 +78,9 @@ final class Listener: ListeningEngine {
                   fallback: settings.language == "en" ? .en : .de)
     }
 
-    /// Dictation's engine – Apple's can't transcribe a clip again and again, then the downloaded Parakeet (or
-    /// Whisper) model listens; nil when neither is on the device.
+    /// The downloaded Parakeet model listens, Whisper only without it – whatever dictation uses: the conversation
+    /// transcribes the same clip again and again, and Whisper Large loads and runs far too slowly for that on a phone
+    /// (Apple's engine can't do it at all). nil when neither is on the device.
     static func recognizer(for settings: DictationSettings, extraTerms: [String]) -> UtteranceRecognizer? {
         let terms = settings.allTerms(extra: extraTerms)
         let parakeet: UtteranceRecognizer? = ParakeetCache.isDownloaded(settings.parakeetModel)
@@ -86,7 +89,7 @@ final class Listener: ListeningEngine {
         let whisper: UtteranceRecognizer? = DictationSettings.whisperFolder(settings.whisperModel).map {
             WhisperRecognizer(model: settings.whisperModel, folder: $0.path, vocabulary: settings.useVocabulary ? terms.map(\.text) : [])
         }
-        return settings.engine == .whisper ? whisper ?? parakeet : parakeet ?? whisper
+        return parakeet ?? whisper
     }
 
     // MARK: ListeningEngine
@@ -96,7 +99,17 @@ final class Listener: ListeningEngine {
         guard let recognizer else {
             throw DictationError.message(String(localized: "Kein Sprachmodell auf dem Gerät – Parakeet oder Whisper in Einstellungen › Sprache laden."))
         }
+        let stopsBefore = stops
+        let started = ContinuousClock.now
         try await recognizer.prepare()
+        HollrLog.info("conversation: speech model ready in \(Int((ContinuousClock.now - started) / .milliseconds(1))) ms")
+        // stopped (the call ended) while the model loaded – it can take minutes, the app suspended meanwhile: the
+        // microphone stays closed and the model is let go
+        guard stops == stopsBefore, !running else {
+            HollrLog.info("conversation: stopped while the speech model loaded – microphone not opened")
+            await recognizer.release()
+            return
+        }
         begin(language: language)
         do {
             try audio.start()
@@ -107,6 +120,7 @@ final class Listener: ListeningEngine {
     }
 
     func stop() async {
+        stops += 1
         guard running else { return }
         running = false
         audio.stop()

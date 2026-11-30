@@ -7,8 +7,8 @@ import { pendingAsk } from "../agent";
 import { allFillers, fastIntent, fillerGroup, pickFiller, type FastIntent, type FillerGroup, type VoiceLang } from "./rules";
 import { Narration, type Step } from "./narration";
 import {
-  askSpeech, brainContext, heardPart, LAST_ANSWER_LIMIT, lastAnswer, matchSession, ompStatus, questionsOf, spoken, statusText, stepOf,
-  stepTemplate, type BrainContext, type Candidate,
+  askSpeech, brainContext, heardPart, LAST_ANSWER_LIMIT, lastAnswer, lastUserId, matchSession, ompStatus, questionsOf, spoken, statusText,
+  stepOf, stepTemplate, turnAnswer, type BrainContext, type Candidate,
 } from "./context";
 
 /** SPEC §1; `interrupted` lasts until the cut-off speech is reported */
@@ -112,6 +112,8 @@ export interface Hooks {
   change(): void;
   entry(server: string, pane: string, entry: Entry): void;
   ended(reason: EndReason): void;
+  /** a line for the app's diagnostics log (SPEC §8.4: what was heard, the model's tools, the summaries) */
+  log(line: string): void;
 }
 
 /** SPEC §8.2 */
@@ -125,6 +127,10 @@ const TICK_MS = 1000;
 const GOODBYE_LIMIT_MS = 6000;
 /** after send_to_agent omp counts as working until its stream says so (or this passes) */
 const EXPECT_WORK_MS = 10_000;
+/** SPEC §8.4: an answer up to this long is read as it is, a longer one summarised */
+export const SAY_AS_IS = 280;
+/** the longest tool argument text in the log */
+const LOG_ARGS = 120;
 
 type Kind = "filler" | "answer" | "narration" | "summary" | "ask" | "details" | "notice" | "goodbye";
 
@@ -138,7 +144,7 @@ interface Output {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const SAY: Record<VoiceLang, Record<"cancelled" | "noAnswer" | "sent" | "answered" | "noQuestion" | "noText" | "noPick" | "ended", string>> = {
+const SAY: Record<VoiceLang, Record<"cancelled" | "noAnswer" | "sent" | "answered" | "noQuestion" | "noText" | "noPick" | "ended" | "ompDone", string>> = {
   de: {
     noText: "Kein Text.",
     noPick: "Keine Antwort gewählt.",
@@ -148,6 +154,7 @@ const SAY: Record<VoiceLang, Record<"cancelled" | "noAnswer" | "sent" | "answere
     sent: "Gesendet.",
     answered: "Beantwortet.",
     noQuestion: "omp fragt gerade nichts.",
+    ompDone: "omp ist fertig.",
   },
   en: {
     noText: "No text.",
@@ -158,6 +165,7 @@ const SAY: Record<VoiceLang, Record<"cancelled" | "noAnswer" | "sent" | "answere
     sent: "Sent.",
     answered: "Answered.",
     noQuestion: "omp isn't asking anything right now.",
+    ompDone: "omp is done.",
   },
 };
 
@@ -216,6 +224,11 @@ export class Conversation {
   private endReason: EndReason = "user";
   /** the user stopped omp ("brich ab", interrupt_agent): the work's end brings no summary */
   private stoppedAgent = false;
+  /** SPEC §8.4: a prompt went to omp from here – the id of the last user item before it (undefined: none yet), and
+   *  whether the timeline ran since: a turn without text is over only then */
+  private awaiting: { after: string | undefined; ran: boolean } | null = null;
+  /** the turn (its user item id) whose answer was said – each is said once */
+  private summarizedTurn: string | undefined;
   private narrateTimer: unknown;
 
   constructor(
@@ -299,6 +312,7 @@ export class Conversation {
     this.partial = "";
     this.activeAt = this.clock.now();
     if (!text.trim()) return;
+    this.hooks.log(`conversation: heard "${text}" (${lang})`);
     this.lang = lang;
     this.ensureFillers(lang);
     this.entry("user", text);
@@ -347,6 +361,7 @@ export class Conversation {
           .then(
             () => {
               this.stoppedAgent = true;
+              this.awaiting = null;
               this.say(SAY[this.lang].cancelled, "notice");
             },
             (e) => {
@@ -418,6 +433,8 @@ export class Conversation {
     this.askId = undefined;
     this.working = false;
     this.expectUntil = 0;
+    this.awaiting = null;
+    this.summarizedTurn = undefined;
     this.narration.reset();
     this.unfollow = this.session.follow(bound.server, bound.pane, (tl) => this.onTimeline(tl));
     void this.loadSessions();
@@ -454,8 +471,18 @@ export class Conversation {
     // omp finished while we talked (done, or idle on servers that say so): what it did, in a few sentences – not
     // after the user stopped it, its last answer is the old one then
     if (!first && this.working && (status === "done" || status === "idle")) {
-      if (this.stoppedAgent) this.stoppedAgent = false;
-      else void this.summarize(tl);
+      if (this.stoppedAgent) {
+        this.stoppedAgent = false;
+        this.awaiting = null;
+      } else this.finishTurn(tl, "work ended");
+    }
+    // SPEC §8.4: the answer to a prompt sent from here – also a turn too short to ever be seen running; a new user
+    // item without text and without having run is a turn that hasn't started yet
+    if (this.awaiting && tl.running) this.awaiting.ran = true;
+    if (this.awaiting && !tl.running && !ask) {
+      const user = lastUserId(tl);
+      const over = this.awaiting.ran || !!turnAnswer(tl)?.trim();
+      if (user !== undefined && user !== this.awaiting.after && over) this.finishTurn(tl, "prompt answered");
     }
     if (this.working && !working) this.narration.reset();
     this.working = working;
@@ -476,11 +503,26 @@ export class Conversation {
     this.hooks.change();
   }
 
-  private async summarize(tl: Timeline) {
-    const answer = lastAnswer(tl);
-    if (!answer) return;
-    const plain = spoken(answer);
+  /** The turn's answer is final: said once per turn (the two ways of noticing it may both fire). */
+  private finishTurn(tl: Timeline, path: string) {
+    const turn = lastUserId(tl);
+    if (this.awaiting && turn !== this.awaiting.after) this.awaiting = null;
+    if (turn !== undefined && turn === this.summarizedTurn) return;
+    this.summarizedTurn = turn;
+    void this.summarize(turnAnswer(tl), path);
+  }
+
+  /** SPEC §8.4: a short answer as it is, a long one summarised, none at all as „omp is done“ */
+  private async summarize(answer: string | undefined, path: string) {
+    const plain = answer ? spoken(answer) : "";
     const lang = this.lang;
+    const how = !plain ? "empty" : plain.length <= SAY_AS_IS ? "as is" : "summarised";
+    this.hooks.log(`conversation: summary (${path}), answer ${plain.length} chars, ${how}`);
+    if (how !== "summarised") {
+      this.say(plain || SAY[lang].ompDone, "summary");
+      this.hooks.change();
+      return;
+    }
     let text: string;
     try {
       text = (await this.backend.summarize(plain, this.options.summary, lang)).trim();
@@ -489,13 +531,14 @@ export class Conversation {
       text = "";
     }
     if (!this.active || this.state === "ending") return;
-    this.say(text || spoken(answer, 300), "summary");
+    this.say(text || spoken(plain, 300), "summary");
     this.hooks.change();
   }
 
   // ------------------------------------------------------------ the model's tools (SPEC §8.3)
 
   private async tool(call: number, name: string, args: Record<string, unknown>) {
+    this.hooks.log(`conversation: tool ${name} ${JSON.stringify(args).slice(0, LOG_ARGS)}`);
     try {
       await this.backend.toolResult(call, await this.runTool(name, args), null);
     } catch (e) {
@@ -510,7 +553,15 @@ export class Conversation {
       case "send_to_agent": {
         const text = String(args.text ?? "").trim();
         if (!text) throw new Error(say.noText);
-        await this.session.prompt(this.server, this.pane, text);
+        const after = this.tl ? lastUserId(this.tl) : undefined;
+        // set before the prompt: its turn may be in the stream before the gate call returns
+        this.awaiting = { after, ran: false };
+        try {
+          await this.session.prompt(this.server, this.pane, text);
+        } catch (e) {
+          this.awaiting = null;
+          throw e;
+        }
         this.stoppedAgent = false;
         this.expectUntil = this.clock.now() + EXPECT_WORK_MS;
         return say.sent;
@@ -525,6 +576,7 @@ export class Conversation {
       case "interrupt_agent":
         await this.session.keys(this.server, this.pane, ["esc"]);
         this.stoppedAgent = true;
+        this.awaiting = null;
         return say.cancelled;
       case "get_status":
         return statusText(this.tl, this.title, this.lang);
@@ -558,7 +610,10 @@ export class Conversation {
         const bound = await this.session.newChat(this.server, prompt, this.lang);
         if (!this.active || this.state === "ending") throw new Error(say.ended);
         this.bind(bound);
-        if (prompt) this.expectUntil = this.clock.now() + EXPECT_WORK_MS;
+        if (prompt) {
+          this.expectUntil = this.clock.now() + EXPECT_WORK_MS;
+          this.awaiting = { after: undefined, ran: false };
+        }
         const de = this.lang === "de";
         return de ? `Neuer Chat gestartet${prompt ? ", der Auftrag ist raus" : ""}.` : `New chat started${prompt ? ", the task is sent" : ""}.`;
       }
@@ -606,6 +661,13 @@ export class Conversation {
     if (this.rendered.has(lang)) return;
     this.rendered.add(lang);
     this.backend.renderFillers(allFillers(lang)).catch(() => this.rendered.delete(lang));
+  }
+
+  /** SPEC §10: Rust speaks with a newly downloaded Phonon model – the fillers are rendered again with it. */
+  voicesChanged() {
+    const langs = [...this.rendered];
+    this.rendered.clear();
+    for (const lang of langs) this.ensureFillers(lang);
   }
 
   private entry(who: Entry["who"], text: string, cut = false) {

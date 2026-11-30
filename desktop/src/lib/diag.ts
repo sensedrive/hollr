@@ -2,7 +2,9 @@
 // needed when Hollr "froze" or "was gone". A 1 s timer that fires much later means the page was blocked.
 import { invoke } from "@tauri-apps/api/core";
 
-const send = (line: string) => void invoke("diag_log", { line }).catch(() => {});
+/** a line for the app's log (diag.rs) */
+export const diag = (line: string) => void invoke("diag_log", { line }).catch(() => {});
+const send = diag;
 
 export function startDiagnostics() {
   window.addEventListener("error", (e) => send(`JS ${e.message} @ ${e.filename}:${e.lineno}`));

@@ -62,7 +62,7 @@ const fn = (name: string, description: string, properties: object = {}, required
 export const TOOLS = [
   fn(
     "say",
-    "Say something to the user without changing anything: progress questions answered from the session state, small talk, thanks, a short question back when unsure what is meant. Empty text = say nothing.",
+    "Say something to the user without changing anything: progress questions answered from the session state, greetings, thanks, small talk, a short question back only when it is unclear what the user wants at all. Never for questions about code, files, the server or facts: those go to omp. Empty text = say nothing.",
     {
       text: {
         type: "string",
@@ -74,7 +74,7 @@ export const TOOLS = [
   ),
   fn(
     "send_to_agent",
-    'Pass a task, a correction or anything that should change the code on to omp, in the user\'s words (e.g. "Bau …", "Schreib Tests", "Nimm lieber …", "Add …"). While omp works it steers the running work. Saying that you pass it on does nothing; only this tool reaches omp.',
+    'Pass on to omp, in the user\'s words: tasks, corrections, and every question or look-up that needs the code, files, the server or knowledge (e.g. "Bau …", "Schreib Tests", "Nimm lieber …", "Was steht in der README?", "Liste die Dateien auf", "Add …", "What\'s in …?"). While omp works it steers the running work. Saying that you pass it on does nothing; only this tool reaches omp.',
     { text: { type: "string", description: "the user's words, smoothed at most" } },
     ["text"],
   ),
@@ -199,6 +199,28 @@ export function picksFor(args: Record<string, unknown>, ask: BrainQuestion[], la
   return out;
 }
 
+/** A call another call of the same respond already does: `send_to_agent` beside `new_chat` with a task (the task
+ *  would reach omp twice), `session_status` beside `switch_session` (switching says how it stands). */
+export function redundant(call: ToolCall, calls: ToolCall[]): boolean {
+  const has = (name: string, test: (args: Record<string, unknown>) => boolean = () => true) =>
+    calls.some((other) => {
+      if (other === call || other.function.name !== name) return false;
+      try {
+        return test(JSON.parse(other.function.arguments || "{}") ?? {});
+      } catch {
+        return false;
+      }
+    });
+  switch (call.function.name) {
+    case "send_to_agent":
+      return has("new_chat", (args) => typeof args.prompt === "string" && args.prompt.trim() !== "");
+    case "session_status":
+      return has("switch_session");
+    default:
+      return false;
+  }
+}
+
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export class BrainChannel {
@@ -303,6 +325,7 @@ export class BrainChannel {
       { role: "system", content: rules(lang) },
       { role: "user", content: userPrompt(req, held?.sentence) },
     ];
+    const done: ToolCall[] = [];
     for (let round = 0; round < ROUNDS; round++) {
       const reply = await this.gateway.chat(
         {
@@ -323,6 +346,12 @@ export class BrainChannel {
       let further = false;
       const ends: string[] = [];
       for (const call of calls) {
+        // also against earlier rounds: a send_to_agent after new_chat's result is the same task again
+        if (redundant(call, [...done, ...calls])) {
+          messages.push({ role: "tool", tool_call_id: call.id, content: "skipped: covered by another call" });
+          continue;
+        }
+        done.push(call);
         const outcome = await this.route(id, call, req, held, lang, signal);
         if ("end" in outcome) ends.push(outcome.end);
         else if ("say" in outcome) said = outcome.say;
@@ -349,6 +378,8 @@ export class BrainChannel {
     signal: AbortSignal,
   ): Promise<Outcome> {
     const name = call.function.name;
+    // what the model decided, for `hollr logs` (the words stay on the device's log)
+    log("brain", `respond ${id}: ${name}`);
     let args: Record<string, unknown> = {};
     try {
       args = JSON.parse(call.function.arguments || "{}") ?? {};

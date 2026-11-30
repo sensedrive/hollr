@@ -339,6 +339,66 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(speech.spoken.last?.text, "Alles grün.")
     }
 
+    /// SPEC §8.4: a turn so short that no timeline showed it running is still read out – once.
+    func testAShortTurnNeverSeenRunningIsReadOutOnce() async {
+        await start()
+        let before: [TimelineItem] = [.user(id: "u0", text: "Hallo", source: "app", at: 0), .text(id: "a0", text: "Alte Antwort.")]
+        pane.push(Timeline(items: before, jobs: [], running: false, waiting: false))
+        brain.reply = { _, tools in
+            try await tools.sendToAgent("Liste die Dateien auf")
+            return ""
+        }
+        say("Liste mal die Dateien auf.")
+        await conversation.settle()
+        XCTAssertEqual(pane.prompts, ["Liste die Dateien auf"])
+        XCTAssertFalse(speech.spoken.contains { $0.text == "Alte Antwort." }, "the turn before isn't the answer")
+        // the prompt shows before omp runs it: no answer yet, not „done“
+        let prompted = before + [TimelineItem.user(id: "u1", text: "Liste die Dateien auf", source: "app", at: 1)]
+        pane.push(Timeline(items: prompted, jobs: [], running: false, waiting: false))
+        await conversation.settle()
+        XCTAssertTrue(speech.spoken.isEmpty, "\(speech.spoken.map(\.text))")
+        let answered = Timeline(items: prompted + [.text(id: "a1", text: "Es sind drei Dateien.")],
+                                jobs: [], running: false, waiting: false)
+        pane.push(answered)
+        pane.push(answered)
+        await conversation.settle()
+        XCTAssertEqual(speech.spoken.filter { $0.text == "Es sind drei Dateien." }.count, 1)
+
+        // the turn ends while the prompt is still on its way: the answer is there when it returns
+        pane.onPrompt = Timeline(items: answered.items + [.user(id: "u2", text: "Und die Ordner?", source: "app", at: 2),
+                                                          .text(id: "a2", text: "Zwei Ordner.")],
+                                 jobs: [], running: false, waiting: false)
+        brain.reply = { _, tools in
+            try await tools.sendToAgent("Und die Ordner?")
+            return ""
+        }
+        say("Und die Ordner?")
+        await conversation.settle()
+        XCTAssertEqual(speech.spoken.filter { $0.text == "Zwei Ordner." }.count, 1)
+    }
+
+    /// SPEC §8.4: a prompt's turn seen running and ending is summarised once, not by both paths.
+    func testAnAwaitedTurnSeenRunningIsSummarisedOnce() async {
+        await start()
+        brain.reply = { _, tools in
+            try await tools.sendToAgent("Bau")
+            return ""
+        }
+        say("Bau die Liste.")
+        await conversation.settle()
+        pane.push(running("Building"))
+        await conversation.settle()
+        finishAll()
+        let long = String(repeating: "Die Liste hat jetzt ein Archiv und Tests. ", count: 10)
+        let done = Timeline(items: [.user(id: "u1", text: "Bau", source: "app", at: 0), .text(id: "a", text: long)], jobs: [],
+                            running: false, waiting: false)
+        pane.push(done)
+        pane.push(done)
+        await conversation.settle()
+        XCTAssertEqual(brain.summarized.count, 1)
+        XCTAssertEqual(speech.spoken.filter { $0.text == "Summary (short)" }.count, 1)
+    }
+
     func testReadsOmpsQuestionAndAnswersIt() async {
         await start()
         let questions = [AskQuestion(question: "Welche Variante?", options: ["Archiv", "Papierkorb"], recommended: 0)]
@@ -577,6 +637,7 @@ private final class FakeSpeech: SpeechOutput {
     init(time: @escaping () -> Double) { self.time = time }
 
     func prepare(language: VoiceLanguage) async {}
+    func fetchNeuralVoice(for language: VoiceLanguage) -> Task<Bool, Never>? { nil }
 
     func render(_ text: String, language: VoiceLanguage) async throws -> Data {
         rendered.append(text)
@@ -639,6 +700,8 @@ private final class FakePane: ConversationPane {
     var interrupts = 0
     var lines: [VoiceLine] = []
     var changed: (@MainActor (Timeline) -> Void)?
+    /// pushed while `prompt` runs (omp answered before the prompt call returned)
+    var onPrompt: Timeline?
 
     init(id: String, title: String, timeline: Timeline? = nil) {
         self.id = id
@@ -656,7 +719,13 @@ private final class FakePane: ConversationPane {
         changed?(timeline)
     }
 
-    func prompt(_ text: String) async throws { prompts.append(text) }
+    func prompt(_ text: String) async throws {
+        prompts.append(text)
+        if let onPrompt {
+            self.onPrompt = nil
+            push(onPrompt)
+        }
+    }
     func reply(to ask: String, picks: [AskPick]) async throws { replies.append((ask, picks)) }
     func interrupt() async throws { interrupts += 1 }
 

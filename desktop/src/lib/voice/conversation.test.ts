@@ -171,6 +171,7 @@ function start(options: Partial<{ narration: boolean; summary: SummaryLength; fi
     change: () => {},
     entry: (_s, _p, e) => entries.push(e),
     ended: (r) => ended.push(r),
+    log: () => {},
   });
   conv.start({ server: "srv", pane: "1:1", title: "Chatliste" });
 }
@@ -357,26 +358,81 @@ describe("while omp works (SPEC §6)", () => {
     expect(still.length).toBe(1);
   });
 
-  test("done: a spoken summary of the chosen length", async () => {
+  test("done: a long answer becomes a spoken summary of the chosen length", async () => {
     start({ summary: "medium" });
+    const long = `Ich habe **die Chatliste** gebaut. ${"Sie zeigt jeden Chat mit Titel und Datum. ".repeat(8)}`;
     session.push(tl({ running: true, items: [tool("baut")] }));
-    session.push(tl({ status: "done", items: [{ k: "text", id: "a", text: "Ich habe **die Chatliste** gebaut." }] }));
+    session.push(tl({ status: "done", items: [{ k: "text", id: "a", text: long }] }));
     await settle();
-    expect(backend.summaries).toEqual([{ answer: "Ich habe die Chatliste gebaut.", length: "medium" }]);
+    expect(backend.summaries.length).toBe(1);
+    expect(backend.summaries[0].answer.startsWith("Ich habe die Chatliste gebaut.")).toBe(true);
+    expect(backend.summaries[0].length).toBe("medium");
     expect(backend.said("speak").at(-1)!.text).toBe("Er hat die Chatliste gebaut.");
   });
 
-  test("idle after working counts as done; after „brich ab“ the old answer is not read", async () => {
+  test("idle after working counts as done, a short answer is read as is; after „brich ab“ the old answer is not read", async () => {
     session.push(tl({ running: true, items: [tool("baut")] }));
     session.push(tl({ status: "idle", items: [{ k: "text", id: "a", text: "Fertig gebaut." }] }));
     await settle();
-    expect(backend.summaries.length).toBe(1);
+    expect(backend.summaries).toEqual([]);
+    expect(backend.said("speak").map((s) => s.text)).toEqual(["Fertig gebaut."]);
     session.push(tl({ running: true, items: [tool("baut weiter")] }));
     say("Brich ab, das ist falsch.");
     await settle();
     session.push(tl({ status: "idle", items: [{ k: "text", id: "a", text: "Fertig gebaut." }] }));
     await settle();
-    expect(backend.summaries.length).toBe(1);
+    expect(backend.said("speak").filter((s) => s.text === "Fertig gebaut.").length).toBe(1);
+  });
+
+  test("a prompt's answer is read once, even when the turn was never seen running", async () => {
+    const before: TimelineItem[] = [{ k: "user", id: "u1", text: "Alt" }, { k: "text", id: "a1", text: "Alte Antwort." }];
+    session.push(tl({ status: "idle", items: before }));
+    send({ t: "tool", call: 1, name: "send_to_agent", args: { text: "Dateien auflisten" } });
+    await settle();
+    // the old turn alone is no answer
+    session.push(tl({ status: "idle", items: before }));
+    await settle();
+    expect(backend.said("speak")).toEqual([]);
+    const after: TimelineItem[] = [...before, { k: "user", id: "u2", text: "Dateien auflisten" }, { k: "text", id: "a2", text: "Drei Dateien: a, b, c." }];
+    session.push(tl({ status: "done", items: after }));
+    session.push(tl({ status: "done", items: after }));
+    await settle();
+    expect(backend.said("speak").map((s) => s.text)).toEqual(["Drei Dateien: a, b, c."]);
+  });
+
+  test("a prompt seen working and then done is summarised once, not by both ways", async () => {
+    send({ t: "tool", call: 1, name: "send_to_agent", args: { text: "Dateien auflisten" } });
+    await settle();
+    const user: TimelineItem = { k: "user", id: "u2", text: "Dateien auflisten" };
+    session.push(tl({ running: true, items: [user, tool("ls")] }));
+    session.push(tl({ status: "done", items: [user, { k: "text", id: "a2", text: "Drei Dateien." }] }));
+    session.push(tl({ status: "done", items: [user, { k: "text", id: "a2", text: "Drei Dateien." }] }));
+    await settle();
+    expect(backend.said("speak").map((s) => s.text)).toEqual(["Drei Dateien."]);
+  });
+
+  test("a prompt that ran and ended without text says omp is done", async () => {
+    send({ t: "tool", call: 1, name: "send_to_agent", args: { text: "Mach weiter" } });
+    await settle();
+    const user: TimelineItem = { k: "user", id: "u1", text: "Mach weiter" };
+    session.push(tl({ running: true, items: [user] }));
+    session.push(tl({ status: "idle", items: [user] }));
+    await settle();
+    expect(backend.said("speak").map((s) => s.text)).toEqual(["omp ist fertig."]);
+  });
+
+  test("the prompt's user item before omp starts is no end: nothing said until it ran and answered, then once", async () => {
+    send({ t: "tool", call: 1, name: "send_to_agent", args: { text: "Dateien auflisten" } });
+    await settle();
+    const user: TimelineItem = { k: "user", id: "u1", text: "Dateien auflisten" };
+    session.push(tl({ status: "idle", items: [user] }));
+    await settle();
+    expect(backend.said("speak")).toEqual([]);
+    session.push(tl({ running: true, items: [user, tool("ls")] }));
+    session.push(tl({ status: "idle", items: [user, { k: "text", id: "a1", text: "Drei Dateien." }] }));
+    session.push(tl({ status: "idle", items: [user, { k: "text", id: "a1", text: "Drei Dateien." }] }));
+    await settle();
+    expect(backend.said("speak").map((s) => s.text)).toEqual(["Drei Dateien."]);
   });
 
   test("still-working and other non-acknowledgement fillers appear in the chat", async () => {

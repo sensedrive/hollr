@@ -10729,6 +10729,16 @@
         }
       }
     },
+    "Lade die Phonon-Stimme (148 MB) – bis dahin spricht die Systemstimme.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading the Phonon voice (148 MB) – the system voice speaks until then."
+          }
+        }
+      }
+    },
     "Braucht ein Sprachmodell auf dem Gerät: Parakeet oder Whisper unter Einstellungen › Sprache laden.": {
       "localizations": {
         "en": {

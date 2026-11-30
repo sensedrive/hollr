@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Gateway } from "../src/gateway";
-import { BrainChannel, LIMITS, type Limits, picksFor } from "../src/voicebrain";
+import { BrainChannel, LIMITS, type Limits, picksFor, redundant } from "../src/voicebrain";
 import {
   askForPrompt,
   type BrainContext,
@@ -138,6 +138,20 @@ describe("voice texts", () => {
     expect(picksFor({ picks: [{ question: 1 }] }, ask, "en")).toBe("Question 1: option or text is missing.");
     expect(picksFor({ picks: [{ option: 1 }] }, ask, "de")).toBe("Welche Frage? question fehlt.");
     expect(picksFor({}, ask, "de")).toBe("picks fehlt.");
+  });
+
+  test("a task beside a new chat with that task reaches omp once", () => {
+    const call = (name: string, args: object) => ({ id: name, type: "function" as const, function: { name, arguments: JSON.stringify(args) } });
+    const send = call("send_to_agent", { text: "Prüf die Push-Benachrichtigungen." });
+    const newChat = call("new_chat", { prompt: "Prüf die Push-Benachrichtigungen." });
+    const withTask = [newChat, send];
+    expect(redundant(send, withTask)).toBe(true);
+    expect(redundant(newChat, withTask)).toBe(false);
+    // a new chat without a task: the task goes to it by send_to_agent
+    expect(redundant(send, [call("new_chat", {}), send])).toBe(false);
+    const status = call("session_status", { name: "Login-Fix" });
+    expect(redundant(status, [call("switch_session", { name: "Login-Fix" }), status])).toBe(true);
+    expect(redundant(status, [status])).toBe(false);
   });
 
   test("spoken text", () => {

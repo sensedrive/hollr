@@ -232,6 +232,21 @@ final class ServerBrain: VoiceBrain {
         var full: Bool?
         var name: String?
         var prompt: String?
+
+        /// for the log: the arguments in short, at most 120 characters
+        var logText: String {
+            var parts: [String] = []
+            if let text { parts.append("text: \"\(text)\"") }
+            if let prompt { parts.append("prompt: \"\(prompt)\"") }
+            if let name { parts.append("name: \"\(name)\"") }
+            if let picks {
+                let shown = picks.map { pick in "\(pick.question)→" + (pick.option.map(String.init) ?? "\"\(pick.text ?? "")\"") }
+                parts.append("picks: " + shown.joined(separator: ", "))
+            }
+            if let full { parts.append("full: \(full)") }
+            let all = parts.joined(separator: ", ")
+            return all.count > 120 ? String(all.prefix(119)) + "…" : all
+        }
     }
 
     /// Runs one tool; the text goes back to the model.
@@ -270,6 +285,7 @@ final class ServerBrain: VoiceBrain {
         request.ranTool = true
         request.deadline?.cancel()
         Task {
+            HollrLog.info("brain: tool \(name) asked (\(args.logText))")
             let started = ContinuousClock.now
             var reply = Outgoing(op: "toolResult", call: call)
             do {
@@ -277,7 +293,8 @@ final class ServerBrain: VoiceBrain {
             } catch {
                 reply.error = error.localizedDescription
             }
-            HollrLog.info("brain: tool \(name) ran in \(Int((ContinuousClock.now - started) / .milliseconds(1))) ms")
+            let ms = Int((ContinuousClock.now - started) / .milliseconds(1))
+            HollrLog.info("brain: tool \(name) ran in \(ms) ms" + (reply.error.map { " – failed: \($0)" } ?? ""))
             guard requests[id] === request else { return }
             send(reply, on: channel)
             startClock(request)

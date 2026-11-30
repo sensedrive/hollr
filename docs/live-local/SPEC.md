@@ -143,6 +143,12 @@ das Gerät.
 Die Antwort des Modells ist der Satz, den Hollr spricht (leer = nichts sagen). Höchstens 2 Sätze, außer der Nutzer
 bittet um mehr.
 
+Wie omp `/live`: Hollr und omp sind für den Nutzer ein Assistent. Alles, was Arbeit, Nachsehen oder Wissen braucht
+(auch Fragen zum Code, zu Dateien, zum Server), geht mit `send_to_agent` an omp; selbst antwortet Hollr nur bei
+Fragen zum Stand, Begrüßung, Dank und Small Talk, und behauptet nie Ergebnisse, bevor omp sie gemeldet hat. Ein
+`send_to_agent` neben bzw. nach `new_chat` mit Auftrag und ein `session_status` neben bzw. nach `switch_session` im
+selben Aufruf führt der Server nicht aus (derselbe Auftrag sonst zweimal).
+
 ### 8.4 Weitere Aufrufe
 - `narrate(step, lang) → string` (§6), ein kurzer Satz.
 - `summarize(answer, length: short|medium, lang) → string` – short 1–3 Sätze, medium 4–6.
@@ -150,6 +156,12 @@ bittet um mehr.
   recommended?, multi}]`, 0-basiert). Frage(n) vorlesen mit Optionen und Empfehlung; Antwort → `answer_question`.
   Bei mehreren Fragen hält das Gehirn die Auswahl zurück, wiederholt („Also: 1 – Variante A, 2 – wie empfohlen.
   Passt?“) und sendet erst nach einem Ja.
+- **omps Ergebnis vorlesen** (wie `/live` „Agent Final Message“): Nach einem erfolgreichen `send_to_agent` (oder
+  `new_chat` mit Auftrag) merkt sich das Gerät die id des letzten Nutzer-Eintrags der Timeline. Die Antwort ist da,
+  wenn ein neuerer Nutzer-Eintrag existiert, die Timeline nicht läuft, keine Rückfrage offen ist, omp nicht von hier
+  gestoppt wurde und entweder eine Antwort dasteht oder die Timeline seit dem Auftrag laufend gesehen wurde. Dazu
+  bleibt der Weg „arbeitet → fertig“. Beide lesen je Runde (id des Nutzer-Eintrags) genau einmal: bis 280 Zeichen
+  wörtlich, länger über `summarize`, leer = „omp ist fertig.“ (nur wenn laufend gesehen).
 
 ### 8.5 Gehirn-Kanal (`hollr gate brain`)
 
@@ -290,7 +302,20 @@ Erkannte Nutzer-Sätze und gesprochene Hollr-Sätze erscheinen im Chat als eigen
 auf dem Gerät (nicht Server, nicht omp); die Bestätigungen (`ack_*`) erscheinen nicht. Audio wird nie gespeichert.
 Live-Leiste: `hört zu · denkt · wartet auf omp · spricht`.
 
+Protokoll (Gerät, für die Fehlersuche; landet über `gate diag` bzw. das Desktop-Protokoll beim Nutzer): erkannte
+Äußerung mit Sprache, jeder Werkzeugaufruf des Gehirns (Name + Argumente, gekürzt), jeder Auslöser einer
+Zusammenfassung (Weg, Länge, wörtlich/zusammengefasst) und der Stand des Phonon-Downloads. Der Server protokolliert
+nur die Werkzeugnamen.
+
 ## 13. Akku und Speicher
 
 Während des Gesprächs bleiben Spracherkennung, Modell und Stimme geladen (auch im Hintergrund). Speicherwarnung →
 Phonon entladen, Systemstimme übernimmt, Gespräch läuft weiter.
+
+## 14. Stimme auf Abruf
+
+Spricht beim Gesprächsstart kein heruntergeladenes Phonon-Modell die Sprache des Gesprächs (und ist in den
+Einstellungen nicht ausdrücklich die Systemstimme gewählt), lädt das Gerät `phonon-40m-multilingual` (148 MB) im
+Hintergrund – höchstens einmal je Gespräch – und schreibt einen Hinweis in den Chat („Lade die Phonon-Stimme
+(148 MB) – bis dahin spricht die Systemstimme.“). Bis dahin spricht die beste installierte Systemstimme; ist das
+Modell da, spricht Phonon ab dem nächsten Satz, die Füllsätze werden neu gerendert.
