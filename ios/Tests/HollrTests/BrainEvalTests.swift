@@ -1,3 +1,4 @@
+import FoundationModels
 import XCTest
 @testable import Hollr
 
@@ -80,6 +81,12 @@ final class BrainEvalTests: XCTestCase {
     func testRouting() async throws {
         guard #available(iOS 26.0, macOS 26.0, *), AppleBrain.isAvailable else {
             throw XCTSkip("Apple Intelligence is not available here (needs iOS/macOS 26 with the on-device model on)")
+        }
+        // an iOS 26 simulator on a macOS 27 host reports the model available but has no assets for it
+        do {
+            _ = try await LanguageModelSession().respond(to: "Hi")
+        } catch {
+            throw XCTSkip("The on-device model reports available but cannot generate here: \(error)")
         }
         let brain = AppleBrain()
         await brain.prewarm(language: .de)
