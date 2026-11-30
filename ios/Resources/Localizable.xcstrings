@@ -4219,6 +4219,26 @@
         }
       }
     },
+    "Live-Gespräch wie /live: Fragen und Aufträge gehen an omp, sein Ergebnis wird kurz zusammengefasst vorgelesen. Die Phonon-Stimme lädt sich beim ersten Gespräch von selbst.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live conversation like /live: questions and tasks go to omp, and its result is read out as a short summary. The Phonon voice downloads itself on the first conversation."
+          }
+        }
+      }
+    },
+    "Im Gespräch hört Parakeet zu, wenn es geladen ist – viel schneller als Whisper": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In a conversation Parakeet listens when it is downloaded – much faster than Whisper"
+          }
+        }
+      }
+    },
     "Live als Gespräch: Hollr hört zu, erkennt, wann du fertig bist, antwortet sofort, meldet Zwischenstände, liest Rückfragen und Ergebnisse vor und verstummt, wenn du dazwischensprichst. Erkennen und Sprechen laufen auf dem iPhone, das Verstehen auf deinem Server (Claude Haiku über omp)": {
       "localizations": {
         "en": {

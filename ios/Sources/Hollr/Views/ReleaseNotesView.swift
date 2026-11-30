@@ -10,6 +10,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 80, date: "30.11.2026", items: [
+            ("waveform", String(localized: "Live-Gespräch wie /live: Fragen und Aufträge gehen an omp, sein Ergebnis wird kurz zusammengefasst vorgelesen. Die Phonon-Stimme lädt sich beim ersten Gespräch von selbst.")),
+            ("ear", String(localized: "Im Gespräch hört Parakeet zu, wenn es geladen ist – viel schneller als Whisper")),
+        ]),
         ReleaseNote(build: 79, date: "30.11.2026", items: [
             ("waveform", String(localized: "Live als Gespräch: Hollr hört zu, erkennt, wann du fertig bist, antwortet sofort, meldet Zwischenstände, liest Rückfragen und Ergebnisse vor und verstummt, wenn du dazwischensprichst. Erkennen und Sprechen laufen auf dem iPhone, das Verstehen auf deinem Server (Claude Haiku über omp)")),
             ("bolt", String(localized: "Aktionstaste „Gespräch starten“: spricht ohne Auswahl mit dem zuletzt gewählten Chat")),

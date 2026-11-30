@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 89,
+    version: "0.61.1",
+    date: "30.11.2026",
+    items: [
+      { icon: "🎙", text: "Live-Gespräch wie /live: Fragen und Aufträge gehen an omp, sein Ergebnis wird kurz zusammengefasst vorgelesen. Die Phonon-Stimme lädt sich beim ersten Gespräch von selbst." },
+    ],
+  },
+  {
     build: 88,
     version: "0.61.0",
     date: "30.11.2026",
