@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 86,
+    version: "0.60.1",
+    date: "30.11.2026",
+    items: [
+      { icon: ">_", text: "Das Terminal folgt dem Design der App – hell mit hellem Design, und es wechselt mit, wenn sich das Design ändert. Eigene Farben der Programme (omp) bleiben, wie sie sind." },
+    ],
+  },
+  {
     build: 85,
     version: "0.60.0",
     date: "30.11.2026",

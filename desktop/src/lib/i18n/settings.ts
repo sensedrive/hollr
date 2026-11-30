@@ -185,6 +185,8 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "Das Terminal folgt dem Design der App – hell mit hellem Design, und es wechselt mit, wenn sich das Design ändert. Eigene Farben der Programme (omp) bleiben, wie sie sind.":
+    "The terminal follows the app's design – light with a light design, and it switches along when the design changes. Programs' own colours (omp) stay as they are.",
   "Chats wie bei ChatGPT: oben in der Seitenleiste zwischen „Spaces“ und „Chats“ umschalten – eine Liste der Chats aller Server mit „Neuer Chat“, Suche, „Angepinnt“ und Heute / Gestern / Letzte 7 Tage / Älter; Anpinnen und Umbenennen per Rechtsklick, gleich auf iPhone und Mac. Braucht Hollr 0.60 auf dem Server.":
     "Chats like ChatGPT: switch between “Spaces” and “Chats” at the top of the sidebar – one list of every server's chats with “New chat”, search, “Pinned” and Today / Yesterday / Last 7 days / Older; pin and rename with a right-click, the same on iPhone and Mac. Needs Hollr 0.60 on the server.",
   "Chats ohne Projekt: eigener Abschnitt „Chats“ in der Seitenleiste – „+“ startet einen omp-Chat in ~/chats auf dem Server, frühere Chats stehen darunter und lassen sich mit einem Klick fortsetzen.":
