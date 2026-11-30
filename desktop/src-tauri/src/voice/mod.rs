@@ -5,6 +5,9 @@
 
 #![allow(dead_code)] // the Tauri commands that use these come with the conversation package
 
+#[cfg(target_os = "macos")]
+pub mod mac;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
