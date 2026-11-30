@@ -36,6 +36,10 @@ final class AgentSession {
     private(set) var historyLoaded = false
     /// Rich omp timeline (turns, tools, todo, jobs) – the main view for omp agents.
     private(set) var timeline: Timeline?
+    /// SPEC §12 (local voice conversation): what was said, shown in the chat – kept on this device only, never sent
+    private(set) var voiceLines: [VoiceLine] = []
+    /// the local conversation following this session: every new timeline
+    @ObservationIgnored private var onTimeline: (id: UUID, changed: @MainActor (Timeline) -> Void)?
 
     var usesTimeline: Bool { ref.pane.agent == "omp" }
 
@@ -209,7 +213,10 @@ final class AgentSession {
 
     /// A fresh timeline from the stream or a poll.
     private func apply(_ fresh: Timeline) {
-        if fresh != timeline { timeline = fresh }
+        if fresh != timeline {
+            timeline = fresh
+            onTimeline?.changed(fresh)
+        }
         if let status = fresh.status, !isLive { agentStatus = status }
         // typed prompts that now show up in the log are no longer "pending". Each log entry settles one prompt, and
         // only entries that weren't there when it was sent count: an earlier "weiter" doesn't settle a new one.
@@ -718,6 +725,65 @@ final class AgentSession {
     }
 }
 
+/// The local voice conversation talks to omp through the session it is bound to.
+extension AgentSession: ConversationPane {
+    var id: String { ref.id }
+
+    var title: String { timeline?.cleanTitle ?? ref.chatTitle }
+
+    var paneStatus: String { agentStatus }
+
+    /// Like the chat screen's stream, but also in the background (the conversation runs on the lock screen): the
+    /// stream's watchdog rests there, so a poll every few seconds catches what a dead stream would miss.
+    func follow(_ changed: @escaping @MainActor (Timeline) -> Void) -> Task<Void, Never> {
+        let token = UUID()
+        onTimeline = (token, changed)
+        return Task { [weak self] in
+            let backup = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(5))
+                    if !NetworkWatch.shared.active { await self?.loadTimeline() }
+                }
+            }
+            var failures = 0
+            while !Task.isCancelled, let session = self {
+                let started = Date()
+                guard await session.follow() else {
+                    // server without `follow`: poll like before
+                    while !Task.isCancelled {
+                        await session.loadTimeline()
+                        await session.waitForPoll()
+                    }
+                    break
+                }
+                failures = Date().timeIntervalSince(started) > 30 ? 0 : failures + 1
+                await NetworkWatch.shared.pause(min(Double(failures) * 2, 15))
+            }
+            backup.cancel()
+            if self?.onTimeline?.id == token { self?.onTimeline = nil }
+        }
+    }
+
+    func prompt(_ text: String) async throws {
+        try await HollrClient.prompt(ref.server, pane: ref.pane.pane, text: text)
+        nudge()
+    }
+
+    func reply(to ask: String, picks: [AskPick]) async throws {
+        try await HollrClient.answer(ref.server, pane: ref.pane.pane, ask: ask, picks: picks)
+        nudge()
+    }
+
+    func interrupt() async throws {
+        try await HollrClient.keys(ref.server, pane: ref.pane.pane, keys: ["esc"])
+        nudge()
+    }
+
+    func note(_ line: VoiceLine) {
+        if let i = voiceLines.firstIndex(where: { $0.id == line.id }) { voiceLines[i] = line } else { voiceLines.append(line) }
+    }
+}
+
 /// Keeps one `AgentSession` per agent for the app's lifetime.
 @MainActor
 @Observable
@@ -739,6 +805,34 @@ final class SessionStore {
 
     func endOtherLiveCalls(except id: String) {
         for (key, session) in sessions where key != id && session.isLive { session.stop() }
+    }
+
+    /// The local voice conversation – one at a time, and never next to a /live call.
+    private(set) var conversation: Conversation?
+
+    /// Composer, Action button, Chats tab: the local conversation where it runs and is chosen (Einstellungen › Live),
+    /// else omp /live exactly as before. Whatever call runs is ended first.
+    func startCall(_ ref: AgentRef, _ context: CallContext) {
+        guard ref.pane.agent == "omp", LiveSettings.usesLocal(context.dictation),
+              let made = LocalCall.make(pane: session(for: ref), context: context, sessions: self) else {
+            guard ref.pane.live else { return }
+            conversation?.end()
+            endOtherLiveCalls(except: ref.id)
+            session(for: ref).start()
+            return
+        }
+        conversation?.end()
+        endOtherLiveCalls(except: "")
+        made.onEnd = { [weak self] ended in
+            if self?.conversation === ended { self?.conversation = nil }
+        }
+        conversation = made
+        Task {
+            // /live gives the audio back first (it ends within a few seconds), a dictation keeps its text
+            for _ in 0..<40 where liveSession != nil { try? await Task.sleep(for: .milliseconds(200)) }
+            if context.dictator.isBusy { await context.dictator.finish() }
+            await LocalCall.start(made)
+        }
     }
 }
 

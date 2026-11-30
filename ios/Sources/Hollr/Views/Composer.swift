@@ -16,6 +16,8 @@ struct Composer: View {
     @Environment(DraftStore.self) private var drafts
     /// app-wide: one microphone; survives zen mode and layout changes
     @Environment(Dictator.self) private var dictator
+    @Environment(HerdrStore.self) private var herdr
+    @Environment(ServerStore.self) private var store
     /// the open dictation screen: the typed text around the cursor when the mic was tapped
     @State private var dictation: DictationRequest?
     @FocusState private var focused: Bool
@@ -45,7 +47,7 @@ struct Composer: View {
                     .overlay(alignment: .bottom) { Rectangle().fill(Theme.border.opacity(0.7)).frame(height: 1) }
                     .padding(.horizontal, -2)
             }
-            if session.isLive { liveStrip }
+            if let conversation { ConversationStrip(conversation: conversation) } else if session.isLive { liveStrip }
             if focused, !dictating, let mention = Mention.find(in: draft.text, cursor: draft.cursor) {
                 MentionSuggestions(ref: ref, query: mention.query) { path in
                     if let r = Mention.insert(path, into: draft.text, cursor: draft.cursor) {
@@ -72,13 +74,13 @@ struct Composer: View {
         }
         .composerStyle(focused: focused)
         .overlay {
-            // a running live call frames the card in its state colour
-            if session.isLive {
+            // a running call frames the card in its state colour
+            if inCall {
                 RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
-                    .strokeBorder(liveColor.opacity(0.55), lineWidth: 1)
+                    .strokeBorder((conversation?.color ?? liveColor).opacity(0.55), lineWidth: 1)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: session.isLive)
+        .animation(.easeInOut(duration: 0.2), value: inCall)
         .onChange(of: focused) { _, now in withAnimation(.easeInOut(duration: 0.2)) { editing.wrappedValue = now } }
         // while dictating, the chat stops refreshing so the transcription gets the CPU
         .onChange(of: dictating) { _, _ in syncDictating() }
@@ -114,7 +116,7 @@ struct Composer: View {
 
     private var placeholder: String {
         if isShell { return String(localized: "Befehl ausführen …") }
-        return session.isLive ? String(localized: "Oder tippen …") : String(localized: "Nachricht an \(ref.pane.agentName) …")
+        return inCall ? String(localized: "Oder tippen …") : String(localized: "Nachricht an \(ref.pane.agentName) …")
     }
 
     private var dictating: Bool { dictator.owner == draft.key && (dictator.isRecording || dictator.state == .transcribing) }
@@ -167,7 +169,7 @@ struct Composer: View {
             .padding(.leading, -10)
             Spacer(minLength: 0)
             micButton
-            if ref.pane.live && !session.isLive { liveButton }
+            if canCall && !inCall { liveButton }
             sendButton
         }
     }
@@ -216,7 +218,7 @@ struct Composer: View {
 
     /// another chat's dictation or a transcription in progress blocks the mic here
     private var micEnabled: Bool {
-        hasAgent && !session.isLive && !dictator.isBusy
+        hasAgent && !session.isLive && sessions.conversation == nil && !dictator.isBusy
     }
 
     /// Opens the dictation screen; what is typed around the cursor stays around what you say.
@@ -233,15 +235,26 @@ struct Composer: View {
 
     private var liveButton: some View {
         Button {
-            sessions.endOtherLiveCalls(except: ref.id)
-            session.start()
+            sessions.startCall(ref, CallContext(herdr: herdr, store: store, dictation: settings, dictator: dictator))
         } label: {
-            LiveButtonLabel()
+            LiveButtonLabel(title: local ? String(localized: "Sprechen") : String(localized: "Live"))
         }
         .buttonStyle(.plain)
         .disabled(dictating)
-        .accessibilityLabel("Live mit omp sprechen")
+        .accessibilityLabel(local ? String(localized: "Mit omp sprechen (auf dem Gerät)") : String(localized: "Live mit omp sprechen"))
     }
+
+    /// the local conversation bound to this chat
+    private var conversation: Conversation? {
+        sessions.conversation.flatMap { $0.paneId == ref.id ? $0 : nil }
+    }
+
+    private var inCall: Bool { session.isLive || conversation != nil }
+
+    /// Einstellungen › Live: the conversation on the device where it runs, else omp /live
+    private var local: Bool { LiveSettings.usesLocal(settings) }
+
+    private var canCall: Bool { local ? ref.pane.agent == "omp" : ref.pane.live }
 
     private var sendButton: some View {
         Button(action: send) {

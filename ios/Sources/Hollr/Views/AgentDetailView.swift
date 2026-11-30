@@ -95,6 +95,7 @@ private struct AgentConversation: View {
 
     private func closeChat() {
         if session.isLive { session.stop() }
+        if let conversation = sessions.conversation, conversation.paneId == ref.id { conversation.end() }
         Task {
             do {
                 try await HollrClient.close(ref.server, pane: ref.pane.pane)
@@ -323,12 +324,11 @@ private struct AgentConversation: View {
                         .padding(.bottom, Gap.xs)
                     if session.usesTimeline {
                         let tl = session.timeline ?? .empty
-                        if tl.items.isEmpty && session.items.isEmpty { emptyHint }
-                        ForEach(visible) { item in
-                            TimelineRow(item: item) { ask, picks in await session.answer(ask: ask, picks: picks) }
-                                .equatable() // unchanged entries are not re-rendered on every refresh
-                                .id(item.id)
-                        }
+                        let voice = VoiceLineLayout(session.voiceLines, visible: visible)
+                        if tl.items.isEmpty && session.items.isEmpty && session.voiceLines.isEmpty { emptyHint }
+                        voiceLines(voice.leading)
+                        ForEach(visible) { item in timelineEntry(item, voice: voice.after[item.id]) }
+                        voiceLines(voice.trailing)
                         // typed prompts not yet in the log, live notices
                         ForEach(session.items.filter { !$0.final || $0.kind == .info }) { item in
                             Bubble(item: item, onResend: { session.resend(item.id) }, onDiscard: { session.discard(item.id) }).id(item.id)
@@ -359,6 +359,18 @@ private struct AgentConversation: View {
                         .onAppear { if #unavailable(iOS 18) { following = true; unseen = 0 } }
                         .onDisappear { if #unavailable(iOS 18) { following = false } }
                     }
+
+    /// an omp entry and the conversation's sentences said after it (SPEC §12)
+    @ViewBuilder private func timelineEntry(_ item: TimelineItem, voice: [VoiceLine]?) -> some View {
+        TimelineRow(item: item) { ask, picks in await session.answer(ask: ask, picks: picks) }
+            .equatable() // unchanged entries are not re-rendered on every refresh
+            .id(item.id)
+        if let voice { voiceLines(voice) }
+    }
+
+    private func voiceLines(_ lines: [VoiceLine]) -> some View {
+        ForEach(lines) { VoiceLineRow(line: $0).id($0.id) }
+    }
 
     private var transcript: some View {
         ScrollViewReader { proxy in
@@ -406,6 +418,7 @@ private struct AgentConversation: View {
             // keeps the top on size changes, so the end slid out of view while you followed
             .onChange(of: session.timeline?.items.last) { follow(proxy) }
             .onChange(of: session.items.count) { follow(proxy) }
+            .onChange(of: session.voiceLines.count) { follow(proxy) }
         }
     }
 

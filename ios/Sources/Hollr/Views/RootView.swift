@@ -16,6 +16,8 @@ struct RootView: View {
     @State private var lastNetwork = 0
     /// the speech model is warmed when the app comes to the front: the first dictation needn't wait for it
     @Environment(DictationSettings.self) private var dictationSettings
+    /// the one microphone: a call started from a notification or the Action button takes it from a dictation
+    @Environment(Dictator.self) private var dictator
     @State private var tab: RootTab = .home
     @State private var sheetAgent: String?
     @State private var spacesPath = NavigationPath()
@@ -174,7 +176,8 @@ struct RootView: View {
         LiveActivities.endIfDone(pane: pane) // seen – no need to keep it on the lock screen
     }
 
-    /// a live request from a notification: open that agent and start the call once its pane is known
+    /// a live request from a notification or the Action button: open that agent and start the call (local
+    /// conversation or /live, Einstellungen › Live) once its pane is known
     private func openLive(_ pane: String?) {
         guard let pane, let request = PushManager.shared.liveRequest else { return }
         PushManager.shared.liveRequest = nil
@@ -186,9 +189,8 @@ struct RootView: View {
             for _ in 0..<20 where herdr.ref(id: id, servers: store.servers) == nil {
                 try? await Task.sleep(for: .milliseconds(300))
             }
-            guard let ref = herdr.ref(id: id, servers: store.servers), ref.pane.live else { return }
-            sessions.endOtherLiveCalls(except: id)
-            sessions.session(for: ref).start()
+            guard let ref = herdr.ref(id: id, servers: store.servers) else { return }
+            sessions.startCall(ref, CallContext(herdr: herdr, store: store, dictation: dictationSettings, dictator: dictator))
         }
     }
 

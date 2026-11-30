@@ -24,6 +24,15 @@ struct SettingsView: View {
                         }
                     } icon: { Image(systemName: "waveform") }
                 }
+                NavigationLink { LiveSettingsView() } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Live")
+                            Text(LiveSettings.usesLocal(settings) ? String(localized: "Lokal · auf dem Gerät") : String(localized: "omp /live"))
+                                .font(Typo.sm).foregroundStyle(Theme.muted)
+                        }
+                    } icon: { Image(systemName: "phone.bubble") }
+                }
                 NavigationLink { SnippetSettingsView() } label: {
                     Label("Prompt-Bausteine", systemImage: "text.badge.plus")
                 }

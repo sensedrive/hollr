@@ -74,7 +74,7 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Hollr
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: Hollr überträgt deine Stimme an omp /live auf deinem Server.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "Hollr hört dir zu: beim Diktieren, im Gespräch mit omp auf dem Gerät und für omp /live auf deinem Server."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Hollr wandelt deine Sprache direkt auf dem iPhone in Text um.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Hollr kann mit Face ID gesperrt werden, damit niemand an deine Server kommt.
         INFOPLIST_KEY_NSCameraUsageDescription: Hollr scannt den Kopplungs-QR-Code deines Servers.

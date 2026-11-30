@@ -80,13 +80,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Hollr überträgt deine Stimme an omp /live auf deinem Server."
+            "value" : "Hollr hört dir zu: beim Diktieren, im Gespräch mit omp auf dem Gerät und für omp /live auf deinem Server."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hollr sends your voice to omp /live on your server."
+            "value" : "Hollr listens to you: when dictating, in on-device conversations with omp, and for omp /live on your server."
           }
         }
       }

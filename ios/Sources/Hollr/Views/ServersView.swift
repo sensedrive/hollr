@@ -439,7 +439,9 @@ struct LiveBar: View {
     @Binding var tab: RootView.RootTab
 
     var body: some View {
-        if let session = sessions.liveSession, path.last != session.ref.id {
+        if let conversation = sessions.conversation {
+            if path.last != conversation.paneId { pill(conversation) }
+        } else if let session = sessions.liveSession, path.last != session.ref.id {
             HStack(spacing: Gap.xs) {
                 Button {
                     tab = .agents
@@ -474,6 +476,43 @@ struct LiveBar: View {
             .padding(.horizontal, Gap.m)
             .padding(.bottom, Gap.xs)
         }
+    }
+
+    /// the local conversation (SPEC §12): hört zu · denkt · wartet auf omp · spricht
+    private func pill(_ conversation: Conversation) -> some View {
+        HStack(spacing: Gap.xs) {
+            Button {
+                tab = .agents
+                path = [conversation.paneId]
+            } label: {
+                HStack(spacing: Gap.s) {
+                    LiveDot(color: conversation.color)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Gespräch · \(conversation.title)").font(Typo.sm.weight(.semibold)).lineLimit(1)
+                        Text(conversation.stateLabel).font(Typo.xs).foregroundStyle(Theme.muted).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, Gap.xs)
+                .frame(maxWidth: .infinity, minHeight: Metric.touch)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Zur Sitzung")
+            Button { conversation.setMuted(!conversation.muted) } label: {
+                Image(systemName: conversation.muted ? "mic.slash" : HIcon.mic.symbol).font(.system(size: 14, weight: .medium))
+            }
+            .buttonStyle(LivePillButtonStyle(active: conversation.muted))
+            .accessibilityLabel(conversation.muted ? "Mikrofon an" : "Mikrofon aus")
+            Button { conversation.end() } label: {
+                IconView(.x, size: 14)
+            }
+            .buttonStyle(LivePillButtonStyle(hang: true))
+            .accessibilityLabel("Gespräch beenden")
+        }
+        .livePillStyle(conversation.color)
+        .padding(.horizontal, Gap.m)
+        .padding(.bottom, Gap.xs)
     }
 }
 

@@ -125,6 +125,10 @@ final class Dictator {
         collector.reset()
         active = settings.engine
         do {
+            // one microphone: dictation would deactivate the conversation's audio session
+            guard Conversation.current == nil else {
+                throw DictationError.message(String(localized: "Ein Gespräch läuft – das Mikrofon ist belegt. Erst das Gespräch beenden."))
+            }
             guard await AVAudioApplication.requestRecordPermission() else {
                 throw DictationError.message(String(localized: "Mikrofon-Zugriff fehlt (Einstellungen › Hollr › Mikrofon)."))
             }

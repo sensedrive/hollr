@@ -10698,6 +10698,356 @@
           }
         }
       }
+    },
+    "Starte …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starting …"
+          }
+        }
+      }
+    },
+    "denkt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "thinking"
+          }
+        }
+      }
+    },
+    "wartet auf omp": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "waiting for omp"
+          }
+        }
+      }
+    },
+    "spricht": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "speaking"
+          }
+        }
+      }
+    },
+    "Gespräch beendet: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversation ended: %@"
+          }
+        }
+      }
+    },
+    "Braucht iOS 27 bzw. macOS 27 mit Apple Intelligence.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs iOS 27 or macOS 27 with Apple Intelligence."
+          }
+        }
+      }
+    },
+    "Apple Intelligence ist aus oder noch nicht bereit (Systemeinstellungen › Apple Intelligence & Siri).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence is off or not ready yet (Settings › Apple Intelligence & Siri)."
+          }
+        }
+      }
+    },
+    "Braucht ein Sprachmodell auf dem Gerät: Parakeet oder Whisper unter Einstellungen › Sprache laden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs a speech model on the device: download Parakeet or Whisper in Settings › Speech."
+          }
+        }
+      }
+    },
+    "Die Sitzung gibt es nicht mehr.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That session no longer exists."
+          }
+        }
+      }
+    },
+    "Kein Server kann Chats öffnen – Hollr dort aktualisieren.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No server can open chats – update Hollr there."
+          }
+        }
+      }
+    },
+    "Der neue Chat ist noch nicht da – gleich noch mal versuchen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The new chat isn't there yet – try again in a moment."
+          }
+        }
+      }
+    },
+    "Ein Gespräch läuft – das Mikrofon ist belegt. Erst das Gespräch beenden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A conversation is running and using the microphone. End it first."
+          }
+        }
+      }
+    },
+    "Du hast gesagt: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You said: %@"
+          }
+        }
+      }
+    },
+    "Hollr hat gesagt: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr said: %@"
+          }
+        }
+      }
+    },
+    "Gespräch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversation"
+          }
+        }
+      }
+    },
+    "Gespräch beenden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End conversation"
+          }
+        }
+      }
+    },
+    "Auf dem Gerät: Hollr hört zu, versteht und spricht selbst": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On the device: Hollr listens, understands and speaks itself"
+          }
+        }
+      }
+    },
+    "omp /live auf dem Server": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "omp /live on the server"
+          }
+        }
+      }
+    },
+    "Modus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode"
+          }
+        }
+      }
+    },
+    "Lokal: Erkennen, Verstehen und Sprechen laufen auf dem Gerät, omp bekommt nur deine Aufträge.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local: recognising, understanding and speaking run on the device – omp only gets your tasks."
+          }
+        }
+      }
+    },
+    "Zwischenstände": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progress updates"
+          }
+        }
+      }
+    },
+    "Füllsätze": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fillers"
+          }
+        }
+      }
+    },
+    "Kurz": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Short"
+          }
+        }
+      }
+    },
+    "Mittel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medium"
+          }
+        }
+      }
+    },
+    "Zusammenfassung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summary"
+          }
+        }
+      }
+    },
+    "Gespräch (Lokal)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversation (local)"
+          }
+        }
+      }
+    },
+    "Zwischenstände: was omp gerade tut, höchstens alle 15 Sekunden. Füllsätze: „Okay, gebe ich weiter.“ sofort nach deinem Satz. Zusammenfassung: wenn omp fertig ist, kurz (1–3 Sätze) oder mittel (4–6). „Lies vor“ liest die ganze Antwort.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progress updates: what omp is doing, at most every 15 seconds. Fillers: \"Okay, passing it on.\" right after you speak. Summary: when omp is done, short (1–3 sentences) or medium (4–6). \"Read it\" reads the whole answer."
+          }
+        }
+      }
+    },
+    "Tempo": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speed"
+          }
+        }
+      }
+    },
+    "Sprechen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talk"
+          }
+        }
+      }
+    },
+    "Mit omp sprechen (auf dem Gerät)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talk to omp (on the device)"
+          }
+        }
+      }
+    },
+    "Gespräch · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversation · %@"
+          }
+        }
+      }
+    },
+    "Lokal · auf dem Gerät": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local · on the device"
+          }
+        }
+      }
+    },
+    "omp /live": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "omp /live"
+          }
+        }
+      }
+    },
+    "mit „%@“": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "with \"%@\""
+          }
+        }
+      }
+    },
+    "in einem neuen Chat": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "in a new chat"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
