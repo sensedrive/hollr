@@ -29,6 +29,15 @@ struct SpacesView: View {
     @AppStorage("spaces.hiddenOpen") private var hiddenOpen = false
     /// „Anordnen“: drag spaces and worktrees into the order every device shows
     @State private var arranging = false
+    /// a new chat started in the Chats section: open it like a new session (server, pane)
+    private let onChatStarted: (Server, String) -> Void
+    /// show a session (agent id "serverUUID|pane") – a resumed chat
+    private let onOpenSession: (String) -> Void
+
+    init(onChatStarted: @escaping (Server, String) -> Void, onOpenSession: @escaping (String) -> Void) {
+        self.onChatStarted = onChatStarted
+        self.onOpenSession = onOpenSession
+    }
 
     var body: some View {
         List {
@@ -41,6 +50,10 @@ struct SpacesView: View {
                                   onClose: { closingServer = server; closing = $0 },
                                   onHide: { setHidden(server, $0, $1) },
                                   onUnread: { markUnread(server, $0) })
+                    // a server before chats answers not_allowed: no section there
+                    if herdr.chats[server.id] != nil {
+                        ChatsSection(server: server, title: chatsTitle(server), onStarted: onChatStarted, onOpen: onOpenSession)
+                    }
                 }
             }
         }
@@ -113,6 +126,11 @@ struct SpacesView: View {
         }
     }
 
+    /// „Chats“ – with the server's name when the list shows more than one
+    private func chatsTitle(_ server: Server) -> String {
+        store.servers.count > 1 ? String(localized: "Chats · \(server.label)") : String(localized: "Chats")
+    }
+
     /// server status dot: green once its spaces loaded, red on an error, grey while connecting
     private func serverColor(_ server: Server) -> Color {
         if herdr.errors[server.id] != nil { return Theme.red }
@@ -154,14 +172,14 @@ struct SpacesView: View {
             }
         }
         if unique.isEmpty { out.append(SpaceListRow(id: "\(scope)|loading", kind: .loading)) }
-        let opened: [Space] = shown.filter { $0.origin != nil && !listed.contains($0.id) }
+        let opened: [Space] = shown.filter { $0.origin != nil && !$0.isChats && !listed.contains($0.id) }
         if !opened.isEmpty {
             out.append(SpaceListRow(id: "\(scope)|hollr", kind: .hollrHeader(opened.count)))
             for space in opened where listed.insert(space.id).inserted {
                 out.append(SpaceListRow(id: "\(scope)|\(space.id)", kind: .space(space, nested: false)))
             }
         }
-        let hidden: [Space] = HiddenSpaces.hidden(unique).filter { !listed.contains($0.id) }
+        let hidden: [Space] = HiddenSpaces.hidden(unique).filter { !$0.isChats && !listed.contains($0.id) }
         if !hidden.isEmpty {
             out.append(SpaceListRow(id: "\(scope)|hidden", kind: .hiddenToggle(hidden.count)))
             if hiddenOpen {
@@ -297,7 +315,7 @@ private struct SpacesArrangeSection: View {
     private var groups: [(key: String, spaces: [Space])] {
         let refs = herdr.agents(on: server)
         let shown = HiddenSpaces.shown(herdr.spaces[server.id] ?? []) { urgentStatus(of: $0, in: refs, herdr: herdr) }
-        return SharedOrder.groups(SpacesView.group(shown), in: herdr.shared[server.id])
+        return SharedOrder.groups(SpacesView.group(shown.filter { !$0.isChats }), in: herdr.shared[server.id])
     }
 
     /// ids unique in the whole List: the same space id ("w1") exists on every server

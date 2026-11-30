@@ -260,6 +260,27 @@ export const newChat = (s: string, body: Record<string, unknown>) =>
     if (!r.pane) throw new Error(t("Die Sitzung ließ sich nicht starten – keine Antwort vom Server."));
     return r.pane;
   });
+/** An omp chat without a project (`hollr gate chats`, newer servers; older ones answer "not_allowed"): all of them
+ *  live in `~/chats` on the server, each open one a tab of the "Chats" workspace (`pane`); past ones come from
+ *  omp's session files. Newest first. */
+export interface ChatEntry { id: string; title: string; at: number; pane?: string; status?: string }
+export const chats = (s: string) => gate<{ workspace?: string; chats: ChatEntry[] }>(s, "chats", { op: "list" });
+const paneOf = (r: { pane?: string }) => {
+  if (!r.pane) throw new Error(t("Der Chat ließ sich nicht starten – keine Antwort vom Server."));
+  return r.pane;
+};
+/** a new omp chat in the "Chats" workspace (the server creates it on first use) – starting the agent takes a moment */
+export const newChatInChats = (s: string, body: { model?: string; level?: string; label?: string; focus?: boolean } = {}) =>
+  gate<{ pane?: string }>(s, "chats", { op: "new", ...body }).then(paneOf);
+/** a past chat back (`omp --resume` in a new tab; an open one just answers its pane) – big sessions load a while:
+ *  the long path */
+export const resumeChat = (s: string, id: string) =>
+  gate<{ pane?: string }>(s, "chats", { op: "resume", id }, true)
+    .then(paneOf)
+    .catch((e) => {
+      if (e instanceof Error && e.message === "not_found") throw new Error(t("Diesen Chat gibt es nicht mehr."));
+      throw e;
+    });
 /** Closes a session. Its space stays: for the space's last pane the server opens an empty terminal first.
  *  A refusal rejects – older servers answer nothing then (no `ok`): never a silent no-op. */
 export const closePane = (s: string, pane: string) =>

@@ -33,7 +33,26 @@ final class HerdrStore {
                 if spaces[server.id] != list { spaces[server.id] = list }
                 spacesAt[server.id] = Date()
             }
+            await refreshChats(server)
         }
+    }
+
+    /// per server: the omp chats without a project (`gate chats`), loaded with the spaces; none for a server before
+    /// chats (the section stays hidden there)
+    private(set) var chats: [UUID: ChatList] = [:]
+
+    private func refreshChats(_ server: Server) async {
+        do {
+            let list = try await HollrClient.chats(server)
+            if chats[server.id] != list { chats[server.id] = list }
+        } catch HollrError.server("not_allowed") {
+            chats[server.id] = nil
+        } catch {}
+    }
+
+    /// The Chats workspace's id on this server – from the chat list, or the space marked "chat" before the list knows it
+    func chatsWorkspace(_ server: Server) -> String? {
+        chats[server.id]?.workspace ?? spaces[server.id]?.first(where: \.isChats)?.id
     }
 
     /// „Verstecken“ / „Zurückholen“: the list changes right away, the server's answer and a reload confirm it; on an
