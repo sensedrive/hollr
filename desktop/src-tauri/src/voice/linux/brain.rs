@@ -52,15 +52,10 @@ impl LinuxBrain {
             bail!("Das Sprachmodell ist noch nicht geladen");
         }
         let runner = Runner::start(&binary, &super::model::path(model_dir))?;
-        let warm = [
-            ("respond", prompt::respond_prefix(lang)),
-            ("turn", prompt::turn_prefix(lang)),
-            ("aux", prompt::narrate_prefix(lang)),
-        ];
-        std::thread::scope(|s| {
-            let jobs: Vec<_> = warm.iter().map(|(slot, p)| s.spawn(|| runner.generate(slot, p, 0, 0.0, None))).collect();
-            jobs.into_iter().try_for_each(|j| j.join().expect("warm-up thread").map(drop))
-        })?;
+        // one after the other: each slot computes with all cores, side by side they only get in each other's way
+        runner.generate("respond", &prompt::respond_prefix(lang), 0, 0.0, None)?;
+        runner.generate("turn", &prompt::turn_prefix(lang), 0, 0.0, None)?;
+        runner.generate("aux", &prompt::narrate_prefix(lang), 0, 0.0, None)?;
         Ok(Self { runner, held: Mutex::new(None) })
     }
 
