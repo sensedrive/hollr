@@ -10,6 +10,9 @@ set -euo pipefail
 
 ios="$(cd "$(dirname "$0")/.." && pwd)"
 root="$(dirname "$ios")"
+# Xcode's pre-actions run with a minimal PATH: rustup's usual places first, wherever we were called from
+PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$HOME/.cargo/bin:$PATH"
+export PATH
 
 # called from Xcode: its environment (SDKROOT, deployment targets, …) would send cargo's host builds to the iOS SDK
 if [ -n "${PLATFORM_NAME:-}" ] && [ -z "${PHONON_CLEAN_ENV:-}" ]; then
@@ -19,8 +22,11 @@ if [ -n "${PLATFORM_NAME:-}" ] && [ -z "${PHONON_CLEAN_ENV:-}" ]; then
     macosx) slice=maccatalyst ;;
     *) echo "error: PhononCore: unbekannte Plattform $PLATFORM_NAME" >&2; exit 1 ;;
   esac
+  # the toolchain may live outside ~/.cargo (CI runners set CARGO_HOME/RUSTUP_HOME): keep where cargo was found
+  cargo_dir="$(dirname "$(command -v cargo 2>/dev/null || echo "${CARGO_HOME:-$HOME/.cargo}/bin/cargo")")"
   # shellcheck disable=SC2086 # ARCHS is a list
-  exec env -i PHONON_CLEAN_ENV=1 HOME="$HOME" PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
+  exec env -i PHONON_CLEAN_ENV=1 HOME="$HOME" ${CARGO_HOME:+CARGO_HOME="$CARGO_HOME"} ${RUSTUP_HOME:+RUSTUP_HOME="$RUSTUP_HOME"} \
+    PATH="$cargo_dir:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
     "$0" "$slice" $ARCHS
 fi
 
