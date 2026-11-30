@@ -12,7 +12,8 @@ protocol ConversationPane: AnyObject {
     var timeline: Timeline? { get }
     /// Keeps the timeline current (follow stream, polls as fallback) and reports every new one, until cancelled.
     func follow(_ changed: @escaping @MainActor (Timeline) -> Void) -> Task<Void, Never>
-    func prompt(_ text: String) async throws
+    /// sends `text` to omp; `voice`: a spoken request – the server tells omp its final answer is read aloud
+    func prompt(_ text: String, voice: Bool) async throws
     /// answers omp's open question `ask` (its id), one pick per question
     func reply(to ask: String, picks: [AskPick]) async throws
     /// `keys esc`
@@ -80,8 +81,8 @@ final class Conversation: BrainTools {
     }
 
     struct Options {
-        /// SPEC §6 rule 1
-        var narration = true
+        /// SPEC §6 rule 1: progress sentences and "still working"; off by default – omp's progress is silent context
+        var narration = false
         var summary = SummaryLength.short
         /// SPEC §5: the ack_* groups
         var fillers = true
@@ -96,8 +97,9 @@ final class Conversation: BrainTools {
     static let bargeRestore: TimeInterval = 1
     /// the goodbye gets this long before the conversation closes anyway
     static let goodbyeLimit: TimeInterval = 5
-    /// an answer up to this long is said as it is, longer ones are summarised (SPEC §8.4)
-    static let sayAsIs = 280
+    /// an answer up to this long is said as it is, longer ones are summarised (SPEC §8.4) – omp writes it as spoken
+    /// prose already, it knows it is read aloud
+    static let sayAsIs = 600
 
     /// The running conversation – one microphone: dictation waits while it runs.
     private(set) static weak var current: Conversation?
@@ -150,7 +152,8 @@ final class Conversation: BrainTools {
     @ObservationIgnored private let now: () -> TimeInterval
     @ObservationIgnored private let tickEvery: Duration?
     @ObservationIgnored private var language: VoiceLanguage
-    @ObservationIgnored private var narration: Narration
+    /// nil: narration off, omp works silently
+    @ObservationIgnored private var narration: Narration?
     @ObservationIgnored private var picker: Fillers.Picker
     /// pre-rendered fillers (SPEC §5): group+language → PCM per variant
     @ObservationIgnored private var rendered: [String: [Int: Data]] = [:]
@@ -221,7 +224,7 @@ final class Conversation: BrainTools {
         self.now = now
         self.tickEvery = tickEvery
         language = options.language
-        narration = Narration(enabled: options.narration)
+        narration = options.narration ? Narration() : nil
         picker = Fillers.Picker(random: random)
     }
 
@@ -595,7 +598,7 @@ final class Conversation: BrainTools {
         pane = next
         paneId = next.id
         title = next.title
-        narration.reset()
+        narration?.reset()
         announcedAsk = nil
         stoppedAgent = false
         awaiting = nil
@@ -622,12 +625,12 @@ final class Conversation: BrainTools {
             announcedAsk = ask.id
             let text = BrainText.spokenAsk(ConversationContext.questions(ask.questions), language: language)
             say(text, memory: remember(user: "", hollr: text))
-        } else if working, let announce = narration.observe(ConversationContext.step(timeline), at: time, busy: busy) {
+        } else if working, let announce = narration?.observe(ConversationContext.step(timeline), at: time, busy: busy) {
             narrate(announce)
         }
         noteRunning(timeline)
         checkAnswer(timeline)
-        if !working { narration.reset() }
+        if !working { narration?.reset() }
         wasWorking = working
     }
 
@@ -740,7 +743,7 @@ final class Conversation: BrainTools {
         if let voiceAt, !heardWords, time - voiceAt >= Self.bargeRestore { self.voiceAt = nil }
         if ompWorking {
             lastActivity = time
-            if let announce = narration.tick(at: time, busy: busy) { narrate(announce) }
+            if let announce = narration?.tick(at: time, busy: busy) { narrate(announce) }
         }
         if phase == .listening, voiceAt == nil, time - lastActivity >= Self.autoEndIdle {
             HollrLog.info("conversation: idle – ending")
@@ -835,7 +838,7 @@ final class Conversation: BrainTools {
         stoppedAgent = false
         let prompted = pane
         let since = ConversationContext.lastUserId(prompted.timeline)
-        try await prompted.prompt(text)
+        try await prompted.prompt(text, voice: true)
         awaitAnswer(on: prompted, since: since)
     }
 
@@ -888,7 +891,7 @@ final class Conversation: BrainTools {
             try await Task.sleep(for: .milliseconds(250))
         }
         let since = ConversationContext.lastUserId(chat.timeline)
-        try await chat.prompt(prompt)
+        try await chat.prompt(prompt, voice: true)
         awaitAnswer(on: chat, since: since)
         return phrase(.newChatWithTask)
     }

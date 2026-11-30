@@ -52,8 +52,13 @@ struct BrainContext: Codable, Equatable, Sendable {
     var lastAnswer: String?
     /// other sessions: "title (status)"
     var sessions: [String] = []
+    /// omp's texts after the last user message, oldest first – silent progress for the model, never read out
+    var progress: [String] = []
 
     static let lastAnswerLimit = 1500
+    /// at most this many progress texts, each at most `progressTextLimit` characters
+    static let progressCount = 3
+    static let progressTextLimit = 300
 }
 
 /// What `respond` sends (SPEC §8.5).

@@ -802,8 +802,8 @@ extension AgentSession: ConversationPane {
         }
     }
 
-    func prompt(_ text: String) async throws {
-        try await HollrClient.prompt(ref.server, pane: ref.pane.pane, text: text)
+    func prompt(_ text: String, voice: Bool) async throws {
+        try await HollrClient.prompt(ref.server, pane: ref.pane.pane, text: text, voice: voice)
         nudge()
     }
 

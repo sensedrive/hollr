@@ -61,8 +61,8 @@ export default {
   "Zusammenfassung, wenn omp fertig ist": "Summary when omp is done",
   kurz: "short",
   Füllsätze: "Fillers",
-  "„Okay, gebe ich weiter.“ gleich nach dem Satzende, während das Modell überlegt.":
-    "“Okay, passing it on.” right after you finish, while the model thinks.",
+  "„Okay, mach ich.“ gleich nach dem Satzende, während das Modell überlegt.":
+    "“Okay, will do.” right after you finish, while the model thinks.",
   "Stimme und Tempo": "Voice and speed",
   keine: "none",
   "Dieselbe Stimme und dasselbe Tempo wie beim Vorlesen – eine Änderung gilt für beides.":

@@ -25,7 +25,8 @@ final class ServerBrainTests: XCTestCase {
     private let context = BrainContext(sessionTitle: "Chatliste", status: "working", phase: "Build", todoDone: 2,
                                        todoTotal: 5, intent: "Editing ChatList",
                                        ask: [BrainQuestion(question: "Wohin?", options: ["Tab", "Menü"], recommended: 1)],
-                                       lastAnswer: "Fertig.", sessions: ["Login-Fix (idle)"])
+                                       lastAnswer: "Fertig.", sessions: ["Login-Fix (idle)"],
+                                       progress: ["Ich baue jetzt die Liste."])
 
     private func respond(_ brain: ServerBrain, _ utterance: String = "Wie weit bist du?") async throws -> String {
         try await brain.respond(to: utterance, language: .de, context: context,
@@ -68,6 +69,7 @@ final class ServerBrainTests: XCTestCase {
         XCTAssertEqual(ctx["todoTotal"] as? Int, 5)
         XCTAssertEqual(ctx["lastAnswer"] as? String, "Fertig.")
         XCTAssertEqual(ctx["sessions"] as? [String], ["Login-Fix (idle)"])
+        XCTAssertEqual(ctx["progress"] as? [String], ["Ich baue jetzt die Liste."])
         let ask = try XCTUnwrap((ctx["ask"] as? [[String: Any]])?.first)
         XCTAssertEqual(ask["recommended"] as? Int, 1)
         XCTAssertEqual(ask["multi"] as? Bool, false)

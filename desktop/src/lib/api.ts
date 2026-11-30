@@ -234,8 +234,9 @@ export const timeline = (s: string, pane: string, etag?: string, limit = 150) =>
 export const screen = (s: string, pane: string, lines = 80) =>
   gate<{ text: string }>(s, `screen ${pane} ${lines}`).then((r) => r.text);
 /** Sends a message. If omp waits on a question, the server makes the text its own answer. */
-export const prompt = (s: string, pane: string, text: string) =>
-  gate(s, `prompt ${pane}`, { text }).catch((e) => Promise.reject(answerError(e)));
+/** `voice`: the conversation's prompts – the server tells omp its final answer is read aloud */
+export const prompt = (s: string, pane: string, text: string, voice = false) =>
+  gate(s, `prompt ${pane}`, voice ? { text, voice } : { text }).catch((e) => Promise.reject(answerError(e)));
 export const keys = (s: string, pane: string, k: string[]) => gate(s, `keys ${pane} ${k.join(" ")}`);
 /** Answers omp's question `ask` (its id): one pick per question – the server works out the keys. */
 export const answer = (s: string, pane: string, ask: string | undefined, picks: AskPick[]) =>

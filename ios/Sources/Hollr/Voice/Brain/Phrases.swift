@@ -24,10 +24,10 @@ enum Phrase: CaseIterable, Sendable {
     case quoted
 
     static let table: [Phrase: [VoiceLanguage: String]] = [
-        .stoppedOmp: [.de: "Ich habe omp gestoppt.", .en: "I stopped omp."],
+        .stoppedOmp: [.de: "Okay, ich höre auf.", .en: "Okay, I've stopped."],
         .failed: [.de: "Das hat nicht geklappt: %@", .en: "That didn't work: %@"],
-        .noAnswerYet: [.de: "omp hat noch nichts geantwortet.", .en: "omp hasn't answered yet."],
-        .ompDone: [.de: "omp ist fertig.", .en: "omp is done."],
+        .noAnswerYet: [.de: "Ich habe noch keine Antwort.", .en: "I don't have an answer yet."],
+        .ompDone: [.de: "Fertig.", .en: "Done."],
         .noOpenQuestion: [.de: "Es gibt gerade keine offene Rückfrage.", .en: "There is no open question right now."],
         .questionsOpen: [.de: "Frage %@ ist noch offen.", .en: "Question %@ is still open."],
         .alreadyThere: [.de: "Du bist schon bei %@.", .en: "You're already in %@."],
@@ -35,7 +35,7 @@ enum Phrase: CaseIterable, Sendable {
         .noSuchSession: [.de: "Keine Sitzung heißt %@.", .en: "No session is called %@."],
         .closed: [.de: "%@ ist geschlossen.", .en: "%@ is closed."],
         .newChat: [.de: "Neuer Chat ist offen.", .en: "A new chat is open."],
-        .newChatWithTask: [.de: "Neuer Chat ist offen, omp hat den Auftrag.", .en: "A new chat is open and omp has the task."],
+        .newChatWithTask: [.de: "Neuer Chat ist offen, ich bin dran.", .en: "A new chat is open, I'm on it."],
         .several: [.de: "Mehrere passen: %@. Welche meinst du?", .en: "Several match: %@. Which one?"],
         .quoted: [.de: "„%@“", .en: "\"%@\""],
     ]

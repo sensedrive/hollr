@@ -64,7 +64,7 @@ describe("voice texts", () => {
       "Offene Rückfrage: Frage 1: Wo soll das Archiv hin? Optionen: 1 = Eigener Tab, 2 = Im Menü, 3 = Wischgeste (empfohlen: 1)\nFrage 2:",
     );
     expect(prompt).toContain(`Letzte Antwort von omp: ${"a".repeat(1500)}…\n`);
-    expect(prompt).toContain("Andere Sitzungen: Login-Fix (idle)");
+    expect(prompt).toContain("Andere Sitzungen (nur auf ausdrücklichen Wunsch wechseln): Login-Fix (idle)");
     expect(prompt).not.toContain("Nutzer: u2\n");
     expect(prompt).toContain("Verlauf (älteste Runde zuerst):\nNutzer: u3\nHollr: h3\n");
     expect(prompt.endsWith("Nutzer: u9\nHollr: h9\nNutzer: u10\n\nDer Nutzer sagt: Wie weit bist du?")).toBe(true);
@@ -77,7 +77,7 @@ describe("voice texts", () => {
     );
     expect(
       prompt.startsWith(
-        "Session: {status} · Status: idle\nPhase: – (0/0) · Now: –\nOpen question: none\nomp's last answer: –\nOther sessions: none",
+        "Session: {status} · Status: idle\nPhase: – (0/0) · Now: –\nOpen question: none\nomp's last answer: –\nProgress (silent – for understanding only, never read out): none\nOther sessions (switch only when asked to): none",
       ),
     ).toBe(true);
     expect(prompt).not.toContain("History");
@@ -271,7 +271,7 @@ describe("brain channel", () => {
       ],
       { send_to_agent: new Error("Sitzung ist weg") },
     );
-    expect(await c.request(respond(1, "Brich ab."))).toEqual({ id: 1, result: "Ich habe omp gestoppt." });
+    expect(await c.request(respond(1, "Brich ab."))).toEqual({ id: 1, result: "Okay, ich höre auf." });
     expect(await c.request(respond(2, "Schreib Tests."))).toEqual({ id: 2, result: "Das hat nicht geklappt: Sitzung ist weg" });
     expect(c.tools()).toEqual([
       { name: "interrupt_agent", args: {} },

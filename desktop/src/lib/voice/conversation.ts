@@ -128,7 +128,7 @@ const GOODBYE_LIMIT_MS = 6000;
 /** after send_to_agent omp counts as working until its stream says so (or this passes) */
 const EXPECT_WORK_MS = 10_000;
 /** SPEC §8.4: an answer up to this long is read as it is, a longer one summarised */
-export const SAY_AS_IS = 280;
+export const SAY_AS_IS = 600;
 /** the longest tool argument text in the log */
 const LOG_ARGS = 120;
 
@@ -150,22 +150,22 @@ const SAY: Record<VoiceLang, Record<"cancelled" | "noAnswer" | "sent" | "answere
     noPick: "Keine Antwort gewählt.",
     ended: "Das Gespräch ist beendet.",
     cancelled: "Okay, abgebrochen.",
-    noAnswer: "Von omp gibt es noch keine Antwort.",
+    noAnswer: "Ich habe noch keine Antwort.",
     sent: "Gesendet.",
     answered: "Beantwortet.",
-    noQuestion: "omp fragt gerade nichts.",
-    ompDone: "omp ist fertig.",
+    noQuestion: "Ich frage gerade nichts.",
+    ompDone: "Fertig.",
   },
   en: {
     noText: "No text.",
     noPick: "No answer chosen.",
     ended: "The conversation has ended.",
     cancelled: "Okay, cancelled.",
-    noAnswer: "There's no answer from omp yet.",
+    noAnswer: "I don't have an answer yet.",
     sent: "Sent.",
     answered: "Answered.",
-    noQuestion: "omp isn't asking anything right now.",
-    ompDone: "omp is done.",
+    noQuestion: "I'm not asking anything right now.",
+    ompDone: "Done.",
   },
 };
 
@@ -615,7 +615,7 @@ export class Conversation {
           this.awaiting = { after: undefined, ran: false };
         }
         const de = this.lang === "de";
-        return de ? `Neuer Chat gestartet${prompt ? ", der Auftrag ist raus" : ""}.` : `New chat started${prompt ? ", the task is sent" : ""}.`;
+        return de ? `Neuer Chat gestartet${prompt ? ", ich bin dran" : ""}.` : `New chat started${prompt ? ", I'm on it" : ""}.`;
       }
       default:
         throw new Error(this.lang === "de" ? `Unbekanntes Werkzeug ${name}` : `Unknown tool ${name}`);

@@ -88,7 +88,7 @@
       </div>
     </div>
     <label class="row">
-      <span class="grow">{t("Füllsätze")}<div class="small muted">{t("„Okay, gebe ich weiter.“ gleich nach dem Satzende, während das Modell überlegt.")}</div></span>
+      <span class="grow">{t("Füllsätze")}<div class="small muted">{t("„Okay, mach ich.“ gleich nach dem Satzende, während das Modell überlegt.")}</div></span>
       <input type="checkbox" class="toggle" bind:checked={settings.liveFillers} />
     </label>
   </div>

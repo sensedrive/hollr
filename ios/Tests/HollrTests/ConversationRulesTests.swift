@@ -233,6 +233,7 @@ final class ConversationContextTests: XCTestCase {
         XCTAssertEqual(context.intent, "Editing ChatList")
         XCTAssertEqual(context.lastAnswer, "Plan.\nListe bauen.\nSiehe Doku.")
         XCTAssertEqual(context.sessions, ["Login-Fix (done)"])
+        XCTAssertEqual(context.progress, ["Plan.\nListe bauen.\nSiehe Doku."])
         XCTAssertEqual(ConversationContext.step(timeline), BrainStep(phase: "Build", intent: "Editing ChatList"))
     }
 
@@ -250,6 +251,32 @@ final class ConversationContextTests: XCTestCase {
         let answered = Timeline(items: [.ask(id: "a1", questions: questions, answer: "A", pending: false)], jobs: [],
                                 running: false, waiting: false)
         XCTAssertNil(ConversationContext.pendingAsk(answered))
+    }
+
+    /// omp's texts after the last user message only, the last three, oldest first, each cut to 300 characters.
+    func testProgressIsTheTurnsLastTextsCut() {
+        let long = String(repeating: "Ich lese jetzt die Sidebar. ", count: 20)
+        let timeline = Timeline(items: [
+            .text(id: "t0", text: "Vorige Runde."),
+            .user(id: "u", text: "Bau das", source: "app", at: 0),
+            .text(id: "t1", text: "Erst schaue ich mich um."),
+            .text(id: "t2", text: "**Gefunden:** die Liste."),
+            .tools(id: "tl", calls: [call("Reading sidebar", running: false)]),
+            .text(id: "t3", text: long),
+            .text(id: "t4", text: "Jetzt baue ich."),
+        ], jobs: [], running: true, waiting: false)
+        let progress = ConversationContext.progress(timeline)
+        XCTAssertEqual(progress.count, 3)
+        XCTAssertEqual(progress.first, "Gefunden: die Liste.")
+        XCTAssertLessThanOrEqual(progress[1].count, 300)
+        XCTAssertTrue(progress[1].hasPrefix("Ich lese jetzt die Sidebar."))
+        XCTAssertEqual(progress.last, "Jetzt baue ich.")
+        XCTAssertEqual(ConversationContext.brain(title: "x", timeline: timeline, fallbackStatus: "idle", others: []).progress,
+                       progress)
+
+        let fresh = Timeline(items: [.text(id: "t0", text: "Vorige Runde."), .user(id: "u", text: "Neu", source: "app", at: 0)],
+                             jobs: [], running: true, waiting: false)
+        XCTAssertEqual(ConversationContext.progress(fresh), [])
     }
 
     func testTurnAnswerIsTheLatestTurnsText() {

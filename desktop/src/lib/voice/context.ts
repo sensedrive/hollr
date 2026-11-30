@@ -25,10 +25,14 @@ export interface BrainContext {
   ask: BrainQuestion[];
   lastAnswer: string | null;
   sessions: string[];
+  /** omp's interim texts of the running turn, for the model only – never read out (oldest first) */
+  progress: string[];
 }
 
 export type OmpStatus = "working" | "blocked" | "idle" | "done";
 export const LAST_ANSWER_LIMIT = 1500;
+export const PROGRESS_LIMIT = 300;
+const PROGRESS_COUNT = 3;
 
 type Ask = Extract<TimelineItem, { k: "ask" }>;
 
@@ -76,6 +80,16 @@ export function turnAnswer(tl: Timeline): string | undefined {
   return undefined;
 }
 
+/** omp's texts after the newest user message: the last 3, oldest first, prepared for speech and cut */
+export function progressOf(tl: Timeline): string[] {
+  const start = tl.items.findLastIndex((i) => i.k === "user") + 1;
+  return tl.items
+    .slice(start)
+    .filter((i): i is Extract<TimelineItem, { k: "text" }> => i.k === "text" && !!i.text.trim())
+    .slice(-PROGRESS_COUNT)
+    .map((i) => spoken(i.text, PROGRESS_LIMIT));
+}
+
 /** what a voice says of a text: plain sentences, cut at a sentence end within `limit` */
 export function spoken(text: string, limit = Number.POSITIVE_INFINITY): string {
   const plain = speakable(text).replace(/\n+/g, " ");
@@ -99,6 +113,7 @@ export function brainContext(tl: Timeline | null, title: string, sessions: strin
     ask: ask ? questionsOf(ask).map((q) => ({ question: q.question, options: q.options, recommended: q.recommended ?? null, multi: !!q.multi })) : [],
     lastAnswer: answer ? spoken(answer, LAST_ANSWER_LIMIT) : null,
     sessions,
+    progress: tl ? progressOf(tl) : [],
   };
 }
 

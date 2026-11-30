@@ -5,6 +5,7 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { unwrapVoiceRequest } from "./voicerequest";
 
 export type LogEvent =
   | { t: "delegation"; text: string }
@@ -68,6 +69,8 @@ export function parseEntry(line: string, sinceMs = 0, seen?: Set<string>): LogEv
   const msg = e.message;
   if (e.type === "message" && msg?.role === "user") {
     const text = textOf(msg.content).trim();
+    const spoken = unwrapVoiceRequest(text);
+    if (spoken !== undefined) return spoken ? [{ t: "delegation", text: spoken }] : [];
     // skip injected system notices / tool plumbing
     return text && !text.startsWith("<") ? [{ t: "user", text }] : [];
   }
