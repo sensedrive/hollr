@@ -43,9 +43,8 @@ speaking|waiting|acknowledging ──bargeIn──▶ interrupted ──▶ list
    - leer → kein Satzende, weiter zuhören.
    - endet (nach Entfernen von Satzzeichen, klein geschrieben) auf ein **Fortsetzungswort** → unsicher.
    - sonst → sicher.
-2. Unsicher → das Modell entscheidet (`isTurnComplete`), höchstens 400 ms; Zeitüberschreitung = nicht fertig.
-   Die Äußerung bleibt im Listener offen, bis das Gespräch entscheidet: „fertig“ → `closeTurn()` (neue Äußerung
-   beginnt, kein weiteres Ende für diesen Text); spricht der Nutzer weiter, trägt das nächste Ende den ganzen Text.
+2. Unsicher → weiter zuhören. Spricht der Nutzer weiter, trägt das nächste Ende den ganzen Text; bleibt es still,
+   gilt das Ende nach `turnMaxSilenceMs` als sicher (kein Modell beim Satzende – der Weg zum Server-Modell ist zu lang).
 3. Spätestens nach `turnMaxSilenceMs` gilt jedes nicht-leere Satzende als sicher.
 
 Fortsetzungswörter: siehe `fixtures/turn-end.json` (`continuation`). Testfälle: `cases` (Text → `complete` | `uncertain` | `empty`).
@@ -109,11 +108,13 @@ Regeln (`fixtures/narration.json` mit Ereignisfolgen und erwarteten Ansagen):
 ## 8. Modell („Gehirn“)
 
 ### 8.1 Plattformen
-- iOS 27 / macOS 27 mit Apple Intelligence: Foundation Models (`LanguageModelSession` mit `Tool`s, Werkzeugaufruf
-  erzwungen). Unter 27 lässt sich der Werkzeugaufruf nicht erzwingen und das Routing ist unzuverlässig – dort `/live`.
-- Desktop macOS: dasselbe über das Hilfsprogramm `hollr-voice` (§10).
-- Desktop Linux: llama.cpp, Qwen3-4B-Instruct Q4 GGUF, Werkzeugaufrufe im Qwen-Format.
-- Nicht verfügbar → der lokale Modus wird nicht angeboten, `/live` wie heute.
+- Das Modell läuft **über den Server**: der Gate-Befehl `brain` (§8.5) ruft es mit den Zugängen auf, die omp auf dem
+  Server hat (`omp auth-gateway stdio`, OpenAI-kompatible `/v1/chat/completions` mit `tools`). Standard
+  `anthropic/claude-haiku-4-5`, auf dem Server umstellbar (`HOLLR_VOICE_MODEL`). Kein Schlüssel auf den Geräten,
+  eine Umsetzung für alle Plattformen.
+- Gemessen (Mac, Haiku 4.5): Werkzeugaufruf 0,5–1,0 s, kurzer Satz 0,8–1,1 s.
+- Der Gesprächsmodus wird angeboten, wenn der Server `brain` kennt und omp dort angemeldet ist; sonst `/live` wie heute.
+  Kein lokales Modell (Apple Foundation Models, llama.cpp) – entschieden nach den Messungen.
 
 ### 8.2 Kontext je Aufruf
 - System-Prompt: `fixtures/brain-prompt.md` (de/en Abschnitt; Sprache = Sprache der Äußerung).
@@ -139,13 +140,33 @@ Die Antwort des Modells ist der Satz, den Hollr spricht (leer = nichts sagen). H
 bittet um mehr.
 
 ### 8.4 Weitere Aufrufe
-- `isTurnComplete(text, lang) → bool` (§3), Zeitlimit 400 ms.
 - `narrate(step, lang) → string` (§6), ein kurzer Satz.
 - `summarize(answer, length: short|medium, lang) → string` – short 1–3 Sätze, medium 4–6.
 - Rückfrage beantworten: Die offene Rückfrage steht **strukturiert** im Kontext (`ask: [{question, options,
   recommended?, multi}]`, 0-basiert). Frage(n) vorlesen mit Optionen und Empfehlung; Antwort → `answer_question`.
   Bei mehreren Fragen hält das Gehirn die Auswahl zurück, wiederholt („Also: 1 – Variante A, 2 – wie empfohlen.
   Passt?“) und sendet erst nach einem Ja.
+
+### 8.5 Gehirn-Kanal (`hollr gate brain`)
+
+Ein Kanal je Gespräch (SSH-Exec wie `follow`), JSON-Zeilen; der Server hält die Gehirn-Logik (Prompt aus
+`fixtures/brain-prompt.md`, Werkzeugschleife, Zählung ab 1 ↔ 0, Zurückhalten bei mehreren Fragen, gesprochene
+Kürzung), das Gerät führt die Werkzeuge aus (sie ändern Gesprächszustand: Bindung, Abbruch, …).
+
+Gerät → Server:
+- `{"id":n,"op":"respond","req":BrainRequest}` · `{"id":n,"op":"narrate","step":BrainStep,"lang":"de"}` ·
+  `{"id":n,"op":"summarize","answer":"…","length":"short|medium","lang":"de"}` · `{"op":"cancel","id":n}`
+- `{"op":"toolResult","call":c,"result":"…"}` bzw. `{"op":"toolResult","call":c,"error":"…"}`
+
+Server → Gerät:
+- `{"ready":true,"model":"…"}` sobald das Modell erreichbar ist (oder `{"error":"…"}` und Ende)
+- `{"ev":"tool","id":n,"call":c,"name":"send_to_agent","args":{…}}` – Argumente 0-basiert (Server rechnet um)
+- `{"id":n,"result":"…"}` (gesprochener Satz, leer = nichts sagen) · `{"id":n,"error":"…"}`
+
+JSON-Felder in camelCase: `BrainRequest {utterance, lang, context, memory}`, `BrainContext {sessionTitle, status,
+phase?, todoDone, todoTotal, intent?, ask:[{question, options, recommended?, multi}], lastAnswer?, sessions}`,
+`BrainTurn {user, hollr}`, `BrainStep {phase?, intent?}`. Ältere Server antworten `not_allowed` → kein Gesprächsmodus.
+Zeitlimits: `narrate` 1 s (sonst Vorlage §6.1), `respond` 8 s, `summarize` 6 s.
 
 ## 9. Sprache
 
@@ -189,11 +210,9 @@ struct SpokenProgress { let id: UUID; let spokenChars: Int; let totalChars: Int 
 enum SpeechEvent { case started(UUID), finished(UUID), interrupted(SpokenProgress), failed(UUID, String) }
 
 // Paket C – Gehirn
-protocol VoiceBrain: AnyObject {
-    static var isAvailable: Bool { get }
+protocol VoiceBrain: AnyObject {                          // ServerBrain: Kanal §8.5
     func respond(to utterance: String, language: VoiceLanguage, context: BrainContext,
                  memory: [BrainTurn], tools: BrainTools) async throws -> String
-    func isTurnComplete(_ text: String, language: VoiceLanguage) async -> Bool
     func narrate(_ step: BrainStep, language: VoiceLanguage) async -> String?
     func summarize(_ answer: String, length: SummaryLength, language: VoiceLanguage) async throws -> String
 }
@@ -224,19 +243,18 @@ pub trait VoiceAudio: Send {            // Mikro mit Echo-Unterdrückung + Ausga
     fn played_samples(&self, tag: u64) -> usize;
     fn stop(&mut self);
 }
-pub trait VoiceBrain: Send + Sync {     // §8; Werkzeugaufrufe gehen als Ereignis an das Frontend
+pub trait VoiceBrain: Send + Sync {     // ServerBrain über den Kanal §8.5; Werkzeugaufrufe gehen ans Frontend
     fn respond(&self, req: BrainRequest, tools: &dyn BrainToolCaller) -> anyhow::Result<String>;
-    fn is_turn_complete(&self, text: &str, lang: Lang) -> bool;
     fn narrate(&self, step: &BrainStep, lang: Lang) -> Option<String>;
     fn summarize(&self, answer: &str, len: SummaryLength, lang: Lang) -> anyhow::Result<String>;
 }
 pub trait BrainToolCaller: Sync { fn call(&self, name: &str, args: serde_json::Value) -> anyhow::Result<String>; }
 ```
-- macOS: `voice/mac.rs` (Paket D) spricht mit dem Hilfsprogramm `hollr-voice` (Swift, `desktop/voice-helper/`,
-  als Tauri-Sidecar gebündelt). Protokoll stdin/stdout, JSON-Zeilen; Audio als base64 in `{"ev":"mic","pcm":…}` bzw.
-  `{"m":"play","tag":…,"pcm":…}`. Werkzeugaufrufe: Helper sendet `{"ev":"tool","id":…,"name":…,"args":…}`, Rust
-  antwortet `{"m":"toolResult","id":…,"result":…}`.
-- Linux: `voice/linux.rs` (Paket E): cpal + `webrtc-audio-processing`, llama.cpp in-process.
+- macOS: `voice/mac.rs` spricht mit dem Hilfsprogramm `hollr-voice` (Swift, `desktop/voice-helper/`, als
+  Tauri-Sidecar gebündelt) – nur Audio mit Apples Echo-Unterdrückung. Protokoll stdin/stdout, JSON-Zeilen; Audio als
+  base64 in `{"ev":"mic","pcm":…}` bzw. `{"m":"play","tag":…,"pcm":…}`.
+- Linux: `voice/linux.rs`: cpal + `webrtc-audio-processing`.
+- Gehirn auf beiden: `ServerBrain` über `hollr gate brain` (§8.5) auf dem Server der gebundenen Sitzung.
 - Paket G: `voice/mod.rs` (Auswahl der Plattform, Tauri-Befehle, Spracherkennung dauerhaft mit whisper, Phonon-Ausgabe
   über `VoiceAudio`), Ereignis `voice` an das Frontend, Befehle `voice_start/voice_stop/voice_mute/voice_tool_result`.
 - TS: `desktop/src/lib/voice/` (Paket G): Zustände, Schnellregeln, Füllsätze, Zwischenstände, UI.
