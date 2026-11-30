@@ -1767,6 +1767,16 @@
         }
       }
     },
+    "Plugins sind jetzt unter Einstellungen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plugins now live under Settings"
+          }
+        }
+      }
+    },
     "Plugins verbinden sich selbst neu, wenn ihr Dienst auf dem Rechner neu gestartet wurde": {
       "localizations": {
         "en": {
@@ -1953,6 +1963,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chats without a project: a “Chats” section of its own in the spaces list – “+” starts an omp chat in ~/chats on the server, earlier chats resume with a tap"
+          }
+        }
+      }
+    },
+    "Chats wie bei ChatGPT: eigener Tab „Chats“ mit den Chats aller Server, Suche, „Angepinnt“ und Heute / Gestern / Letzte 7 Tage / Älter; Anpinnen und Umbenennen per Wischen, gleich auf iPhone und Mac": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chats like ChatGPT: a “Chats” tab of its own with every server's chats, search, “Pinned” and Today / Yesterday / Last 7 days / Older; pin and rename with a swipe, the same on iPhone and Mac"
           }
         }
       }

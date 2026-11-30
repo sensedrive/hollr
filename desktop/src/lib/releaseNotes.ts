@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 85,
+    version: "0.60.0",
+    date: "30.11.2026",
+    items: [
+      { icon: "💬", text: "Chats wie bei ChatGPT: oben in der Seitenleiste zwischen „Spaces“ und „Chats“ umschalten – eine Liste der Chats aller Server mit „Neuer Chat“, Suche, „Angepinnt“ und Heute / Gestern / Letzte 7 Tage / Älter; Anpinnen und Umbenennen per Rechtsklick, gleich auf iPhone und Mac. Braucht Hollr 0.60 auf dem Server." },
+    ],
+  },
+  {
     build: 84,
     version: "0.59.0",
     date: "30.11.2026",

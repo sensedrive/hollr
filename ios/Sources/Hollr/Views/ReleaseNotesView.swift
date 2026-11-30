@@ -10,6 +10,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 78, date: "30.11.2026", items: [
+            ("bubble.left.and.bubble.right", String(localized: "Chats wie bei ChatGPT: eigener Tab „Chats“ mit den Chats aller Server, Suche, „Angepinnt“ und Heute / Gestern / Letzte 7 Tage / Älter; Anpinnen und Umbenennen per Wischen, gleich auf iPhone und Mac")),
+            ("puzzlepiece", String(localized: "Plugins sind jetzt unter Einstellungen")),
+        ]),
         ReleaseNote(build: 77, date: "30.11.2026", items: [
             ("bubble.left.and.bubble.right", String(localized: "Chats ohne Projekt: eigener Abschnitt „Chats“ in der Spaces-Liste – „+“ startet einen omp-Chat in ~/chats auf dem Server, frühere Chats lassen sich mit einem Tippen fortsetzen")),
         ]),
