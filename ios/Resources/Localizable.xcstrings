@@ -10709,26 +10709,6 @@
         }
       }
     },
-    "Braucht iOS 27 bzw. macOS 27 mit Apple Intelligence.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Needs iOS 27 or macOS 27 with Apple Intelligence."
-          }
-        }
-      }
-    },
-    "Apple Intelligence ist aus oder noch nicht bereit (Systemeinstellungen › Apple Intelligence & Siri).": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apple Intelligence is off or not ready yet (Settings › Apple Intelligence & Siri)."
-          }
-        }
-      }
-    },
     "Braucht ein Sprachmodell auf dem Gerät: Parakeet oder Whisper unter Einstellungen › Sprache laden.": {
       "localizations": {
         "en": {
@@ -10819,16 +10799,6 @@
         }
       }
     },
-    "Auf dem Gerät: Hollr hört zu, versteht und spricht selbst": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "On the device: Hollr listens, understands and speaks itself"
-          }
-        }
-      }
-    },
     "omp /live auf dem Server": {
       "localizations": {
         "en": {
@@ -10845,16 +10815,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mode"
-          }
-        }
-      }
-    },
-    "Lokal: Erkennen, Verstehen und Sprechen laufen auf dem Gerät, omp bekommt nur deine Aufträge.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local: recognising, understanding and speaking run on the device – omp only gets your tasks."
           }
         }
       }
@@ -11115,6 +11075,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Widgets “Agents” and “Limits” for home and lock screen. “Ask … in Hollr” and “Start conversation” also on the Action button."
+          }
+        }
+      }
+    },
+    "Hollr hört zu und spricht auf dem Gerät, verstanden wird über deinen Server": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr listens and speaks on the device, understanding runs on your server"
+          }
+        }
+      }
+    },
+    "Lokal: Erkennen und Sprechen laufen auf dem Gerät, verstanden wird mit Claude Haiku über omp auf deinem Server – omp bekommt nur deine Aufträge. Kann der Server das noch nicht, startet /live.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local: recognition and speech run on the device, understanding uses Claude Haiku through omp on your server – omp only gets your requests. If the server can't do that yet, /live starts."
+          }
+        }
+      }
+    },
+    "Auf dem Server ist kein omp installiert.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "omp isn't installed on the server."
+          }
+        }
+      }
+    },
+    "omp ist auf dem Server nicht angemeldet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "omp isn't logged in on the server."
+          }
+        }
+      }
+    },
+    "Das Sprachmodell %@ ist auf dem Server nicht verfügbar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The language model %@ isn't available on the server."
+          }
+        }
+      }
+    },
+    "Das Sprachmodell auf dem Server ist nicht erreichbar: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The language model on the server can't be reached: %@"
+          }
+        }
+      }
+    },
+    "Das Sprachmodell hat nicht rechtzeitig geantwortet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The language model didn't answer in time."
+          }
+        }
+      }
+    },
+    "Die Verbindung zum Sprachmodell ist abgerissen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The connection to the language model dropped."
           }
         }
       }
