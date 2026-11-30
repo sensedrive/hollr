@@ -10,7 +10,7 @@
  *   hollr version
  *
  * Called by sshd for paired phones (forced command):
- *   hollr gate      → hello | agents | live <pane> | prompt <pane> | keys <pane> <key>...
+ *   hollr gate      → hello | agents | live <pane> | prompt <pane> | keys <pane> <key>... | brain
  *   hollr enroll ID → pairing handshake
  */
 import { createHash } from "node:crypto";
@@ -82,6 +82,7 @@ import { runAttach, runShell } from "./shell";
 import { parseStartScreen } from "./startscreen";
 import { runTerm } from "./term";
 import { saveDiag, saveUpload, UPLOAD_LIMIT } from "./uploads";
+import { runBrain } from "./voicebrain";
 import {
   pushConfig,
   pushDevices,
@@ -275,6 +276,8 @@ async function gate(): Promise<number> {
       "events",
       "dirs",
       "follow",
+      // the voice conversation's model channel: it logs its own open/close, never what is said
+      "brain",
       "scrollinfo",
       "scrollmap",
       "job",
@@ -487,6 +490,9 @@ async function gate(): Promise<number> {
         Number(rest[0] ?? 150) || 150,
         (cwd, screen, model, fromLog) => statusLine(cwd, fromLog ?? parseFooter(screen), model),
       );
+    case "brain":
+      // SPEC §8.5: one channel per voice conversation, until the device closes stdin
+      return runBrain();
     case "timeline": {
       // a pane that is gone: an answer the app understands, not empty output
       const agent = await agentOrError(herdr, pane);
@@ -969,7 +975,7 @@ async function gate(): Promise<number> {
     default:
       json({
         error: "not_allowed",
-        hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | plugins | links | secrets | sandcastle | shared | machines | pairlink",
+        hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | brain | plugins | links | secrets | sandcastle | shared | machines | pairlink",
       });
       return 2;
   }
