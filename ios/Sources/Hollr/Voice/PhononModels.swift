@@ -72,6 +72,30 @@ final class PhononModels {
         (model.id.contains("multilingual") ? 0 : 2) + (model.id.contains("40m") ? 0 : 1)
     }
 
+    /// One of Gradium's voices (voices.jsonl).
+    struct Voice: Identifiable, Hashable {
+        let name: String
+        let gender: String?
+        let description: String?
+        var id: String { name }
+    }
+
+    /// The catalog's voices of `language` the model that speaks it has (its config lists them, bakeVoices), in the
+    /// catalog's order – the first is the default (desktop/phonon-core `default_voice`). Empty without a model.
+    nonisolated func voices(for language: VoiceLanguage) -> [Voice] {
+        guard let folder = folder(for: language),
+              let config = try? JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("config.json"))) as? [String: Any],
+              let entries = config["voices"] as? [[String: Any]],
+              let catalog = try? String(contentsOf: base.appendingPathComponent("voices.jsonl"), encoding: .utf8) else { return [] }
+        let known = Set(entries.compactMap { $0["name"] as? String })
+        return catalog.split(separator: "\n").compactMap { line -> Voice? in
+            guard let entry = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  entry["language"] as? String == language.rawValue,
+                  let name = entry["name"] as? String, known.contains(name) else { return nil }
+            return Voice(name: name, gender: entry["gender"] as? String, description: entry["description"] as? String)
+        }
+    }
+
     func download(_ id: String) {
         guard downloads[id] == nil, Self.all.contains(where: { $0.id == id }) else { return }
         progress[id] = 0
@@ -122,6 +146,8 @@ enum PhononDownload {
     static let registry = "https://registry.ollama.ai/v2/library/phonon"
     /// ptts' pinned voice catalog (`hf://gradium/phonon-voices@<commit>`, ptts::voice_catalog::DEFAULT_VOICE_CATALOG)
     static let catalogURL = URL(string: "https://huggingface.co/gradium/phonon-voices/resolve/da6c9ec0d47be8df5c87c730a3aa97187f3229c3/voices.jsonl")!
+    /// its content at that commit, checked like the model's blobs
+    static let catalogSHA256 = "874f34998ce581b94f2b8912aa015639f52b5fd62eba3ba11e1b64dcaed7d802"
     /// what a finished model folder holds
     static let modelFiles = ["config.json", "tokenizer.json", "model.safetensors"]
     /// parallel blob downloads: a checkpoint is ~300 small files, each behind a redirect
@@ -185,6 +211,8 @@ enum PhononDownload {
         let tensors = try layers.filter { $0.kind == "tensor" }.map { blobs.appendingPathComponent(try $0.sha256()) }
         guard !tensors.isEmpty else { throw Failure(message: String(localized: "Das Modell im Registry hat keine Gewichte")) }
         let names = try mergeSafetensors(tensors, into: part.appendingPathComponent("model.safetensors"))
+        // the merge doesn't look at cancellation: a cancel during it must not install the model
+        try Task.checkCancellation()
         var licenses = 0
         for layer in layers {
             let blob = blobs.appendingPathComponent(try layer.sha256())
@@ -218,11 +246,13 @@ enum PhononDownload {
         let catalog = base.appendingPathComponent("voices.jsonl")
         if !fm.fileExists(atPath: catalog.path) {
             do {
-                try await fetch(catalogURL, to: catalog, sha256: nil, bytes: Bytes())
+                try await fetch(catalogURL, to: catalog, sha256: catalogSHA256, bytes: Bytes())
             } catch {
                 HollrLog.error("phonon voice catalog: \(error)")
             }
         }
+        // the last moment a cancel can still stop it: after this the model is in place
+        try Task.checkCancellation()
         try fm.removeItem(at: blobs)
         try? fm.removeItem(at: target)
         try fm.moveItem(at: part, to: target)

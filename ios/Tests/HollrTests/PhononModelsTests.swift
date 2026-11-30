@@ -91,4 +91,23 @@ final class PhononModelsTests: XCTestCase {
         models.delete("phonon-40m-multilingual")
         XCTAssertFalse(models.isDownloaded("phonon-40m-multilingual"))
     }
+
+    @MainActor
+    func testVoicesOfALanguageThatTheModelHas() throws {
+        let models = PhononModels(base: dir)
+        XCTAssertEqual(models.voices(for: .de), [], "no model")
+        let folder = dir.appendingPathComponent("models/phonon-40m-multilingual", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for file in PhononDownload.modelFiles { try Data().write(to: folder.appendingPathComponent(file)) }
+        try Data(#"{"voices": [{"name": "Nele", "prefix": "voices.Nele"}, {"name": "Zoey", "prefix": "voices.Zoey"}]}"#.utf8)
+            .write(to: folder.appendingPathComponent("config.json"))
+        try Data("""
+        {"name": "Zoey", "language": "en", "gender": "female"}
+        {"name": "Jonas", "language": "de", "gender": "male"}
+        {"name": "Nele", "language": "de", "gender": "female", "description": "warm"}
+        """.utf8).write(to: dir.appendingPathComponent("voices.jsonl"))
+        XCTAssertEqual(models.voices(for: .de), [PhononModels.Voice(name: "Nele", gender: "female", description: "warm")],
+                       "Jonas isn't in this model")
+        XCTAssertEqual(models.voices(for: .en).map(\.name), ["Zoey"])
+    }
 }

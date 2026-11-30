@@ -119,8 +119,8 @@ final class Conversation: BrainTools {
     private var ended = false
     /// a barge-in stopped Hollr; the utterance isn't processed yet
     private var interrupted = false
-    /// model calls for utterances, not finished
-    private var thinking = 0
+    /// utterances whose answer the model is preparing (their generation)
+    private var thinking: Set<Int> = []
     private var ompWorking = false
     /// what Hollr has queued or is saying
     private var queued: Set<UUID> = []
@@ -130,7 +130,7 @@ final class Conversation: BrainTools {
         if ending { return .ending }
         if starting { return .starting }
         if interrupted { return .interrupted }
-        if thinking > 0 { return .acknowledging }
+        if !thinking.isEmpty { return .acknowledging }
         if !queued.isEmpty { return .speaking }
         if ompWorking { return .waiting }
         return .listening
@@ -142,7 +142,7 @@ final class Conversation: BrainTools {
     @ObservationIgnored private var pane: ConversationPane
     @ObservationIgnored private let listener: ListeningEngine
     @ObservationIgnored private let speech: SpeechOutput
-    @ObservationIgnored private let brain: (any VoiceBrain)?
+    @ObservationIgnored private let brain: any VoiceBrain
     @ObservationIgnored private let host: ConversationHost
     @ObservationIgnored private let options: Options
     @ObservationIgnored private let now: () -> TimeInterval
@@ -155,8 +155,10 @@ final class Conversation: BrainTools {
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var fillerTask: Task<Void, Never>?
     @ObservationIgnored private var following: Task<Void, Never>?
-    /// utterances are answered one after the other
+    /// model work, one after the other: answers, summaries, progress sentences come out in order
     @ObservationIgnored private var work: Task<Void, Never>?
+    /// the answers being prepared, by generation – a stop cancels them
+    @ObservationIgnored private var answering: [Int: Task<Void, Never>] = [:]
     /// the model's turn-end decision in flight (SPEC §3.2)
     @ObservationIgnored private var turnCheck: Task<Void, Never>?
     @ObservationIgnored private var spoken: [UUID: Spoken] = [:]
@@ -168,8 +170,9 @@ final class Conversation: BrainTools {
     @ObservationIgnored private var duckedAt: TimeInterval?
     /// bumped whenever the user goes on speaking: a turn-end decision about older text is dropped
     @ObservationIgnored private var turnSerial = 0
-    /// barge-ins so far: a reply to an utterance the user then talked over is not said
-    @ObservationIgnored private var barges = 0
+    /// bumped by every utterance and barge-in: a reply the model prepared before is not said (SPEC §1 acknowledging →
+    /// interrupted, §7.4 – what the user says now counts)
+    @ObservationIgnored private var generation = 0
     /// what Hollr said when the user's voice began (while speaking or within EchoGuard.window after) – words that are
     /// mostly these sentences are its own echo. Kept until the next onset: an uncertain end is followed by a certain one.
     @ObservationIgnored private var echoOf: [String] = []
@@ -192,7 +195,7 @@ final class Conversation: BrainTools {
         let filler: Bool
     }
 
-    init(pane: ConversationPane, listener: ListeningEngine, speech: SpeechOutput, brain: (any VoiceBrain)?,
+    init(pane: ConversationPane, listener: ListeningEngine, speech: SpeechOutput, brain: any VoiceBrain,
          host: ConversationHost, options: Options, now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          random: @escaping () -> Double = { Double.random(in: 0..<1) }, tickEvery: Duration? = .milliseconds(250)) {
         self.pane = pane
@@ -212,8 +215,10 @@ final class Conversation: BrainTools {
 
     // MARK: Start and end
 
-    /// Opens the microphone and starts following the session. A failure ends the conversation (`failure` says why).
+    /// Opens the microphone and starts following the session. A failure ends the conversation (`failure` says why);
+    /// one ended before it started (hung up while /live gave the audio back) stays ended – no stream, no microphone.
     func start() async {
+        guard !ended else { return }
         Self.current = self
         lastActivity = now()
         tasks.append(Task { [weak self, listener] in
@@ -250,6 +255,7 @@ final class Conversation: BrainTools {
     func end(saying group: Fillers.Group? = nil) {
         guard !ending, !ended else { return }
         ending = true
+        dropAnswers()
         silence()
         guard let group else { return close() }
         goodbye = (say(group), now() + Self.goodbyeLimit)
@@ -300,13 +306,23 @@ final class Conversation: BrainTools {
     }
 
     /// Model work runs one after the other – answers, summaries, progress sentences come out in order.
-    private func chain(_ body: @escaping @MainActor (Conversation) async -> Void) {
+    @discardableResult
+    private func chain(_ body: @escaping @MainActor (Conversation) async -> Void) -> Task<Void, Never> {
         let previous = work
-        work = Task { [weak self] in
+        let next = Task { [weak self] in
             await previous?.value
-            guard let self, !self.ended else { return }
+            guard let self, !self.ended, !Task.isCancelled else { return }
             await body(self)
         }
+        work = next
+        return next
+    }
+
+    /// SPEC §4 stop: the answers the model is still preparing are dropped, model calls cancelled.
+    private func dropAnswers() {
+        for task in answering.values { task.cancel() }
+        answering = [:]
+        thinking = []
     }
 
     // MARK: Listening (SPEC §3, §7)
@@ -369,7 +385,7 @@ final class Conversation: BrainTools {
     private func bargeIn() {
         silence()
         interrupted = true
-        barges += 1
+        generation += 1
     }
 
     /// Stops Hollr at once; the memory and the chat keep what was heard.
@@ -394,11 +410,10 @@ final class Conversation: BrainTools {
             return process(text, language: language)
         }
         // SPEC §3.2: the model decides; the listener keeps the utterance open meanwhile
-        guard let brain else { return }
         uncertainText = text
         let serial = turnSerial
         let brainLanguage = Self.brainLanguage(language)
-        turnCheck = Task { [weak self] in
+        turnCheck = Task { [weak self, brain] in
             let complete = await brain.isTurnComplete(text, language: brainLanguage)
             guard let self, complete, serial == self.turnSerial, self.uncertainText == text, !self.ending else { return }
             self.uncertainText = nil
@@ -410,6 +425,7 @@ final class Conversation: BrainTools {
     /// A finished utterance: fast rules first, else filler and model (SPEC §4, §5, §8).
     private func process(_ text: String, language: VoiceLanguage) {
         interrupted = false
+        generation += 1
         self.language = language
         turnEndedAt = now()
         pane.note(VoiceLine(speaker: .user, text: text, after: anchor))
@@ -421,36 +437,31 @@ final class Conversation: BrainTools {
             let pending = ConversationContext.pendingAsk(pane.timeline) != nil
             say(Fillers.group(for: text, language: language, pendingAsk: pending))
         }
-        thinking += 1
-        let barges = barges
-        chain { conversation in
-            await conversation.respond(to: text, language: language, barges: barges)
-            conversation.thinking -= 1
+        let mine = generation
+        thinking.insert(mine)
+        answering[mine] = chain { conversation in
+            await conversation.respond(to: text, language: language, generation: mine)
+            conversation.thinking.remove(mine)
+            conversation.answering[mine] = nil
         }
     }
 
-    /// `barges`: the barge-ins when the utterance ended – the user talking over the filler drops the reply (SPEC §7.4:
-    /// the new utterance is what counts)
-    private func respond(to text: String, language: VoiceLanguage, barges: Int) async {
-        guard !ending else { return }
-        guard let brain else {
-            // no model: the words go to omp as they are
-            try? await pane.prompt(text)
-            remember(user: text, hollr: "")
-            return
-        }
+    /// `generation`: the utterance's – a later utterance or barge-in drops the reply, the user's words now count
+    private func respond(to text: String, language: VoiceLanguage, generation mine: Int) async {
+        guard !ending, !Task.isCancelled else { return }
         let started = now()
         do {
             let reply = try await brain.respond(to: text, language: Self.brainLanguage(language), context: context(),
                                                 memory: memory, tools: self)
             HollrLog.info("conversation: model answered in \(Int((now() - started) * 1000)) ms")
-            guard !ending else { return }
-            let heard = barges == self.barges ? reply : ""
+            guard !ending, !Task.isCancelled else { return }
+            let heard = mine == generation ? reply : ""
             let turn = remember(user: text, hollr: heard)
             if !heard.isEmpty { say(heard, language: language, memory: turn) }
         } catch {
+            // stopped by the user: nothing to say about it
+            guard !ending, !Task.isCancelled, !(error is CancellationError) else { return }
             HollrLog.error("conversation: model failed \(error)")
-            guard !ending else { return }
             say(.didntCatch)
         }
     }
@@ -458,29 +469,38 @@ final class Conversation: BrainTools {
     private func run(_ intent: FastIntent) {
         switch intent {
         case .stop:
+            dropAnswers()
             silence()
         case .stopAgent:
+            dropAnswers()
             silence()
             stoppedAgent = true
             chain { conversation in
                 do {
                     try await conversation.pane.interrupt()
-                    conversation.say(conversation.language == .de ? "Ich habe omp gestoppt." : "I stopped omp.")
+                    conversation.say(conversation.phrase(.stoppedOmp))
                 } catch {
-                    conversation.say(Self.failed(error, conversation.language))
+                    conversation.say(conversation.phrase(.failed, error.localizedDescription))
                 }
             }
         case .endCall:
             end(saying: .goodbye)
         case .mute:
+            dropAnswers()
             silence()
             setMuted(true)
         case .details:
             silence()
             let answer = ConversationContext.lastAnswer(pane.timeline).map(Speakable.text) ?? ""
-            say(answer.isEmpty ? (language == .de ? "omp hat noch nichts geantwortet." : "omp hasn't answered yet.") : answer)
+            say(answer.isEmpty ? phrase(.noAnswerYet) : answer)
         }
     }
+
+    private func phrase(_ phrase: Phrase, _ arguments: String...) -> String {
+        phrase.text(Self.brainLanguage(language), arguments)
+    }
+
+    private func quoted(_ title: String) -> String { phrase(.quoted, title) }
 
     // MARK: Speaking
 
@@ -611,7 +631,7 @@ final class Conversation: BrainTools {
     }
 
     /// the user or Hollr speaks (SPEC §6 rule 3)
-    private var busy: Bool { voiceAt != nil || !queued.isEmpty || thinking > 0 }
+    private var busy: Bool { voiceAt != nil || !queued.isEmpty || !thinking.isEmpty }
 
     private func narrate(_ announce: Narration.Say) {
         switch announce {
@@ -621,7 +641,7 @@ final class Conversation: BrainTools {
             let language = self.language
             let brainLanguage = Self.brainLanguage(language)
             chain { conversation in
-                let sentence = await conversation.brain?.narrate(step, language: brainLanguage) ?? step.template(brainLanguage)
+                let sentence = await conversation.brain.narrate(step, language: brainLanguage) ?? step.template(brainLanguage)
                 // rule 3 again: the user or Hollr started speaking meanwhile
                 guard let sentence, !sentence.isEmpty, !conversation.busy, !conversation.ending else { return }
                 conversation.say(sentence, language: language)
@@ -634,18 +654,17 @@ final class Conversation: BrainTools {
         let language = self.language
         let text = answer.map(Speakable.text) ?? ""
         guard !text.isEmpty else {
-            say(language == .de ? "omp ist fertig." : "omp is done.")
+            say(phrase(.ompDone))
             return
         }
-        guard text.count > Self.sayAsIs, let brain else {
-            let short = text.count > Self.sayAsIs ? BrainText.spoken(text, maxSentences: 3) : text
-            say(short, memory: remember(user: "", hollr: short))
+        guard text.count > Self.sayAsIs else {
+            say(text, memory: remember(user: "", hollr: text))
             return
         }
         let length = options.summary
         chain { conversation in
             let brainLanguage = Self.brainLanguage(language)
-            let summary = (try? await brain.summarize(text, length: length, language: brainLanguage))
+            let summary = (try? await conversation.brain.summarize(text, length: length, language: brainLanguage))
                 .flatMap { $0.isEmpty ? nil : $0 } ?? BrainText.spoken(text, maxSentences: length == .short ? 3 : 6)
             guard !conversation.ending else { return }
             conversation.say(summary, language: language, memory: conversation.remember(user: "", hollr: summary))
@@ -711,12 +730,8 @@ final class Conversation: BrainTools {
         group.rawValue + "." + language.rawValue
     }
 
-    static func brainLanguage(_ language: VoiceLanguage) -> BrainLanguage {
+    nonisolated static func brainLanguage(_ language: VoiceLanguage) -> BrainLanguage {
         BrainLanguage(rawValue: language.rawValue) ?? .de
-    }
-
-    private static func failed(_ error: Error, _ language: VoiceLanguage) -> String {
-        (language == .de ? "Das hat nicht geklappt: " : "That didn't work: ") + error.localizedDescription
     }
 
     // MARK: BrainTools (SPEC §8.3)
@@ -728,7 +743,7 @@ final class Conversation: BrainTools {
 
     func answerQuestion(_ picks: [BrainPick]) async throws {
         guard let ask = ConversationContext.pendingAsk(pane.timeline) else {
-            throw ConversationError(language == .de ? "omp fragt gerade nichts." : "omp isn't asking anything right now.")
+            throw ConversationError(phrase(.noOpenQuestion))
         }
         let answers = try ConversationContext.askPicks(picks, questions: ask.questions, language: language)
         try await pane.reply(to: ask.id, picks: answers)
@@ -745,59 +760,55 @@ final class Conversation: BrainTools {
 
     func readAnswer(full: Bool) async -> String {
         guard let answer = ConversationContext.lastAnswer(pane.timeline) else {
-            return language == .de ? "omp hat noch nichts geantwortet." : "omp hasn't answered yet."
+            return phrase(.noAnswerYet)
         }
         let text = Speakable.text(answer)
         return full ? text : Speakable.shortened(text, limit: BrainContext.lastAnswerLimit)
     }
 
     func switchSession(_ name: String) async throws -> String {
-        let de = language == .de
         switch SessionMatch.find(name, in: host.sessions()) {
         case let .one(session) where session.id == paneId:
-            return de ? "Du bist schon bei „\(session.title)“." : "You're already in \"\(session.title)\"."
+            return phrase(.alreadyThere, quoted(session.title))
         case let .one(session):
             bind(try await host.open(session))
-            return de ? "Gewechselt zu „\(title)“." : "Switched to \"\(title)\"."
+            return phrase(.switched, quoted(title))
         case let .several(sessions):
-            return Self.several(sessions, de: de)
+            return several(sessions)
         case .none:
-            return de ? "Keine Sitzung heißt „\(name)“." : "No session is called \"\(name)\"."
+            return phrase(.noSuchSession, quoted(name))
         }
     }
 
     func newChat(prompt: String?) async throws -> String {
-        let de = language == .de
         let chat = try await host.newChat(near: pane)
         bind(chat)
-        guard let prompt else { return de ? "Neuer Chat ist offen." : "A new chat is open." }
+        guard let prompt else { return phrase(.newChat) }
         // omp starts up in the new pane: its first timeline says it is ready for the task
         for _ in 0..<60 where chat.timeline == nil {
             try await Task.sleep(for: .milliseconds(250))
         }
         try await chat.prompt(prompt)
-        return de ? "Neuer Chat ist offen, omp hat den Auftrag." : "A new chat is open and omp has the task."
+        return phrase(.newChatWithTask)
     }
 
     func sessionStatus(_ name: String) async -> String {
-        let de = language == .de
         switch SessionMatch.find(name, in: host.sessions()) {
         case let .one(session):
             guard let timeline = await host.timeline(of: session) else {
-                return de ? "„\(session.title)“ ist geschlossen." : "\"\(session.title)\" is closed."
+                return phrase(.closed, quoted(session.title))
             }
             let context = ConversationContext.brain(title: session.title, timeline: timeline,
                                                     fallbackStatus: session.status ?? "idle", others: [])
             return ConversationContext.statusText(context, language: language)
         case let .several(sessions):
-            return Self.several(sessions, de: de)
+            return several(sessions)
         case .none:
-            return de ? "Keine Sitzung heißt „\(name)“." : "No session is called \"\(name)\"."
+            return phrase(.noSuchSession, quoted(name))
         }
     }
 
-    private static func several(_ sessions: [VoiceSession], de: Bool) -> String {
-        let names = sessions.prefix(4).map { de ? "„\($0.title)“" : "\"\($0.title)\"" }.joined(separator: ", ")
-        return de ? "Mehrere passen: \(names). Welche meinst du?" : "Several match: \(names). Which one?"
+    private func several(_ sessions: [VoiceSession]) -> String {
+        phrase(.several, sessions.prefix(4).map { quoted($0.title) }.joined(separator: ", "))
     }
 }

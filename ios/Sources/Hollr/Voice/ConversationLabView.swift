@@ -1,10 +1,13 @@
+#if DEBUG
 import SwiftUI
 
-/// Einstellungen › Über › Gesprächs-Test (shown after a long press on „Build“): the listening of a local conversation
-/// on its own, to try it on a real device – partials, turn ends, levels, and a test tone through the echo-cancelled
-/// output for barge-in. It shows the SPEC §2 timings that can only be measured there.
+/// Einstellungen › Über › Gesprächs-Test (debug builds, shown after a long press on „Build“): the listening of a local
+/// conversation on its own, to try it on a real device – partials, turn ends, levels, and a test tone through the
+/// echo-cancelled output for barge-in. It shows the SPEC §2 timings that can only be measured there.
 struct ConversationLabView: View {
     @Environment(DictationSettings.self) private var settings
+    /// one microphone: a running dictation keeps it
+    @Environment(Dictator.self) private var dictator
     @State private var lab = ConversationLab()
 
     var body: some View {
@@ -12,7 +15,7 @@ struct ConversationLabView: View {
             Group {
                 Section {
                     Button(lab.running ? String(localized: "Stoppen") : String(localized: "Starten")) {
-                        Task { await lab.toggle(settings) }
+                        Task { await lab.toggle(settings, micTaken: dictator.isBusy) }
                     }
                     Toggle("Stumm", isOn: Binding(get: { lab.muted }, set: { lab.setMuted($0) }))
                         .disabled(!lab.running)
@@ -86,11 +89,16 @@ final class ConversationLab {
     private var onsetAt: Date?
     private let opened = Date()
 
-    func toggle(_ settings: DictationSettings) async {
-        if running { await stop() } else { await start(settings) }
+    /// `micTaken`: a dictation runs – it, or a conversation, keeps the one microphone and its audio session
+    func toggle(_ settings: DictationSettings, micTaken: Bool) async {
+        if running { await stop() } else { await start(settings, micTaken: micTaken) }
     }
 
-    private func start(_ settings: DictationSettings) async {
+    private func start(_ settings: DictationSettings, micTaken: Bool) async {
+        guard Conversation.current == nil, !micTaken else {
+            add("error: " + String(localized: "Ein Gespräch oder Diktat benutzt das Mikrofon – erst beenden."))
+            return
+        }
         let listener = Listener(settings: settings)
         self.listener = listener
         consumer = Task { [weak self] in
@@ -187,3 +195,4 @@ final class ConversationLab {
         return data
     }
 }
+#endif

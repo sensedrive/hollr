@@ -158,6 +158,63 @@ final class NarrationTests: XCTestCase {
     }
 }
 
+final class NarrationWithoutStepTests: XCTestCase {
+    /// SPEC §6.2: omp works without a todo phase or a running tool (it thinks) – still_working comes all the same.
+    func testStillWorkingWithoutPhaseOrIntent() {
+        var narration = Narration()
+        XCTAssertNil(narration.observe(BrainStep(phase: nil, intent: nil), at: 0, busy: false))
+        XCTAssertNil(narration.observe(BrainStep(phase: nil, intent: nil), at: 10, busy: false))
+        XCTAssertNil(narration.tick(at: 29, busy: false))
+        XCTAssertEqual(narration.tick(at: 30, busy: false), .still)
+        XCTAssertNil(narration.tick(at: 70, busy: false), "once")
+        // a real step afterwards is still announced
+        XCTAssertEqual(narration.observe(BrainStep(phase: nil, intent: "Running tests"), at: 71, busy: false),
+                       .step(BrainStep(phase: nil, intent: "Running tests")))
+    }
+}
+
+final class PhraseTests: XCTestCase {
+    func testEverySentenceInBothLanguagesWithTheSameArguments() {
+        for phrase in Phrase.allCases {
+            let de = Phrase.table[phrase]?[.de] ?? ""
+            let en = Phrase.table[phrase]?[.en] ?? ""
+            XCTAssertFalse(de.isEmpty || en.isEmpty, "\(phrase)")
+            XCTAssertEqual(de.components(separatedBy: "%@").count, en.components(separatedBy: "%@").count, "\(phrase)")
+        }
+        XCTAssertEqual(Phrase.switched.text(.de, Phrase.quoted.text(.de, "Login")), "Gewechselt zu „Login“.")
+        XCTAssertEqual(Phrase.failed.text(.en, "100 % gone"), "That didn't work: 100 % gone")
+    }
+}
+
+final class ReadAnswerToolTests: XCTestCase {
+    /// `read_answer(full: true)`: the user asked for all of it – it is read as it is, not put into two sentences.
+    func testFullAnswerIsReadAsItIs() async throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Foundation Models") }
+        let answer = "Erstens das. Zweitens jenes. Drittens noch etwas. Viertens der Rest."
+        let desk = ToolDesk()
+        await desk.begin(tools: AnswerTools(answer: answer), language: .de, ask: [], confirming: nil)
+        do {
+            _ = try await ReadAnswerTool(desk: desk).call(arguments: .init(full: true))
+            XCTFail("a tool ends the turn")
+        } catch is ToolDesk.Finished {}
+        guard case let .say(said)? = await desk.ending else { return XCTFail("said as it is") }
+        XCTAssertEqual(said, answer)
+    }
+}
+
+private final class AnswerTools: BrainTools, @unchecked Sendable {
+    let answer: String
+    init(answer: String) { self.answer = answer }
+    func sendToAgent(_ text: String) async throws {}
+    func answerQuestion(_ picks: [BrainPick]) async throws {}
+    func interruptAgent() async throws {}
+    func status() async -> String { "" }
+    func readAnswer(full: Bool) async -> String { full ? answer : "kurz" }
+    func switchSession(_ name: String) async throws -> String { "" }
+    func newChat(prompt: String?) async throws -> String { "" }
+    func sessionStatus(_ name: String) async -> String { "" }
+}
+
 final class EchoGuardTests: XCTestCase {
     func testOwnSentenceIsEcho() {
         let spoken = "Okay, gebe ich weiter."

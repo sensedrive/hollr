@@ -20,10 +20,14 @@ typedef void (*phonon_chunk_cb)(void *ctx, const int16_t *pcm, size_t samples);
 void *phonon_load(const char *model_dir, char **err);
 
 /// Speaks `text` in `voice` (NULL = the model's default; the text is normalized for the voice's language)
-/// at `speed` (1 = normal), calling `cb` on this thread. `*stop` ≠ 0, set from any thread, ends it with
-/// the next chunk. 0 = done, 1 = stopped, -1 = failed (`*err` says why).
+/// at `speed` (1 = normal), calling `cb` on this thread. `*stop` ≠ 0 ends it with the next chunk; set it from any
+/// thread with phonon_stop_set (an atomic store – the synthesis reads it atomically). 0 = done, 1 = stopped,
+/// -1 = failed (`*err` says why).
 int phonon_synth(void *h, const char *text, const char *voice, float speed, void *ctx, phonon_chunk_cb cb,
-                 volatile int *stop, char **err);
+                 int *stop, char **err);
+
+/// Stops a running phonon_synth: an atomic store of 1 into its `stop`.
+static inline void phonon_stop_set(int *stop) { __atomic_store_n(stop, 1, __ATOMIC_RELEASE); }
 
 /// The voice `lang` ("de", "en") reads with by default; NULL = the model's default voice.
 char *phonon_default_voice(void *h, const char *lang);

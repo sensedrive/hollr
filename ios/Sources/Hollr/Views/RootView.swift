@@ -194,19 +194,52 @@ struct RootView: View {
         }
     }
 
+    /// the Action button without an agent: the call goes to the last chosen session (like „Sprechen“ in Chats), else a
+    /// new chat
+    private func talkToLastSession() {
+        guard PushManager.shared.talkRequested else { return }
+        PushManager.shared.talkRequested = false
+        let context = CallContext(herdr: herdr, store: store, dictation: dictationSettings, dictator: dictator)
+        Task {
+            // after a cold start the tree and the chats are still loading: a new chat only when there really is none
+            for _ in 0..<20 where LocalCall.lastTarget(herdr: herdr, servers: store.servers) == nil {
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            do {
+                let ref: AgentRef
+                if let last = LocalCall.lastTarget(herdr: herdr, servers: store.servers) {
+                    ref = last
+                } else {
+                    ref = try await LocalCall.newChat(herdr: herdr, servers: store.servers)
+                }
+                sheetAgent = ref.id
+                sessions.startCall(ref, context)
+            } catch {
+                HollrLog.error("talk: \(error)")
+            }
+        }
+    }
+
+    /// the tabs with what notifications, intents and board links ask for (own function: inside `content` the
+    /// Release compiler needed >300 ms)
+    private var requestedTabs: some View {
+        tabs
+            .onChange(of: BoardLink.shared.request) { _, request in
+                guard let request else { return }
+                BoardLink.shared.request = nil
+                showInBoard(request)
+            }
+            .onChange(of: PushManager.shared.openRequest?.pane) { _, pane in openPushed(pane) }
+            .onChange(of: PushManager.shared.liveRequest?.pane) { _, pane in openLive(pane) }
+            .onChange(of: PushManager.shared.talkRequested, initial: true) { talkToLastSession() }
+    }
+
     private var content: some View {
         Group {
             if store.servers.isEmpty {
                 WelcomeView { pairing = PairingRequest() }
             } else {
-                tabs
-                .onChange(of: BoardLink.shared.request) { _, request in
-                    guard let request else { return }
-                    BoardLink.shared.request = nil
-                    showInBoard(request)
-                }
-                .onChange(of: PushManager.shared.openRequest?.pane) { _, pane in openPushed(pane) }
-                .onChange(of: PushManager.shared.liveRequest?.pane) { _, pane in openLive(pane) }
+                requestedTabs
                 .task { PushManager.shared.start(servers: store.servers) }
                 // shared from another app: which agent gets it?
                 .onChange(of: scenePhase, initial: true) { _, phase in

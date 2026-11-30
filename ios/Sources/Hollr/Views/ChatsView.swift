@@ -34,7 +34,7 @@ struct ChatsView: View {
         let refs: [String: AgentRef] = openRefs
         let labels: Bool = Set(entries.map(\.server.id)).count > 1
         List {
-            if LiveSettings.usesLocal(dictation) { talkRow(sections.flatMap(\.entries), refs: refs) }
+            if LiveSettings.usesLocal(dictation) { talkRow }
             if let error = errors[Self.newKey] {
                 Text(error).font(Typo.sm).foregroundStyle(Theme.warn).listRowBackground(Theme.card)
             }
@@ -195,8 +195,8 @@ struct ChatsView: View {
 
     // MARK: „Sprechen“ (local conversation)
 
-    /// Starts a conversation with the session the last one was bound to – else the first open chat, else a new one.
-    @ViewBuilder private func talkRow(_ entries: [ChatEntry], refs: [String: AgentRef]) -> some View {
+    /// Starts a conversation with the session the last one was bound to – else the newest open chat, else a new one.
+    @ViewBuilder private var talkRow: some View {
         if let conversation = sessions.conversation {
             HStack(spacing: Gap.m) {
                 LiveDot(color: conversation.color)
@@ -209,7 +209,7 @@ struct ChatsView: View {
             }
             .listRowBackground(Theme.card)
         } else {
-            let target = talkTarget(entries, refs: refs)
+            let target = LocalCall.lastTarget(herdr: herdr, servers: store.servers)
             Button { talk(target) } label: {
                 HStack(spacing: Gap.m) {
                     Image(systemName: "waveform").foregroundStyle(Theme.live)
@@ -228,12 +228,6 @@ struct ChatsView: View {
         }
     }
 
-    private func talkTarget(_ entries: [ChatEntry], refs: [String: AgentRef]) -> AgentRef? {
-        if let last = UserDefaults.standard.string(forKey: LiveSettings.lastSessionKey),
-           let ref = herdr.ref(id: last, servers: store.servers), ref.pane.agent == "omp" { return ref }
-        return entries.lazy.compactMap { $0.agentId.flatMap { refs[$0] } }.first { $0.pane.agent == "omp" }
-    }
-
     private func talk(_ target: AgentRef?) {
         let context = CallContext(herdr: herdr, store: store, dictation: dictation, dictator: dictator)
         if let target {
@@ -241,18 +235,13 @@ struct ChatsView: View {
             onOpen(target.id)
             return
         }
-        guard let server = defaultServer else { return }
-        lastServer = server.id.uuidString
         starting = true
         errors[Self.newKey] = nil
         Task {
             do {
-                let pane = try await HollrClient.newChatInChats(server)
-                await herdr.refresh([server])
-                onStarted(server, pane)
-                if let ref = herdr.ref(id: "\(server.id.uuidString)|\(pane)", servers: store.servers) {
-                    sessions.startCall(ref, context)
-                }
+                let ref = try await LocalCall.newChat(herdr: herdr, servers: store.servers)
+                onOpen(ref.id)
+                sessions.startCall(ref, context)
             } catch {
                 errors[Self.newKey] = error.localizedDescription
             }

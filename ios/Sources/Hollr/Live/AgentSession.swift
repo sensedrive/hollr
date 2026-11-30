@@ -40,6 +40,11 @@ final class AgentSession {
     private(set) var voiceLines: [VoiceLine] = []
     /// the local conversation following this session: every new timeline
     @ObservationIgnored private var onTimeline: (id: UUID, changed: @MainActor (Timeline) -> Void)?
+    /// who keeps the chat streaming (keepFollowing): the chat screen and the conversation share one stream
+    @ObservationIgnored private var followers = 0
+    /// of those, the ones that need it in the background too (the conversation)
+    @ObservationIgnored private var backgroundFollowers = 0
+    @ObservationIgnored private var followLoop: Task<Void, Never>?
 
     var usesTimeline: Bool { ref.pane.agent == "omp" }
 
@@ -725,6 +730,60 @@ final class AgentSession {
     }
 }
 
+// MARK: - Following: one stream per session, however many want it
+
+extension AgentSession {
+    /// Keeps the chat streaming in (`gate follow`, polls on older servers) until the calling task is cancelled. The
+    /// chat screen and the local conversation share one stream. `background`: also while the app is in the background.
+    func keepFollowing(background: Bool = false) async {
+        followers += 1
+        if background { backgroundFollowers += 1 }
+        if followLoop == nil { followLoop = Task { [weak self] in await self?.runFollow() } }
+        while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
+        followers -= 1
+        if background { backgroundFollowers -= 1 }
+        if followers == 0 {
+            followLoop?.cancel()
+            followLoop = nil
+        }
+    }
+
+    private func runFollow() async {
+        // in the background the stream's watchdog rests: a poll every few seconds catches what a dead stream misses
+        let backup = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self else { return }
+                if self.backgroundFollowers > 0, !NetworkWatch.shared.active { await self.loadTimeline() }
+            }
+        }
+        defer { backup.cancel() }
+        var failures = 0
+        while !Task.isCancelled {
+            // not from the background – a connection made there is dead when the app comes back – unless the
+            // conversation needs it there
+            while !NetworkWatch.shared.active, backgroundFollowers == 0, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            let started = Date()
+            guard await follow() else {
+                // server without `follow`: poll like before
+                while !Task.isCancelled {
+                    await loadTimeline()
+                    await waitForPoll()
+                }
+                return
+            }
+            // the stream ended (network, pane gone, gap): reconnect, slower when it keeps failing – at once when
+            // the network changed (Tailscale back, Wi-Fi ↔ mobile)
+            failures = Date().timeIntervalSince(started) > 30 ? 0 : failures + 1
+            let network = NetworkWatch.shared.generation
+            await NetworkWatch.shared.pause(min(Double(failures) * 2, 15))
+            if NetworkWatch.shared.generation != network { failures = 0 }
+        }
+    }
+}
+
 /// The local voice conversation talks to omp through the session it is bound to.
 extension AgentSession: ConversationPane {
     var id: String { ref.id }
@@ -733,33 +792,12 @@ extension AgentSession: ConversationPane {
 
     var paneStatus: String { agentStatus }
 
-    /// Like the chat screen's stream, but also in the background (the conversation runs on the lock screen): the
-    /// stream's watchdog rests there, so a poll every few seconds catches what a dead stream would miss.
+    /// The shared stream, also in the background (the conversation runs on the lock screen).
     func follow(_ changed: @escaping @MainActor (Timeline) -> Void) -> Task<Void, Never> {
         let token = UUID()
         onTimeline = (token, changed)
         return Task { [weak self] in
-            let backup = Task { [weak self] in
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(5))
-                    if !NetworkWatch.shared.active { await self?.loadTimeline() }
-                }
-            }
-            var failures = 0
-            while !Task.isCancelled, let session = self {
-                let started = Date()
-                guard await session.follow() else {
-                    // server without `follow`: poll like before
-                    while !Task.isCancelled {
-                        await session.loadTimeline()
-                        await session.waitForPoll()
-                    }
-                    break
-                }
-                failures = Date().timeIntervalSince(started) > 30 ? 0 : failures + 1
-                await NetworkWatch.shared.pause(min(Double(failures) * 2, 15))
-            }
-            backup.cancel()
+            await self?.keepFollowing(background: true)
             if self?.onTimeline?.id == token { self?.onTimeline = nil }
         }
     }

@@ -4309,16 +4309,6 @@
         }
       }
     },
-    "Live starten": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start live"
-          }
-        }
-      }
-    },
     "Live wurde am Rechner beendet.": {
       "localizations": {
         "en": {
@@ -6665,16 +6655,6 @@
         }
       }
     },
-    "Starte Live in ${applicationName}": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start live in ${applicationName}"
-          }
-        }
-      }
-    },
     "Starte in herdr eine omp-Session.": {
       "localizations": {
         "en": {
@@ -7687,16 +7667,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Widgets and Siri"
-          }
-        }
-      }
-    },
-    "Widgets „Agents“ und „Limits“ für Home- und Sperrbildschirm. „Frag … in Hollr“ und „Live starten“ auch auf der Action-Taste.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Widgets “Agents” and “Limits” for home and lock screen. “Ask … in Hollr” and “Start live” also on the Action button."
           }
         }
       }
@@ -9063,16 +9033,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Opens as a new tab in this workspace's folder."
-          }
-        }
-      }
-    },
-    "Öffnet den Agent und startet ein Live-Gespräch mit omp.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opens the agent and starts a live conversation with omp."
           }
         }
       }
@@ -11045,6 +11005,116 @@
           "stringUnit": {
             "state": "translated",
             "value": "in a new chat"
+          }
+        }
+      }
+    },
+    "Audio ließ sich nicht wieder starten: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio couldn't be restarted: %@"
+          }
+        }
+      }
+    },
+    "Ein Gespräch oder Diktat benutzt das Mikrofon – erst beenden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A conversation or dictation is using the microphone – end it first."
+          }
+        }
+      }
+    },
+    "Stimme Deutsch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "German voice"
+          }
+        }
+      }
+    },
+    "Stimme Englisch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English voice"
+          }
+        }
+      }
+    },
+    "Systemstimme": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System voice"
+          }
+        }
+      }
+    },
+    "Die Stimmen kommen mit dem Phonon-Modell der Sprache. Ohne Modell spricht die Systemstimme.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The voices come with the language's Phonon model. Without a model the system voice speaks."
+          }
+        }
+      }
+    },
+    "Gespräch starten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start conversation"
+          }
+        }
+      }
+    },
+    "Startet ein Gespräch mit omp – mit dem gewählten Agent oder der zuletzt gewählten Sitzung.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starts a conversation with omp – with the chosen agent or the session you talked to last."
+          }
+        }
+      }
+    },
+    "Sprich mit omp in ${applicationName}": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talk to omp in ${applicationName}"
+          }
+        }
+      }
+    },
+    "Sprich mit ${agent} in ${applicationName}": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talk to ${agent} in ${applicationName}"
+          }
+        }
+      }
+    },
+    "Widgets „Agents“ und „Limits“ für Home- und Sperrbildschirm. „Frag … in Hollr“ und „Gespräch starten“ auch auf der Action-Taste.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widgets “Agents” and “Limits” for home and lock screen. “Ask … in Hollr” and “Start conversation” also on the Action button."
           }
         }
       }

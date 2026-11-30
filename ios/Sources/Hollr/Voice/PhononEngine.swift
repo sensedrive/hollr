@@ -10,11 +10,13 @@ final class PhononEngine: @unchecked Sendable {
     private let handle: UnsafeMutableRawPointer
     private let queue = DispatchQueue(label: "app.hollr.phonon", qos: .userInitiated)
 
-    /// One request's stop flag: Rust reads it before every chunk, so a set flag ends the generation with the next one.
+    /// One request's stop flag: Rust reads it atomically before every chunk, so a set flag ends the generation with
+    /// the next one. Set only through phonon_stop_set (an atomic store) – the engine's queue reads it meanwhile.
     final class Stop: @unchecked Sendable {
         fileprivate let flag = UnsafeMutablePointer<Int32>.allocate(capacity: 1)
+        /// before the flag is handed to the engine's queue
         init() { flag.initialize(to: 0) }
-        func stop() { flag.pointee = 1 }
+        func stop() { phonon_stop_set(flag) }
         deinit { flag.deallocate() }
     }
 

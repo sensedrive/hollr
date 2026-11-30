@@ -31,7 +31,12 @@ struct Narration {
     /// the last intent still describes the step.
     mutating func observe(_ step: BrainStep, at time: TimeInterval, busy: Bool) -> Say? {
         let merged = BrainStep(phase: step.phase ?? current?.phase, intent: step.intent ?? current?.intent)
-        guard merged != current, merged.template(.de) != nil else { return nil }
+        // nothing to say yet (omp thinks, no todo): the time still counts for still_working (rule 2)
+        guard merged.template(.de) != nil else {
+            if since == nil { since = time }
+            return nil
+        }
+        guard merged != current else { return nil }
         current = merged
         since = time
         stillSaid = false

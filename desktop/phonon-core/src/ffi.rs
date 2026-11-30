@@ -3,6 +3,7 @@
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI32, Ordering};
 
 use anyhow::{Context, Result, anyhow};
 
@@ -62,12 +63,12 @@ pub unsafe extern "C" fn phonon_load(model_dir: *const c_char, err: *mut *mut c_
 
 /// Speaks `text` in `voice` (NULL = the model's default) at `speed` (1 = normal) and hands the audio
 /// to `cb` as 24 kHz mono s16 while it is generated, on the calling thread. The language the text is
-/// normalized as is the catalog's language of the voice. `*stop` ≠ 0 (set from any thread) ends it
-/// with the next chunk. Returns 0 when done, 1 when stopped, -1 on failure (`*err` says why).
+/// normalized as is the catalog's language of the voice. `*stop` ≠ 0 (set atomically from any thread, e.g. with
+/// `phonon_stop_set`) ends it with the next chunk. Returns 0 when done, 1 when stopped, -1 on failure (`*err` says why).
 ///
 /// # Safety
-/// `h` comes from `phonon_load`; `text` and `voice` are NUL-terminated (voice may be NULL); `stop`
-/// stays valid during the call; `err` is NULL or writable.
+/// `h` comes from `phonon_load`; `text` and `voice` are NUL-terminated (voice may be NULL); `stop` is NULL or an
+/// aligned int that stays valid during the call and is written only atomically; `err` is NULL or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn phonon_synth(
     h: *mut c_void,
@@ -76,10 +77,11 @@ pub unsafe extern "C" fn phonon_synth(
     speed: f32,
     ctx: *mut c_void,
     cb: PhononChunkCb,
-    stop: *const c_int,
+    stop: *mut c_int,
     err: *mut *mut c_char,
 ) -> c_int {
-    let stopped = || !stop.is_null() && unsafe { std::ptr::read_volatile(stop) } != 0;
+    // SAFETY: the caller keeps `stop` valid and writes it only atomically (phonon_stop_set)
+    let stopped = || !stop.is_null() && unsafe { AtomicI32::from_ptr(stop) }.load(Ordering::Acquire) != 0;
     let run = || -> Result<bool> {
         let handle = unsafe { h.cast::<Handle>().as_ref() }.context("Kein Phonon-Modell geladen")?;
         let cb = cb.ok_or_else(|| anyhow!("Kein Ziel für die Audiodaten"))?;
@@ -159,18 +161,18 @@ mod tests {
             assert!(!voice.is_null(), "the catalog names a German voice");
             let text = CString::new("Hallo.").unwrap();
             let mut samples = 0usize;
-            let stop: c_int = 0;
-            let done = phonon_synth(h, text.as_ptr(), voice, 1.0, (&raw mut samples).cast(), Some(count), &stop, &mut err);
+            let mut stop: c_int = 0;
+            let done = phonon_synth(h, text.as_ptr(), voice, 1.0, (&raw mut samples).cast(), Some(count), &raw mut stop, &mut err);
             assert_eq!(done, 0);
             assert!(samples > crate::OUTPUT_RATE as usize / 4, "{samples} samples");
 
             // stopped before it starts: nothing comes
-            let stop: c_int = 1;
+            let mut stop: c_int = 1;
             samples = 0;
-            assert_eq!(phonon_synth(h, text.as_ptr(), voice, 1.0, (&raw mut samples).cast(), Some(count), &stop, &mut err), 1);
+            assert_eq!(phonon_synth(h, text.as_ptr(), voice, 1.0, (&raw mut samples).cast(), Some(count), &raw mut stop, &mut err), 1);
             assert_eq!(samples, 0);
 
-            assert_eq!(phonon_synth(h, text.as_ptr(), voice, 1.0, std::ptr::null_mut(), None, &stop, &mut err), -1);
+            assert_eq!(phonon_synth(h, text.as_ptr(), voice, 1.0, std::ptr::null_mut(), None, &raw mut stop, &mut err), -1);
             assert!(!err.is_null());
             phonon_string_free(err);
             phonon_string_free(voice);

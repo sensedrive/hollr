@@ -66,6 +66,7 @@ final class Listener: ListeningEngine {
         core.isPlaying = { [weak audio] in audio?.isPlaying ?? false }
         core.outputLevel = { [weak audio] in audio?.outputLevel ?? 0 }
         audio.onFrame = { [core] in core.ingest($0) }
+        audio.onFailure = { continuation.yield(.failed($0)) }
     }
 
     /// Dictation's model and vocabulary (Einstellungen › Sprache).

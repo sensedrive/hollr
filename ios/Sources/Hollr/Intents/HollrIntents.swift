@@ -81,17 +81,22 @@ struct OpenAgentIntent: AppIntent {
     }
 }
 
-/// Opens the chat and starts omp /live – e.g. on the Action button.
+/// Starts a conversation with omp – e.g. on the Action button: with the chosen agent, else with the last chosen session
+/// (like „Sprechen“ in Chats). Local on the device where it runs (Einstellungen › Live), else omp /live.
 struct StartLiveIntent: AppIntent {
-    static var title: LocalizedStringResource = "Live starten"
-    static var description = IntentDescription("Öffnet den Agent und startet ein Live-Gespräch mit omp.")
+    static var title: LocalizedStringResource = "Gespräch starten"
+    static var description = IntentDescription("Startet ein Gespräch mit omp – mit dem gewählten Agent oder der zuletzt gewählten Sitzung.")
     static var openAppWhenRun = true
 
-    @Parameter(title: "Agent") var agent: AgentEntity
+    @Parameter(title: "Agent") var agent: AgentEntity?
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        PushManager.shared.liveRequest = (agent.fp, agent.pane)
+        if let agent {
+            PushManager.shared.liveRequest = (agent.fp, agent.pane)
+        } else {
+            PushManager.shared.talkRequested = true
+        }
         return .result()
     }
 }
@@ -105,8 +110,8 @@ struct HollrShortcuts: AppShortcutsProvider {
         )
         AppShortcut(
             intent: StartLiveIntent(),
-            phrases: ["Starte Live in \(.applicationName)", "Live mit \(\.$agent) in \(.applicationName)"],
-            shortTitle: "Live starten", systemImageName: "waveform"
+            phrases: ["Sprich mit omp in \(.applicationName)", "Sprich mit \(\.$agent) in \(.applicationName)"],
+            shortTitle: "Gespräch starten", systemImageName: "waveform"
         )
         AppShortcut(
             intent: OpenAgentIntent(),

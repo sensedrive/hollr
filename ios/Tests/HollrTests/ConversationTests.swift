@@ -15,16 +15,20 @@ final class ConversationTests: XCTestCase {
     private var conversation: Conversation!
     private var endedCount = 0
 
-    private func start(options: Conversation.Options = Conversation.Options(), withBrain: Bool = true) async {
+    private func make(options: Conversation.Options = Conversation.Options()) {
         clock = 0
         listener = FakeListener(time: { [unowned self] in clock })
         speech = FakeSpeech(time: { [unowned self] in clock })
         brain = FakeBrain()
         pane = FakePane(id: "srv|w1:p1", title: "Hollr Chatliste")
         host = FakeHost(panes: [pane, FakePane(id: "srv|w2:p1", title: "Login-Fix")])
-        conversation = Conversation(pane: pane, listener: listener, speech: speech, brain: withBrain ? brain : nil, host: host,
+        conversation = Conversation(pane: pane, listener: listener, speech: speech, brain: brain, host: host,
                                     options: options, now: { [unowned self] in clock }, random: { 0 }, tickEvery: nil)
         conversation.onEnd = { [unowned self] _ in endedCount += 1 }
+    }
+
+    private func start(options: Conversation.Options = Conversation.Options()) async {
+        make(options: options)
         await conversation.start()
         await conversation.settle()
     }
@@ -429,11 +433,72 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(conversation.phase, .ended)
     }
 
-    func testWithoutModelTheWordsGoToOmp() async {
-        await start(withBrain: false)
+    func testHangUpBeforeTheStartLeavesNothingRunning() async {
+        make()
+        conversation.end()
+        await conversation.start()
+        XCTAssertEqual(conversation.phase, .ended)
+        XCTAssertFalse(listener.started, "no microphone")
+        XCTAssertNil(pane.changed, "no follow stream")
+        XCTAssertFalse(Conversation.current === conversation, "it never took the microphone")
+        XCTAssertEqual(endedCount, 1)
+    }
+
+    // MARK: Dropping a pending answer (SPEC §1 acknowledging → interrupted, §4 stop)
+
+    func testStopWhileTheModelPreparesDropsTheAnswer() async {
+        await start()
+        brain.reply = { _, _ in
+            try await Task.sleep(for: .seconds(5))
+            return "Zu spät."
+        }
         say("Bau die Liste.")
+        // the filler is over, the model still works
+        for call in speech.played { conversation.handle(.finished(call.id)) }
+        XCTAssertEqual(conversation.phase, .acknowledging)
+        say("Stopp!")
+        XCTAssertEqual(conversation.phase, .listening)
+        let started = Date()
         await conversation.settle()
-        XCTAssertEqual(pane.prompts, ["Bau die Liste."])
+        XCTAssertLessThan(Date().timeIntervalSince(started), 2, "the model call was cancelled")
+        XCTAssertTrue(speech.spoken.isEmpty, "neither the answer nor „didn't catch“")
+        XCTAssertEqual(conversation.phase, .listening)
+    }
+
+    func testBargeInWhileTheModelPreparesDropsTheAnswer() async {
+        await start()
+        brain.reply = { utterance, _ in
+            if utterance == "Bau die Liste." { try await Task.sleep(for: .milliseconds(100)) }
+            return "Antwort auf: \(utterance)"
+        }
+        say("Bau die Liste.")
+        conversation.handle(.speechStarted)
+        conversation.handle(.wordsConfirmed("Nein"))
+        XCTAssertEqual(conversation.phase, .interrupted)
+        say("Nein, mit Papierkorb.")
+        await conversation.settle()
+        XCTAssertEqual(speech.spoken.map(\.text), ["Antwort auf: Nein, mit Papierkorb."])
+        XCTAssertEqual(brain.utterances, ["Bau die Liste.", "Nein, mit Papierkorb."], "the first task still reached the model")
+    }
+
+    func testANewUtteranceDropsThePendingReply() async {
+        await start()
+        brain.reply = { utterance, _ in
+            if utterance == "Erste." { try await Task.sleep(for: .milliseconds(100)) }
+            return "Antwort auf: \(utterance)"
+        }
+        say("Erste.")
+        say("Zweite.")
+        await conversation.settle()
+        XCTAssertEqual(speech.spoken.map(\.text), ["Antwort auf: Zweite."])
+    }
+
+    func testFixedSentencesComeFromThePhraseTable() async {
+        await start()
+        say("Lies vor")
+        XCTAssertEqual(speech.spoken.last?.text, Phrase.noAnswerYet.text(.de))
+        say("Read it.", language: .en)
+        XCTAssertEqual(speech.spoken.last?.text, Phrase.noAnswerYet.text(.en))
     }
 }
 
