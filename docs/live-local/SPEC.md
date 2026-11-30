@@ -210,7 +210,9 @@ struct SpokenProgress { let id: UUID; let spokenChars: Int; let totalChars: Int 
 enum SpeechEvent { case started(UUID), finished(UUID), interrupted(SpokenProgress), failed(UUID, String) }
 
 // Paket C – Gehirn
-protocol VoiceBrain: AnyObject {                          // ServerBrain: Kanal §8.5
+@MainActor protocol VoiceBrain: AnyObject {              // ServerBrain: Kanal §8.5
+    func open(_ paneId: String) async throws               // Server der gebundenen Sitzung; wirft BrainUnavailable → /live
+    func close()
     func respond(to utterance: String, language: VoiceLanguage, context: BrainContext,
                  memory: [BrainTurn], tools: BrainTools) async throws -> String
     func narrate(_ step: BrainStep, language: VoiceLanguage) async -> String?

@@ -97,7 +97,7 @@ enum BrainText {
     }
 
     /// omp's questions read aloud: each question with its options and the recommended one (SPEC §8.4).
-    static func spokenAsk(_ ask: [BrainQuestion], language: BrainLanguage) -> String {
+    static func spokenAsk(_ ask: [BrainQuestion], language: VoiceLanguage) -> String {
         let de = language == .de
         let ordinals = de ? ["Erstens", "Zweitens", "Drittens", "Viertens"] : ["First", "Second", "Third", "Fourth"]
         let questions = ask.enumerated().map { index, q -> String in
@@ -199,7 +199,7 @@ enum BrainText {
         return ".?!…".contains(last) ? trimmed : trimmed + "."
     }
 
-    // MARK: What the model says
+    // MARK: Spoken text
 
     /// Speakable text: no Markdown, no echoed "Hollr:" label, one line, at most `maxSentences` sentences.
     static func spoken(_ text: String, maxSentences: Int) -> String {

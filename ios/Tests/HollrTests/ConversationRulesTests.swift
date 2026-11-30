@@ -186,35 +186,6 @@ final class PhraseTests: XCTestCase {
     }
 }
 
-final class ReadAnswerToolTests: XCTestCase {
-    /// `read_answer(full: true)`: the user asked for all of it – it is read as it is, not put into two sentences.
-    func testFullAnswerIsReadAsItIs() async throws {
-        guard #available(iOS 26.0, *) else { throw XCTSkip("Foundation Models") }
-        let answer = "Erstens das. Zweitens jenes. Drittens noch etwas. Viertens der Rest."
-        let desk = ToolDesk()
-        await desk.begin(tools: AnswerTools(answer: answer), language: .de, ask: [], confirming: nil)
-        do {
-            _ = try await ReadAnswerTool(desk: desk).call(arguments: .init(full: true))
-            XCTFail("a tool ends the turn")
-        } catch is ToolDesk.Finished {}
-        guard case let .say(said)? = await desk.ending else { return XCTFail("said as it is") }
-        XCTAssertEqual(said, answer)
-    }
-}
-
-private final class AnswerTools: BrainTools, @unchecked Sendable {
-    let answer: String
-    init(answer: String) { self.answer = answer }
-    func sendToAgent(_ text: String) async throws {}
-    func answerQuestion(_ picks: [BrainPick]) async throws {}
-    func interruptAgent() async throws {}
-    func status() async -> String { "" }
-    func readAnswer(full: Bool) async -> String { full ? answer : "kurz" }
-    func switchSession(_ name: String) async throws -> String { "" }
-    func newChat(prompt: String?) async throws -> String { "" }
-    func sessionStatus(_ name: String) async -> String { "" }
-}
-
 final class EchoGuardTests: XCTestCase {
     func testOwnSentenceIsEcho() {
         let spoken = "Okay, gebe ich weiter."

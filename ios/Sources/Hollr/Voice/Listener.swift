@@ -47,9 +47,8 @@ final class Listener: ListeningEngine {
         /// bargeConfirmMs of speech since the onset/resume
         var voicedReady = false
         var confirmed = false
-        /// the uncertain end: text and audio length – the utterance stays open after it
-        var mark: (text: String, samples: Int)?
-        var resumedAfterMark = false
+        /// the uncertain end's text – the utterance stays open after it
+        var mark: String?
     }
 
     init(recognizer: UtteranceRecognizer?, finish: @escaping (String) -> String = { $0 }, fallback: VoiceLanguage = .de,
@@ -127,22 +126,6 @@ final class Listener: ListeningEngine {
         }
     }
 
-    func closeTurn() {
-        guard let u = utterance, let mark = u.mark else { return }
-        guard u.resumedAfterMark, let next = core.close(u.id, keepingFrom: mark.samples) else {
-            core.close(u.id, keepingFrom: nil)
-            utterance = nil
-            return
-        }
-        // what was said after the uncertain end is the start of the next utterance
-        utterance = Utterance(id: next.id)
-        let quiet = next.quietMs
-        if quiet >= ListenCore.turnSilenceMs {
-            utterance?.pendingRule = quiet >= ListenCore.turnMaxSilenceMs ? ListenCore.turnMaxSilenceMs : ListenCore.turnSilenceMs
-        }
-        request(quiet >= ListenCore.speculativeMs ? .final : .partial)
-    }
-
     /// Listening without starting the microphone – the tests feed frames through `core` themselves.
     func begin(language: VoiceLanguage?) {
         fixed = language
@@ -171,7 +154,6 @@ final class Listener: ListeningEngine {
             utterance?.pendingRule = nil
             if utterance?.mark != nil {
                 // speech after an uncertain end must be confirmed again (barge-in on the answer)
-                utterance?.resumedAfterMark = true
                 utterance?.voicedReady = false
                 utterance?.confirmed = false
             }
@@ -239,7 +221,7 @@ final class Listener: ListeningEngine {
             HollrLog.error("listener: transcription failed: \(error)")
             if need == .final {
                 continuation.yield(.failed(String(localized: "Spracherkennung fehlgeschlagen: \(error.localizedDescription)")))
-                core.close(id, keepingFrom: nil)
+                core.close(id)
                 utterance = nil
             }
             return
@@ -267,7 +249,7 @@ final class Listener: ListeningEngine {
     /// wordsConfirmed once bargeConfirmMs of speech gave words (after an uncertain end: new words)
     private func confirmIfHeard() -> Bool {
         guard var u = utterance, u.voicedReady, !u.confirmed else { return false }
-        let before = u.mark.map { TurnEnd.words($0.text).count } ?? 0
+        let before = u.mark.map { TurnEnd.words($0).count } ?? 0
         guard TurnEnd.words(u.text).count > before else { return false }
         u.confirmed = true
         utterance = u
@@ -298,10 +280,9 @@ final class Listener: ListeningEngine {
         if verdict == .complete || rule >= ListenCore.turnMaxSilenceMs {
             end(u.id, text: text, language: language, certain: true)
             close(u.id)
-        } else if u.mark?.text != final.text {
+        } else if u.mark != final.text {
             end(u.id, text: text, language: language, certain: false)
-            utterance?.mark = (final.text, final.end)
-            utterance?.resumedAfterMark = false
+            utterance?.mark = final.text
         }
     }
 
@@ -311,7 +292,7 @@ final class Listener: ListeningEngine {
     }
 
     private func close(_ id: Int) {
-        core.close(id, keepingFrom: nil)
+        core.close(id)
         if utterance?.id == id { utterance = nil }
         wanted = nil
     }
@@ -537,26 +518,14 @@ final class ListenCore: @unchecked Sendable {
         return open == id ? lastLoudTime : nil
     }
 
-    /// Ends utterance `id`. With `keepingFrom` the audio from there on (said after an uncertain end) becomes the next
-    /// utterance: its id and how long it has been quiet.
-    @discardableResult
-    func close(_ id: Int, keepingFrom: Int?) -> (id: Int, quietMs: Int)? {
+    /// Ends utterance `id`.
+    func close(_ id: Int) {
         lock.lock()
         defer { lock.unlock() }
-        guard open == id else { return nil }
-        let keepFrame = (keepingFrom ?? .max) / AudioCollector.frame
-        guard keepFrame < rms.count, lastLoud >= keepFrame else {
-            open = nil
-            samples = []
-            rms = []
-            return nil
-        }
-        lastId += 1
-        open = lastId
-        samples.removeFirst(keepFrame * AudioCollector.frame)
-        rms.removeFirst(keepFrame)
-        lastLoud -= keepFrame
-        return (lastId, (rms.count - 1 - lastLoud) * Self.frameMs)
+        guard open == id else { return }
+        open = nil
+        samples = []
+        rms = []
     }
 }
 

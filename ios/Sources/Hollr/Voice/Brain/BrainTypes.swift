@@ -1,13 +1,7 @@
 import Foundation
 
-// The local model ("brain") of the voice conversation (docs/live-local/SPEC.md §8, §10.1). Everything in this folder
-// depends on Foundation/FoundationModels only: the macOS desktop helper `hollr-voice` compiles the same files.
-// The types mirror desktop/src-tauri/src/voice/mod.rs; Codable with camelCase keys (decode Rust's JSON with
-// `.convertFromSnakeCase`).
-
-enum BrainLanguage: String, Codable, CaseIterable, Sendable {
-    case de, en
-}
+// The voice conversation's model ("brain", docs/live-local/SPEC.md §8, §10.1). It runs on the server (`gate brain`,
+// ServerBrain); these types are what goes over its channel – Codable with the camelCase keys of SPEC §8.5.
 
 enum SummaryLength: String, Codable, Sendable {
     /// 1–3 sentences
@@ -33,14 +27,6 @@ struct BrainPick: Codable, Equatable, Sendable {
     var option: Int?
     /// an own answer instead of (or next to) an option
     var text: String?
-
-    /// The arguments of SPEC §8.3 as the model (and the desktop frontend) sees them: numbers 1-based.
-    var toolArguments: [String: Any] {
-        var out: [String: Any] = ["question": question + 1]
-        if let option { out["option"] = option + 1 }
-        if let text, !text.isEmpty { out["text"] = text }
-        return out
-    }
 }
 
 /// One round of the conversation as the user really heard it (SPEC §7.3, §8.2).
@@ -62,7 +48,7 @@ struct BrainContext: Codable, Equatable, Sendable {
     var intent: String?
     /// omp's open question(s); empty = none
     var ask: [BrainQuestion] = []
-    /// omp's last answer (the brain uses at most `lastAnswerLimit` characters)
+    /// omp's last answer, at most `lastAnswerLimit` characters
     var lastAnswer: String?
     /// other sessions: "title (status)"
     var sessions: [String] = []
@@ -70,13 +56,21 @@ struct BrainContext: Codable, Equatable, Sendable {
     static let lastAnswerLimit = 1500
 }
 
+/// What `respond` sends (SPEC §8.5).
+struct BrainRequest: Codable, Equatable, Sendable {
+    var utterance: String
+    var lang: VoiceLanguage
+    var context: BrainContext
+    var memory: [BrainTurn]
+}
+
 /// A new step while omp works (SPEC §6).
 struct BrainStep: Codable, Equatable, Sendable {
     var phase: String?
     var intent: String?
 
-    /// SPEC §6.1: the sentence when there is no model or it takes too long; nil when the step says nothing.
-    func template(_ language: BrainLanguage) -> String? {
+    /// SPEC §6.1: the sentence when the model takes too long; nil when the step says nothing.
+    func template(_ language: VoiceLanguage) -> String? {
         if let intent = intent?.trimmingCharacters(in: .whitespacesAndNewlines), !intent.isEmpty {
             switch language {
             case .de: return "Er \(intent)."
@@ -93,22 +87,25 @@ struct BrainStep: Codable, Equatable, Sendable {
     }
 }
 
-/// The model (SPEC §8): what Hollr says, turn ends, progress sentences, summaries.
+/// The model (SPEC §8): what Hollr says, progress sentences, summaries.
+@MainActor
 protocol VoiceBrain: AnyObject {
-    static var isAvailable: Bool { get }
+    /// The conversation is bound to `paneId` ("serverUUID|pane"): the model is reached through that session's server.
+    /// Returns once it is ready; throws `BrainUnavailable` when the server can't run it (SPEC §8.1: /live then).
+    func open(_ paneId: String) async throws
+    /// The conversation ended.
+    func close()
     /// What Hollr says (empty = nothing). Tool calls run through `tools` before it returns.
-    func respond(to utterance: String, language: BrainLanguage, context: BrainContext,
+    func respond(to utterance: String, language: VoiceLanguage, context: BrainContext,
                  memory: [BrainTurn], tools: BrainTools) async throws -> String
-    /// SPEC §3: within 400 ms, false on timeout
-    func isTurnComplete(_ text: String, language: BrainLanguage) async -> Bool
-    /// one short sentence for a new step (SPEC §6)
-    func narrate(_ step: BrainStep, language: BrainLanguage) async -> String?
-    func summarize(_ answer: String, length: SummaryLength, language: BrainLanguage) async throws -> String
+    /// one short sentence for a new step (SPEC §6); nil = the template
+    func narrate(_ step: BrainStep, language: VoiceLanguage) async -> String?
+    func summarize(_ answer: String, length: SummaryLength, language: VoiceLanguage) async throws -> String
 }
 
-/// The model's tools (SPEC §8.3), run against the session by the conversation. Sendable: the model calls them from
-/// its own executor.
-protocol BrainTools: AnyObject, Sendable {
+/// The model's tools (SPEC §8.3), run against the session by the conversation.
+@MainActor
+protocol BrainTools: AnyObject {
     func sendToAgent(_ text: String) async throws
     func answerQuestion(_ picks: [BrainPick]) async throws
     func interruptAgent() async throws

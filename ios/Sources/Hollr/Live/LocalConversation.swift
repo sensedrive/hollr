@@ -48,18 +48,10 @@ enum LiveSettings {
         return Float(stored)
     }
 
-    /// Why the local conversation can't run here; nil = it can. LocalBrain decides what the platform allows (SPEC §8.1:
-    /// iOS/macOS 27 with Apple Intelligence) – /live stays otherwise.
+    /// Why the conversation can't run on this device; nil = it can. The model runs on the server (SPEC §8.1): whether
+    /// that one can is learnt when a conversation opens its channel – /live then, like here.
     @MainActor
     static func unavailableReason(_ dictation: DictationSettings) -> String? {
-        switch LocalBrain.unavailable {
-        case .system?:
-            return String(localized: "Braucht iOS 27 bzw. macOS 27 mit Apple Intelligence.")
-        case .model?:
-            return String(localized: "Apple Intelligence ist aus oder noch nicht bereit (Systemeinstellungen › Apple Intelligence & Siri).")
-        case nil:
-            break
-        }
         let parakeet = ParakeetCache.isDownloaded(dictation.parakeetModel)
         guard parakeet || DictationSettings.whisperFolder(dictation.whisperModel) != nil else {
             return String(localized: "Braucht ein Sprachmodell auf dem Gerät: Parakeet oder Whisper unter Einstellungen › Sprache laden.")
@@ -83,11 +75,18 @@ struct CallContext {
     let dictator: Dictator
 }
 
-/// Builds and starts the app's conversation: dictation's speech model, Phonon or the system voice, Apple's model.
+/// Builds and starts the app's conversation: dictation's speech model, Phonon or the system voice, the model on the
+/// session's server.
 @MainActor
 enum LocalCall {
-    static func make(pane: AgentSession, context: CallContext, sessions: SessionStore) -> Conversation? {
-        guard let brain = LocalBrain.make() else { return nil }
+    static func make(pane: AgentSession, context: CallContext, sessions: SessionStore) -> Conversation {
+        let store = context.store
+        let brain = ServerBrain { key in
+            guard let server = store.servers.first(where: { $0.id.uuidString == key }) else {
+                throw ConversationError(String(localized: "Die Sitzung gibt es nicht mehr."))
+            }
+            return SSHBrainLink(server: server)
+        }
         let listener = Listener(settings: context.dictation, context: DictationContext(session: pane))
         let speech = SpeechOut(sink: listener.sink)
         speech.speed = LiveSettings.speed

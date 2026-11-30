@@ -91,7 +91,7 @@ enum ConversationContext {
         let missing = out.indices.filter { out[$0].options.isEmpty && out[$0].text.isEmpty }.map { $0 + 1 }
         guard missing.isEmpty else {
             let list = missing.map(String.init).joined(separator: ", ")
-            throw ConversationError(Phrase.questionsOpen.text(Conversation.brainLanguage(language), list))
+            throw ConversationError(Phrase.questionsOpen.text(language, list))
         }
         return out
     }
@@ -113,7 +113,7 @@ enum ConversationContext {
         }
         if let intent = context.intent { lines.append((de ? "Gerade: " : "Right now: ") + intent + ".") }
         if !context.ask.isEmpty {
-            lines.append(BrainText.spokenAsk(context.ask, language: BrainLanguage(rawValue: language.rawValue) ?? .de))
+            lines.append(BrainText.spokenAsk(context.ask, language: language))
         } else if let answer = context.lastAnswer, context.status != "working" {
             lines.append((de ? "Letzte Antwort: " : "Last answer: ") + Speakable.shortened(answer, limit: 400))
         }
