@@ -136,6 +136,10 @@ Regeln (`fixtures/narration.json` mit Ereignisfolgen und erwarteten Ansagen):
 | `new_chat` | `prompt?: string` | neuer Chat (`chats new`), optional erster Auftrag |
 | `session_status` | `name: string` | Status einer anderen Sitzung lesen (ohne Wechsel) |
 
+Dazu kennt nur der Server `say(text)`: sprechen ohne zu handeln (Statusantwort, Rückfrage). Werkzeugaufrufe sind
+erzwungen (`tool_choice: required`), ohne `say` könnte das Modell sonst nicht einfach antworten. `say` erreicht nie
+das Gerät.
+
 Die Antwort des Modells ist der Satz, den Hollr spricht (leer = nichts sagen). Höchstens 2 Sätze, außer der Nutzer
 bittet um mehr.
 

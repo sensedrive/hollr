@@ -1,4 +1,4 @@
-<!-- System prompt of the local voice model (SPEC §8). Sections are picked by language; {placeholders} are filled per call. -->
+<!-- System prompt of the voice brain on the server (SPEC §8, server/src/voicebrain.ts). Sections are picked by language; {placeholders} are filled per call. -->
 
 ## de
 
