@@ -10,6 +10,9 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 77, date: "30.11.2026", items: [
+            ("bubble.left.and.bubble.right", String(localized: "Chats ohne Projekt: eigener Abschnitt „Chats“ in der Spaces-Liste – „+“ startet einen omp-Chat in ~/chats auf dem Server, frühere Chats lassen sich mit einem Tippen fortsetzen")),
+        ]),
         ReleaseNote(build: 76, date: "25.11.2026", items: [
             ("shippingbox", String(localized: "Werkzeuge: neues Werkzeug „lul-workr“ – Skills und Sandcastle als ein versioniertes Paket je Rechner, Installieren und Aktualisieren per Knopf")),
         ]),

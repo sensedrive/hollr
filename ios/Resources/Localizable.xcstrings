@@ -1947,6 +1947,16 @@
         }
       }
     },
+    "Chats ohne Projekt: eigener Abschnitt „Chats“ in der Spaces-Liste – „+“ startet einen omp-Chat in ~/chats auf dem Server, frühere Chats lassen sich mit einem Tippen fortsetzen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chats without a project: a “Chats” section of its own in the spaces list – “+” starts an omp chat in ~/chats on the server, earlier chats resume with a tap"
+          }
+        }
+      }
+    },
     "Claude Code": {
       "localizations": {
         "en": {

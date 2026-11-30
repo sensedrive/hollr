@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 84,
+    version: "0.59.0",
+    date: "30.11.2026",
+    items: [
+      { icon: "💬", text: "Chats ohne Projekt: eigener Abschnitt „Chats“ in der Seitenleiste – „+“ startet einen omp-Chat in ~/chats auf dem Server, frühere Chats stehen darunter und lassen sich mit einem Klick fortsetzen." },
+    ],
+  },
+  {
     build: 83,
     version: "0.58.3",
     date: "25.11.2026",

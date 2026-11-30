@@ -185,6 +185,8 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "Chats ohne Projekt: eigener Abschnitt „Chats“ in der Seitenleiste – „+“ startet einen omp-Chat in ~/chats auf dem Server, frühere Chats stehen darunter und lassen sich mit einem Klick fortsetzen.":
+    "Chats without a project: a “Chats” section of its own in the sidebar – “+” starts an omp chat in ~/chats on the server, earlier chats are listed below and resume with a click.",
   "Sandcastle „Neuer Lauf“: Testserver-Optionen sind gesperrt (mit Grund), wenn das Projekt keine workr-Deploy-Skripte hat; fehlende Commit-Haken stehen vorab im Dialog – der Agent fragt danach nicht mehr.":
     "Sandcastle “New run”: test-server options are locked (with the reason) when the project has no workr deploy scripts; missing commit hooks show in the dialog up front – the agent no longer asks afterwards.",
   "Behoben: Lauf- und Grill-Start scheiterte mit „pane is not an available shell“, wenn die neue Shell beim Start etwas länger brauchte – Hollr wartet jetzt bis zu ~25 s auf sie.":
