@@ -67,6 +67,11 @@ struct SettingsView: View {
                 }
             }
             Section {
+                NavigationLink(value: SettingsRoute.plugins) {
+                    Label("Plugins", icon: .list)
+                }
+            }
+            Section {
                 NavigationLink { ServersView(onPair: onPair) } label: {
                     LabeledContent {
                         Text("\(store.servers.count)").monospacedDigit().foregroundStyle(Theme.muted)

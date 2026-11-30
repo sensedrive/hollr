@@ -20,7 +20,8 @@ struct RootView: View {
     @State private var sheetAgent: String?
     @State private var spacesPath = NavigationPath()
     @State private var agentPath: [String] = []
-    @State private var pluginPath: [PluginRoute] = []
+    @State private var chatsPath: [String] = []
+    @State private var settingsPath: [SettingsRoute] = []
     @State private var boardSerial = 0
     @State private var newChat = false
     @Namespace private var zoom
@@ -33,7 +34,7 @@ struct RootView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     private var wide: Bool { sizeClass == .regular }
 
-    enum RootTab { case home, spaces, agents, plugins, settings }
+    enum RootTab { case home, chats, spaces, agents, settings }
 
     var body: some View {
         content.environment(\.zoomNamespace, zoom)
@@ -41,9 +42,22 @@ struct RootView: View {
 
     // the tabs as their own properties: in one body the Release compiler needed >300 ms to type-check
 
+    private var chatsTab: some View {
+        NavigationStack(path: $chatsPath) {
+            ChatsView(onOpen: { chatsPath.append($0) }, onStarted: { server, pane in
+                Task { await herdr.started(server, pane: pane) }
+                chatsPath.append("\(server.id.uuidString)|\(pane)")
+            }, selected: chatsPath.last)
+            .navigationDestination(for: String.self) { id in
+                // switching chats (chips) replaces the chat on the stack, closing pops it
+                AgentDetailView(agentId: id, path: replacingLast(of: $chatsPath, shown: id))
+            }
+        }
+    }
+
     private var spacesTab: some View {
         NavigationStack(path: $spacesPath) {
-            SpacesView(onChatStarted: openNew, onOpenSession: { spacesPath.append($0) })
+            SpacesView()
                 .navigationDestination(for: String.self) { id in
                     // switching chats (chips) replaces the chat on the stack, closing pops it
                     AgentDetailView(agentId: id, path: spacesChatPath(id))
@@ -57,6 +71,17 @@ struct RootView: View {
             set: { new in
                 if !spacesPath.isEmpty { spacesPath.removeLast() }
                 if let next = new.last { spacesPath.append(next) }
+            }
+        )
+    }
+
+    /// a chat's path as AgentDetailView sees it: the chat shown; a switch replaces it, closing pops it
+    private func replacingLast(of path: Binding<[String]>, shown id: String) -> Binding<[String]> {
+        Binding(
+            get: { [id] },
+            set: { new in
+                if !path.wrappedValue.isEmpty { path.wrappedValue.removeLast() }
+                if let next = new.last { path.wrappedValue.append(next) }
             }
         )
     }
@@ -85,22 +110,28 @@ struct RootView: View {
         }
     }
 
-    private var pluginsTab: some View {
-        NavigationStack(path: $pluginPath) {
-            PluginsView()
-                .navigationDestination(for: PluginRoute.self) { PluginView(server: $0.server, plugin: $0.plugin, ticket: $0.open, repo: $0.repo) }
+    /// Einstellungen, with the plugins one step in (SettingsRoute)
+    private var settingsTab: some View {
+        NavigationStack(path: $settingsPath) {
+            SettingsView(onPair: { pairing = PairingRequest() })
+                .navigationDestination(for: SettingsRoute.self) { route in
+                    switch route {
+                    case .plugins: PluginsView()
+                    case let .plugin(p): PluginView(server: p.server, plugin: p.plugin, ticket: p.open, repo: p.repo)
+                    }
+                }
         }
     }
 
-    /// „Im Board zeigen“ from a chat: the Plugins tab with the board – told about the ticket when it is already shown
+    /// „Im Board zeigen“ from a chat: Einstellungen › Plugins with the board – told about the ticket when it is already shown
     private func showInBoard(_ request: BoardLink.Request) {
         sheetAgent = nil
-        tab = .plugins
-        if let shown = pluginPath.last, shown.server.id == request.server.id, shown.plugin.id == request.plugin.id {
+        tab = .settings
+        if case let .plugin(shown) = settingsPath.last, shown.server.id == request.server.id, shown.plugin.id == request.plugin.id {
             boardSerial += 1
             BoardLink.shared.event = (request.server.id, request.ticket, request.repo, boardSerial)
         } else {
-            pluginPath = [PluginRoute(server: request.server, plugin: request.plugin, open: request.ticket, repo: request.repo)]
+            settingsPath = [.plugins, .plugin(PluginRoute(server: request.server, plugin: request.plugin, open: request.ticket, repo: request.repo))]
         }
     }
 
@@ -113,6 +144,10 @@ struct RootView: View {
             .tabItem { TabLabel(title: "Übersicht", icon: .grid) }
             .tag(RootTab.home)
 
+            chatsTab
+            .tabItem { TabLabel(title: "Chats", icon: .chats) }
+            .tag(RootTab.chats)
+
             spacesTab
             .tabItem { TabLabel(title: "Spaces", icon: .folder) }
             .tag(RootTab.spaces)
@@ -122,13 +157,38 @@ struct RootView: View {
             .tabItem { TabLabel(title: "Agents", icon: .message) }
             .tag(RootTab.agents)
 
-            pluginsTab
-            .tabItem { TabLabel(title: "Plugins", icon: .list) }
-            .tag(RootTab.plugins)
-
-            NavigationStack { SettingsView(onPair: { pairing = PairingRequest() }) }
+            settingsTab
                 .tabItem { TabLabel(title: "Einstellungen", icon: .sliders) }
                 .tag(RootTab.settings)
+        }
+    }
+
+    // the push handlers as their own functions: inline, `content` took >300 ms to type-check in Release
+
+    /// tapped push notification → open that agent
+    private func openPushed(_ pane: String?) {
+        guard let pane, let request = PushManager.shared.openRequest else { return }
+        PushManager.shared.openRequest = nil
+        let server = store.servers.first { $0.hostFingerprint == request.fp } ?? store.servers.first
+        if let server { sheetAgent = "\(server.id.uuidString)|\(pane)" }
+        LiveActivities.endIfDone(pane: pane) // seen – no need to keep it on the lock screen
+    }
+
+    /// a live request from a notification: open that agent and start the call once its pane is known
+    private func openLive(_ pane: String?) {
+        guard let pane, let request = PushManager.shared.liveRequest else { return }
+        PushManager.shared.liveRequest = nil
+        guard let server = store.servers.first(where: { $0.hostFingerprint == request.fp }) else { return }
+        let id = "\(server.id.uuidString)|\(pane)"
+        sheetAgent = id
+        Task {
+            // the tree may still be loading after a cold start
+            for _ in 0..<20 where herdr.ref(id: id, servers: store.servers) == nil {
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            guard let ref = herdr.ref(id: id, servers: store.servers), ref.pane.live else { return }
+            sessions.endOtherLiveCalls(except: id)
+            sessions.session(for: ref).start()
         }
     }
 
@@ -143,30 +203,8 @@ struct RootView: View {
                     BoardLink.shared.request = nil
                     showInBoard(request)
                 }
-                // tapped push notification → open that agent
-                .onChange(of: PushManager.shared.openRequest?.pane) { _, pane in
-                    guard let pane, let request = PushManager.shared.openRequest else { return }
-                    PushManager.shared.openRequest = nil
-                    let server = store.servers.first { $0.hostFingerprint == request.fp } ?? store.servers.first
-                    if let server { sheetAgent = "\(server.id.uuidString)|\(pane)" }
-                    LiveActivities.endIfDone(pane: pane) // seen – no need to keep it on the lock screen
-                }
-                .onChange(of: PushManager.shared.liveRequest?.pane) { _, pane in
-                    guard let pane, let request = PushManager.shared.liveRequest else { return }
-                    PushManager.shared.liveRequest = nil
-                    guard let server = store.servers.first(where: { $0.hostFingerprint == request.fp }) else { return }
-                    let id = "\(server.id.uuidString)|\(pane)"
-                    sheetAgent = id
-                    Task {
-                        // the tree may still be loading after a cold start
-                        for _ in 0..<20 where herdr.ref(id: id, servers: store.servers) == nil {
-                            try? await Task.sleep(for: .milliseconds(300))
-                        }
-                        guard let ref = herdr.ref(id: id, servers: store.servers), ref.pane.live else { return }
-                        sessions.endOtherLiveCalls(except: id)
-                        sessions.session(for: ref).start()
-                    }
-                }
+                .onChange(of: PushManager.shared.openRequest?.pane) { _, pane in openPushed(pane) }
+                .onChange(of: PushManager.shared.liveRequest?.pane) { _, pane in openLive(pane) }
                 .task { PushManager.shared.start(servers: store.servers) }
                 // shared from another app: which agent gets it?
                 .onChange(of: scenePhase, initial: true) { _, phase in
@@ -256,6 +294,10 @@ struct RootView: View {
             let d = UserDefaults.standard
             switch d.string(forKey: "hollrTab") {
             case "settings", "speech": tab = .settings
+            case "plugins":
+                tab = .settings
+                settingsPath = [.plugins]
+            case "chats": tab = .chats
             case "spaces": tab = .spaces
             case "agents": tab = .agents
             default: break

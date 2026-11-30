@@ -75,14 +75,26 @@ enum DemoMode {
         return ["hidden": ids.sorted()]
     }
 
-    /// what both apps share, per demo server (in memory, like the servers)
+    /// what both apps share, per demo server (in memory, like the servers); each starts with a pinned chat, the
+    /// devbox with a renamed one too – so the Chats tab shows every group
     private static var shared: [UUID: SharedState] = [:]
+
+    private static func initialShared(_ server: Server) -> SharedState {
+        var doc = SharedState()
+        if server.label == "mac-studio" {
+            doc.chatPins = ["m2"]
+        } else {
+            doc.chatPins = ["c4"]
+            doc.chatTitles = ["c3": "Regex: Rechnungsnummern RE-2026-…"]
+        }
+        return doc
+    }
 
     private static func sharedOp(_ body: [String: Any], on server: Server) -> [String: Any] {
         let changes: [SharedChange] = body["op"] as? String == "patch"
             ? (body["changes"] as? [[String: Any]] ?? []).compactMap(SharedChange.init(json:)) : []
         let doc: SharedState = lock.withLock {
-            let next = (shared[server.id] ?? SharedState()).applying(changes)
+            let next = (shared[server.id] ?? initialShared(server)).applying(changes)
             shared[server.id] = next
             return next
         }
@@ -130,6 +142,10 @@ enum DemoMode {
         workspace("s1", "sandcastle", 1, "working", [
             ("Release 0.9", [pane("s1:q1", "codex", "working", "Release 0.9", "/Users/martin/code/sandcastle")]),
         ]),
+        // a chat just started: no first message yet, so not in the chat list
+        workspace("s2", "Chats", 2, "idle", [
+            ("chats", [pane("s2:q2", "omp", "idle", "chats", "/Users/martin/chats")]),
+        ]),
     ]
 
     // MARK: spaces
@@ -161,24 +177,36 @@ enum DemoMode {
     private static let studioSpaces: [[String: Any]] = [
         space("s1", "sandcastle", 1, "working", "/Users/martin/code/sandcastle", repo: "sandcastle", branch: "release/0.9",
               subject: "Bump version to 0.9.0", minutes: 2, panes: 1),
+        ["id": "s2", "label": "Chats", "number": 2, "focused": false, "status": "idle", "root": "/Users/martin/chats",
+         "isWorktree": false, "paneCount": 1, "origin": "chat"],
     ]
 
     // MARK: chats without a project
 
+    /// the start of today (ms): the older chats sit on fixed days, so every day group shows
+    private static let midnight = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000
+
     private static let devboxChats: [[String: Any]] = [
         ["id": "c1", "title": "Sauerteig-Zeitplan", "at": now - 120_000, "pane": "w5:p7", "status": "idle"],
-        ["id": "c2", "title": "Mietvertrag: Kündigungsfrist", "at": now - 3_600_000],
-        ["id": "c3", "title": "Regex für Rechnungsnummern", "at": now - 5 * 3_600_000],
-        ["id": "c4", "title": "Urlaubsplanung Gardasee", "at": now - 26 * 3_600_000],
-        ["id": "c5", "title": "SQL: doppelte Kunden finden", "at": now - 50 * 3_600_000],
-        ["id": "c6", "title": "Geschenkideen", "at": now - 4 * 86_400_000],
-        ["id": "c7", "title": "Steuer: Homeoffice-Pauschale", "at": now - 9 * 86_400_000],
+        ["id": "c2", "title": "Mietvertrag: Kündigungsfrist", "at": max(midnight, now - 3_600_000)],
+        ["id": "c3", "title": "Regex für Rechnungsnummern", "at": max(midnight, now - 5 * 3_600_000)],
+        ["id": "c4", "title": "Urlaubsplanung Gardasee", "at": midnight - 10 * 3_600_000],
+        ["id": "c5", "title": "SQL: doppelte Kunden finden", "at": midnight - 6 * 3_600_000],
+        ["id": "c6", "title": "Geschenkideen", "at": midnight - 4 * 86_400_000],
+        ["id": "c7", "title": "Steuer: Homeoffice-Pauschale", "at": midnight - 9 * 86_400_000],
     ]
 
-    /// list: the devbox has chats, the mac-studio none yet; new / resume open the devbox's chat
+    private static let studioChats: [[String: Any]] = [
+        ["id": "m1", "title": "Swift: Actors einfach erklärt", "at": max(midnight, now - 2 * 3_600_000)],
+        ["id": "m2", "title": "Vortrag Hollr gliedern", "at": midnight - 2 * 86_400_000],
+        ["id": "m3", "title": "Rezept: Linsencurry", "at": midnight - 20 * 86_400_000],
+    ]
+
+    /// list: both servers have chats (the mac-studio also one just started); new / resume open the server's chat
     private static func chatsOp(_ body: [String: Any], on server: Server) -> [String: Any] {
-        guard body["op"] as? String == "list" else { return ["pane": "w5:p7"] }
-        return server.label == "mac-studio" ? ["chats": []] : ["workspace": "w5", "chats": devboxChats]
+        let studio = server.label == "mac-studio"
+        guard body["op"] as? String == "list" else { return ["pane": studio ? "s2:q2" : "w5:p7"] }
+        return studio ? ["workspace": "s2", "chats": studioChats] : ["workspace": "w5", "chats": devboxChats]
     }
 
     // MARK: timelines
@@ -311,6 +339,7 @@ extension SharedChange {
         let value: Value
         switch json["value"] {
         case let ids as [String]: value = .ids(ids)
+        case let text as String: value = .text(text)
         case let number as Double: value = .number(number)
         case is Bool: value = .flag
         default: value = .remove

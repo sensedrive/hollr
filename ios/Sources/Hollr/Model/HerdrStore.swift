@@ -38,7 +38,7 @@ final class HerdrStore {
     }
 
     /// per server: the omp chats without a project (`gate chats`), loaded with the spaces; none for a server before
-    /// chats (the section stays hidden there)
+    /// chats (the Chats tab leaves it out)
     private(set) var chats: [UUID: ChatList] = [:]
 
     private func refreshChats(_ server: Server) async {
@@ -355,6 +355,17 @@ final class HerdrStore {
     func removeMine(_ ref: AgentRef) async throws {
         guard let doc = await currentShared(ref.server) else { return }
         try await patchShared(ref.server, [.mySessions(doc.mySessions.filter { $0 != ref.pane.pane })])
+    }
+
+    /// „Anpinnen“ / „Lösen“ a chat on every device; a new pin goes first
+    func setChatPinned(_ server: Server, id: String, _ pinned: Bool) async throws {
+        guard let doc = await currentShared(server) else { return }
+        try await patchShared(server, [.chatPins(ChatIndex.pins(doc.chatPins, id, pinned: pinned))])
+    }
+
+    /// „Umbenennen“ a chat on every device; nil or blank goes back to omp's title
+    func renameChat(_ server: Server, id: String, title: String?) async throws {
+        try await patchShared(server, [.chatTitle(id, title)])
     }
 
     /// the space's tab ids in their dragged order

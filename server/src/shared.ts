@@ -1,7 +1,7 @@
 // What the desktop app and the phone share about this server, kept here so both always show the same:
 // which results were seen or dismissed, sessions marked unread, "Meine Sitzungen", the dragged order of spaces,
-// worktrees and tabs. (Hidden spaces: hiddenspaces.ts.) A change rewrites `shared.json`; the live feed sees it
-// and tells every connected app to load it again.
+// worktrees and tabs, pinned and renamed chats (chats.ts). (Hidden spaces: hiddenspaces.ts.) A change rewrites
+// `shared.json`; the live feed sees it and tells every connected app to load it again.
 //
 // "Seen" and "dismissed" belong to one status of a pane: `tree` stamps every pane with `since`, the server time
 // it entered its current status (pane-status.json). Both apps key their cards with that, so a result seen on the
@@ -40,6 +40,10 @@ export interface SharedState {
   worktreeOrder: Record<string, string[]>;
   /** space → its tab ids in dragged order */
   tabOrder: Record<string, string[]>;
+  /** chats without a project (chats.ts): pinned chat ids, newest pin first */
+  chatPins: string[];
+  /** chat id → the title the user gave it (else omp's) */
+  chatTitles: Record<string, string>;
 }
 
 const empty = (): SharedState => ({
@@ -51,10 +55,12 @@ const empty = (): SharedState => ({
   spaceOrder: [],
   worktreeOrder: {},
   tabOrder: {},
+  chatPins: [],
+  chatTitles: {},
 });
 
-/** per top-level key: a map of what (number / true / id list), or one id list */
-const SHAPE: Record<keyof SharedState, "number" | "true" | "ids" | "list"> = {
+/** per top-level key: a map of what (number / true / id list / text), or one id list */
+const SHAPE: Record<keyof SharedState, "number" | "true" | "ids" | "list" | "text"> = {
   seen: "number",
   dismissed: "number",
   unread: "true",
@@ -63,6 +69,8 @@ const SHAPE: Record<keyof SharedState, "number" | "true" | "ids" | "list"> = {
   spaceOrder: "list",
   worktreeOrder: "ids",
   tabOrder: "ids",
+  chatPins: "list",
+  chatTitles: "text",
 };
 const MAX_IDS = 500;
 
@@ -90,6 +98,15 @@ const isIds = (v: unknown): v is string[] =>
 function valid(shape: (typeof SHAPE)[keyof SharedState], v: unknown): boolean {
   if (shape === "number") return typeof v === "number" && Number.isFinite(v);
   if (shape === "true") return v === true;
+  // a chat title: one trimmed line, as long as a sidebar can show
+  if (shape === "text")
+    return (
+      typeof v === "string" &&
+      v === v.trim() &&
+      v.length > 0 &&
+      v.length <= 120 &&
+      !/\p{Cc}/u.test(v)
+    );
   return isIds(v);
 }
 

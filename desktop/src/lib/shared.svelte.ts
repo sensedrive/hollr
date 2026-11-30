@@ -1,6 +1,7 @@
 // What this app shares with the phone, per server (`hollr gate shared`): seen / dismissed / unread results,
-// hidden long runs, "Meine Sitzungen" and the dragged order of spaces, worktrees and tabs. The server keeps it, so
-// both apps show the same; its live feed says `shared` when another device changed it (listenFeeds loads again).
+// hidden long runs, "Meine Sitzungen", the dragged order of spaces, worktrees and tabs, and pinned / renamed chats.
+// The server keeps it, so both apps show the same; its live feed says `shared` when another device changed it
+// (listenFeeds loads again).
 // Changes show right away and are sent as a patch; a failed one is taken back. A server whose Hollr doesn't know
 // `shared` yet gets a doc that lives in memory only.
 import { gate } from "./api";

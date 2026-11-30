@@ -20,6 +20,10 @@ struct SharedState: Codable, Equatable {
     var worktreeOrder: [String: [String]] = [:]
     /// space → its tab ids in dragged order
     var tabOrder: [String: [String]] = [:]
+    /// pinned chats (`gate chats` ids), newest pin first
+    var chatPins: [String] = []
+    /// chat id → the title given with „Umbenennen“ (instead of omp's)
+    var chatTitles: [String: String] = [:]
 
     init(mySessions: [String] = []) {
         self.mySessions = mySessions
@@ -35,6 +39,8 @@ struct SharedState: Codable, Equatable {
         spaceOrder = try c.decodeIfPresent([String].self, forKey: .spaceOrder) ?? []
         worktreeOrder = try c.decodeIfPresent([String: [String]].self, forKey: .worktreeOrder) ?? [:]
         tabOrder = try c.decodeIfPresent([String: [String]].self, forKey: .tabOrder) ?? [:]
+        chatPins = try c.decodeIfPresent([String].self, forKey: .chatPins) ?? []
+        chatTitles = try c.decodeIfPresent([String: String].self, forKey: .chatTitles) ?? [:]
     }
 
     /// The doc after `changes`, applied like the server does (so the optimistic state matches its answer).
@@ -51,6 +57,7 @@ struct SharedState: Codable, Equatable {
             switch key {
             case "mySessions": mySessions = value.ids ?? []
             case "spaceOrder": spaceOrder = value.ids ?? []
+            case "chatPins": chatPins = value.ids ?? []
             default: break
             }
             return
@@ -62,6 +69,7 @@ struct SharedState: Codable, Equatable {
         case "unread": unread[entry] = value == .flag ? true : nil
         case "worktreeOrder": worktreeOrder[entry] = value.ids
         case "tabOrder": tabOrder[entry] = value.ids
+        case "chatTitles": chatTitles[entry] = value.text
         default: break
         }
     }
@@ -71,7 +79,7 @@ struct SharedState: Codable, Equatable {
 /// (or empties the list).
 struct SharedChange: Equatable {
     enum Value: Equatable {
-        case number(Double), flag, ids([String]), remove
+        case number(Double), flag, ids([String]), text(String), remove
 
         var number: Double? {
             if case let .number(n) = self { return n }
@@ -85,11 +93,19 @@ struct SharedChange: Equatable {
             return list.filter { once.insert($0).inserted }
         }
 
+        /// like the server: trimmed, nil when nothing is left
+        var text: String? {
+            guard case let .text(raw) = self else { return nil }
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
         var json: Any {
             switch self {
             case let .number(n): return n
             case .flag: return true
             case let .ids(list): return list
+            case let .text(text): return text
             case .remove: return NSNull()
             }
         }
@@ -109,6 +125,13 @@ struct SharedChange: Equatable {
     /// dragged order of a repo's worktrees
     static func worktreeOrder(_ repo: String, _ ids: [String]) -> SharedChange {
         SharedChange(path: ["worktreeOrder", repo], value: .ids(ids))
+    }
+    /// pinned chats, newest pin first
+    static func chatPins(_ ids: [String]) -> SharedChange { SharedChange(path: ["chatPins"], value: .ids(ids)) }
+    /// a chat's own title; nil (or only blanks) goes back to omp's
+    static func chatTitle(_ id: String, _ title: String?) -> SharedChange {
+        let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return SharedChange(path: ["chatTitles", id], value: trimmed.isEmpty ? .remove : .text(trimmed))
     }
 }
 

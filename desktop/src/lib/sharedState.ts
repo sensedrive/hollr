@@ -19,6 +19,10 @@ export interface SharedState {
   worktreeOrder: Record<string, string[]>;
   /** space → its tab ids in dragged order */
   tabOrder: Record<string, string[]>;
+  /** pinned chat ids (`hollr gate chats`), newest pin first */
+  chatPins: string[];
+  /** chat id → its own title (instead of omp's) */
+  chatTitles: Record<string, string>;
 }
 
 export type SharedKey = keyof SharedState;
@@ -32,8 +36,10 @@ export interface SharedChange {
 /** "Meine Sitzungen" keeps this many */
 export const MY_SESSIONS_MAX = 60;
 
-const LISTS = new Set<SharedKey>(["mySessions", "spaceOrder"]);
-const KEYS: SharedKey[] = ["seen", "dismissed", "unread", "hiddenLong", "mySessions", "spaceOrder", "worktreeOrder", "tabOrder"];
+const LISTS = new Set<SharedKey>(["mySessions", "spaceOrder", "chatPins"]);
+const KEYS: SharedKey[] = [
+  "seen", "dismissed", "unread", "hiddenLong", "mySessions", "spaceOrder", "worktreeOrder", "tabOrder", "chatPins", "chatTitles",
+];
 
 export const emptyShared = (): SharedState => ({
   seen: {},
@@ -44,6 +50,8 @@ export const emptyShared = (): SharedState => ({
   spaceOrder: [],
   worktreeOrder: {},
   tabOrder: {},
+  chatPins: [],
+  chatTitles: {},
 });
 
 const isMap = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -62,7 +70,10 @@ export function normalize(raw: unknown): SharedState {
     if (!isMap(v)) continue;
     const map = out[key] as Record<string, unknown>;
     for (const [k, x] of Object.entries(v)) {
-      const ok = key === "unread" ? x === true : key === "worktreeOrder" || key === "tabOrder" ? isIds(x) : typeof x === "number";
+      const ok = key === "unread" ? x === true
+        : key === "worktreeOrder" || key === "tabOrder" ? isIds(x)
+        : key === "chatTitles" ? typeof x === "string"
+        : typeof x === "number";
       if (ok) map[k] = x;
     }
   }

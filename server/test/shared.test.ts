@@ -80,3 +80,17 @@ test("bad changes are refused before anything is written", () => {
     w1: ["w3", "w2"],
   });
 });
+
+test("pinned and renamed chats are kept for every device and survive closing panes; bad titles are refused", () => {
+  patchShared([
+    { path: ["chatPins"], value: ["c2", "c1", "c2"] },
+    { path: ["chatTitles", "c1"], value: "Rezepte" },
+  ]);
+  stampPanes(tree([["w1:p1", "idle"]]), 1000);
+  expect(loadShared().chatPins).toEqual(["c2", "c1"]);
+  expect(loadShared().chatTitles).toEqual({ c1: "Rezepte" });
+  for (const bad of ["", " Rezepte", "a\nb", "x".repeat(121), 5])
+    expect(() => patchShared([{ path: ["chatTitles", "c1"], value: bad }])).toThrow();
+  patchShared([{ path: ["chatTitles", "c1"], value: null }]);
+  expect(loadShared().chatTitles).toEqual({});
+});

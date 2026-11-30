@@ -106,6 +106,12 @@ extension Palette {
     }
 }
 
+/// Einstellungen' own navigation: the plugins, and one of them open
+enum SettingsRoute: Hashable {
+    case plugins
+    case plugin(PluginRoute)
+}
+
 struct PluginRoute: Hashable {
     let server: Server
     let plugin: PluginInfo
@@ -156,7 +162,7 @@ struct PluginsView: View {
             // ids unique in the whole List: the same plugin can be linked on several servers
             ForEach(plugins.map { PluginItem(id: "\(server.id.uuidString)|\($0.id)", plugin: $0) }) { item in
                 if item.plugin.error == nil {
-                    NavigationLink(value: PluginRoute(server: server, plugin: item.plugin)) { PluginRow(plugin: item.plugin) }
+                    NavigationLink(value: SettingsRoute.plugin(PluginRoute(server: server, plugin: item.plugin))) { PluginRow(plugin: item.plugin) }
                         .listRowBackground(Theme.card)
                 } else {
                     PluginRow(plugin: item.plugin).listRowBackground(Theme.card)
