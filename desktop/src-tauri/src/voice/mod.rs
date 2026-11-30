@@ -37,12 +37,22 @@ pub struct BrainContext {
     pub todo_done: u32,
     pub todo_total: u32,
     pub intent: Option<String>,
-    /// the open question with its options and the recommended one, as text
-    pub ask: Option<String>,
+    /// the open question(s) of omp, empty = none (SPEC §8.4)
+    pub ask: Vec<BrainQuestion>,
     /// omp's last answer, at most 1500 characters
     pub last_answer: Option<String>,
     /// other sessions: "title (status)"
     pub sessions: Vec<String>,
+}
+
+/// One open question of omp. Indexes are 0-based here like the server's ask; the model's `answer_question` tool
+/// counts from 1 (as spoken: "die zweite") and the brain converts.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct BrainQuestion {
+    pub question: String,
+    pub options: Vec<String>,
+    pub recommended: Option<u32>,
+    pub multi: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

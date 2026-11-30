@@ -123,7 +123,7 @@ Regeln (`fixtures/narration.json` mit Ereignisfolgen und erwarteten Ansagen):
 | Name | Argumente | Wirkung |
 |---|---|---|
 | `send_to_agent` | `text: string` | `prompt` an die aktuelle Sitzung (auch während omp arbeitet = Korrektur) |
-| `answer_question` | `picks: [{question: int, option?: int, text?: string}]` | `answer` auf die offene Rückfrage |
+| `answer_question` | `picks: [{question: int, option?: int, text?: string}]` – **ab 1 gezählt** (wie gesprochen) | `answer` auf die offene Rückfrage (das Gehirn rechnet auf 0-basiert um) |
 | `interrupt_agent` | – | `keys esc` |
 | `get_status` | – | aktueller Sitzungsstand als Text |
 | `read_answer` | `full: bool` | letzte Antwort (gekürzt oder ganz) |
@@ -138,8 +138,10 @@ bittet um mehr.
 - `isTurnComplete(text, lang) → bool` (§3), Zeitlimit 400 ms.
 - `narrate(step, lang) → string` (§6), ein kurzer Satz.
 - `summarize(answer, length: short|medium, lang) → string` – short 1–3 Sätze, medium 4–6.
-- Rückfrage beantworten: Frage(n) vorlesen mit Optionen und Empfehlung; Antwort → `answer_question` über das Modell;
-  vor dem Absenden bei mehreren Fragen eine Wiederholung („Also: 1 – Variante A, 2 – wie empfohlen. Passt?“).
+- Rückfrage beantworten: Die offene Rückfrage steht **strukturiert** im Kontext (`ask: [{question, options,
+  recommended?, multi}]`, 0-basiert). Frage(n) vorlesen mit Optionen und Empfehlung; Antwort → `answer_question`.
+  Bei mehreren Fragen hält das Gehirn die Auswahl zurück, wiederholt („Also: 1 – Variante A, 2 – wie empfohlen.
+  Passt?“) und sendet erst nach einem Ja.
 
 ## 9. Sprache
 
