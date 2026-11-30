@@ -35,10 +35,17 @@
   let phase = $state<TermPhase>({ kind: "connecting" });
   let focused = $state(false);
   let term: Terminal | undefined;
-  // the app's palette, also when it changes later (system light/dark, Settings › Design)
+  // the app's palette, also when it changes later (system light/dark, Settings › Design). omp draws with its dark
+  // theme's own 24-bit colours (the pane is the same one herdr shows in your terminal): on a light background xterm
+  // darkens text that would be too faint – light green, grey paths, typed input – and leaves dark blocks readable
+  const contrast = (dark: boolean) => (dark ? 1 : 4.5);
   $effect(() => {
     const theme = terminalTheme(palette.current);
-    if (term) term.options.theme = theme;
+    const min = contrast(palette.current.dark);
+    if (term) {
+      term.options.theme = theme;
+      term.options.minimumContrastRatio = min;
+    }
   });
   let session: TermSession | undefined;
   /** the pane's repo / JIRA project: which `#123` and `TENDR-1` are links */
@@ -138,6 +145,7 @@
         // ⌥-click would otherwise move the prompt cursor with arrow keys
         altClickMovesCursor: false,
         theme: terminalTheme(palette.current),
+        minimumContrastRatio: contrast(palette.current.dark),
         // `x.unicode` (the character width table below) is proposed API
         allowProposedApi: true,
         // OSC 8 hyperlinks
