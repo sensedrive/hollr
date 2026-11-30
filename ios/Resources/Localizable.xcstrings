@@ -10146,6 +10146,166 @@
           }
         }
       }
+    },
+    "Deutsch und Englisch (dazu Französisch, Spanisch, Portugiesisch) – empfohlen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "German and English (plus French, Spanish, Portuguese) – recommended"
+          }
+        }
+      }
+    },
+    "Nur Deutsch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "German only"
+          }
+        }
+      }
+    },
+    "Nur Englisch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "English only"
+          }
+        }
+      }
+    },
+    "Unerwarteter Eintrag im Modell-Manifest: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unexpected entry in the model manifest: %@"
+          }
+        }
+      }
+    },
+    "Das Modell im Registry hat keine Gewichte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model in the registry has no weights"
+          }
+        }
+      }
+    },
+    "Das Modell im Registry ist unvollständig (config.json / tokenizer.json fehlen)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model in the registry is incomplete (config.json / tokenizer.json missing)"
+          }
+        }
+      }
+    },
+    "Datei nicht gefunden (404)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File not found (404)"
+          }
+        }
+      }
+    },
+    "Download fehlgeschlagen: HTTP %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download failed: HTTP %lld"
+          }
+        }
+      }
+    },
+    "Download beschädigt (Prüfsumme stimmt nicht)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download corrupted (checksum mismatch)"
+          }
+        }
+      }
+    },
+    "Modellteil %@ ist beschädigt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model part %@ is corrupted"
+          }
+        }
+      }
+    },
+    "Tensor %@ doppelt im Modell": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tensor %@ appears twice in the model"
+          }
+        }
+      }
+    },
+    "config.json ist beschädigt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.json is corrupted"
+          }
+        }
+      }
+    },
+    "Stimme (Phonon)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice (Phonon)"
+          }
+        }
+      }
+    },
+    "Gradiums Phonon spricht auf dem Gerät, ohne Netz. Ohne geladenes Modell spricht die Systemstimme.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gradium's Phonon speaks on the device, without a network. Without a downloaded model the system voice speaks."
+          }
+        }
+      }
+    },
+    "Phonon ist fehlgeschlagen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phonon failed."
+          }
+        }
+      }
+    },
+    "Die Systemstimme hat nichts gesprochen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The system voice produced no speech."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -51,6 +51,10 @@ targets:
       - package: MarkdownUI
       - package: WhisperKit
       - package: FluidAudio
+      # Phonon (on-device speech, Voice/PhononEngine.swift): the Rust crate desktop/phonon-core, built by the
+      # scheme's pre-action below
+      - framework: Frameworks/PhononCore.xcframework
+        embed: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.hollr.ios
@@ -145,5 +149,12 @@ schemes:
       targets:
         Hollr: all
         HollrTests: [test]
+      # builds/refreshes PhononCore.xcframework (not in git) for this build's platform and architectures – cargo only
+      # compiles when the crate changed. A pre-action, not a build phase: Xcode reads the framework before the first
+      # build phase runs.
+      preActions:
+        - name: PhononCore
+          script: '"$SRCROOT/scripts/build-phonon.sh"'
+          settingsTarget: Hollr
     test:
       targets: [HollrTests]

@@ -1,4 +1,4 @@
-// Synthesizes text with Phonon through the same code as the app's read-aloud (speech.rs), into a WAV
+// Synthesizes text with Phonon through the same code as the app's read-aloud (phonon-core), into a WAV
 // file instead of the speaker. Downloads the model from Ollama's registry on first use.
 //   cargo run --release --example speak -- "<text>" [lang=de] [model=phonon-40m-multilingual] [speed=1] [out=speech.wav] [voice] [speech dir]
 // Speech dir defaults to the app's (`~/Library/Application Support/app.hollr.desktop/speech` on macOS).
@@ -8,7 +8,6 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use anyhow::{Result, bail};
-use hollr_desktop_lib::speech;
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -19,24 +18,24 @@ fn main() -> Result<()> {
     let voice = args.get(5).filter(|v| !v.is_empty()).cloned();
     let dir = args.get(6).map(PathBuf::from).unwrap_or_else(|| dirs::data_dir().expect("data dir").join("app.hollr.desktop").join("speech"));
 
-    let path = speech::model_dir(&dir, &model)?;
-    if !speech::local_models(&dir).iter().any(|m| m.id == model) {
-        eprintln!("downloading {} …", speech::model_page(&model));
+    let path = phonon_core::model_dir(&dir, &model)?;
+    if !phonon_core::local_models(&dir).iter().any(|m| m.id == model) {
+        eprintln!("downloading {} …", phonon_core::model_page(&model));
         let t = Instant::now();
-        speech::download_model(&dir, &model, &AtomicBool::new(false), |p| {
+        phonon_core::download_model(&dir, &model, &AtomicBool::new(false), |p| {
             eprint!("\r{:5.1} %", p * 100.0);
             let _ = std::io::stderr().flush();
         })?;
         eprintln!("\ndownloaded in {:.1} s", t.elapsed().as_secs_f64());
     }
-    if let Some(m) = speech::local_models(&dir).iter().find(|m| m.id == model) {
+    if let Some(m) = phonon_core::local_models(&dir).iter().find(|m| m.id == model) {
         eprintln!("{}: {} bytes, {:?}, {}", m.id, m.bytes, m.languages, m.attribution.as_deref().unwrap_or("no licence file"));
     }
     let t = Instant::now();
-    let synth = speech::load(&path, speed)?;
+    let synth = phonon_core::load(&path, speed)?;
     let loaded = t.elapsed();
     let t = Instant::now();
-    let (chunks, warning) = speech::stream(&synth, &dir, text, &lang, voice.as_deref())?;
+    let (chunks, warning) = phonon_core::stream(&synth, &dir, text, &lang, voice.as_deref())?;
     if let Some(w) = warning {
         eprintln!("warning: {w}");
     }
@@ -55,6 +54,11 @@ fn main() -> Result<()> {
         first.unwrap_or_default().as_secs_f64() * 1000.0,
         t.elapsed().as_secs_f64() * 1000.0
     );
-    ptts::wav::write_wav_file(&out, &pcm, rate)?;
+    let spec = hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
+    let mut wav = hound::WavWriter::create(&out, spec)?;
+    for s in pcm {
+        wav.write_sample(s)?;
+    }
+    wav.finalize()?;
     Ok(())
 }

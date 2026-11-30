@@ -1,0 +1,4 @@
+module PhononCore {
+    header "phonon_core.h"
+    export *
+}

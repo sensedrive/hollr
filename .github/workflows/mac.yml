@@ -6,7 +6,7 @@ on:
     tags: ["v*"]
     # build every change to the app on main too: a broken Mac build shows up before the release
     branches: [main]
-    paths: ["ios/**", ".github/workflows/mac.yml"]
+    paths: ["ios/**", "desktop/phonon-core/**", ".github/workflows/mac.yml"]
   workflow_dispatch:
 
 jobs:
@@ -25,6 +25,13 @@ jobs:
           sudo xcode-select -s "$XC"
           xcodebuild -version
       - run: brew install xcodegen
+      # the app links PhononCore.xcframework, which its build compiles from desktop/phonon-core (ios/scripts/build-phonon.sh)
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.arch == 'arm64' && 'aarch64-apple-ios-macabi' || 'x86_64-apple-ios-macabi' }}" }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "desktop/src-tauri -> target"
+          key: ios-${{ matrix.arch }}
       - uses: actions/cache@v4
         with:
           path: ios/build/dd-${{ matrix.arch }}/SourcePackages
