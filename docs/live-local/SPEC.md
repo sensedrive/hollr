@@ -32,7 +32,7 @@ speaking|waiting|acknowledging ──bargeIn──▶ interrupted ──▶ list
 | `duckDeadlineMs` | 200 | Ausgabe wird spätestens so lange nach Stimmbeginn leiser (Abnahme) |
 | `duckGainDb` | -18 | Absenkung beim Verdacht auf Dazwischensprechen |
 | `bargeConfirmMs` | 350 | Sprechdauer, ab der erkannte Worte als Dazwischensprechen gelten |
-| `brainFirstAnswerMs` | 1500 | erste inhaltliche Antwort spätestens (Abnahme) |
+| `brainFirstAnswerMs` | 1500 / 2500 | Antwort des Modells spätestens: Aktion (weitergeben, stoppen, beantworten) / Antwort in Worten (Abnahme; der Füllsatz überbrückt) |
 | `narrationMinGapMs` | 15000 | Mindestabstand zweier Zwischenstände |
 | `narrationStillMs` | 30000 | ohne neuen Schritt so lange → „Dauert noch etwas.“ (einmal je Schritt) |
 | `autoEndIdleMs` | 300000 | ohne Sprechen und ohne Arbeit von omp → Gespräch endet mit Ansage |
@@ -106,7 +106,8 @@ Regeln (`fixtures/narration.json` mit Ereignisfolgen und erwarteten Ansagen):
 ## 8. Modell („Gehirn“)
 
 ### 8.1 Plattformen
-- iOS 26 / macOS 26 mit Apple Intelligence: Foundation Models (`LanguageModelSession` mit `Tool`s).
+- iOS 27 / macOS 27 mit Apple Intelligence: Foundation Models (`LanguageModelSession` mit `Tool`s, Werkzeugaufruf
+  erzwungen). Unter 27 lässt sich der Werkzeugaufruf nicht erzwingen und das Routing ist unzuverlässig – dort `/live`.
 - Desktop macOS: dasselbe über das Hilfsprogramm `hollr-voice` (§10).
 - Desktop Linux: llama.cpp, Qwen3-4B-Instruct Q4 GGUF, Werkzeugaufrufe im Qwen-Format.
 - Nicht verfügbar → der lokale Modus wird nicht angeboten, `/live` wie heute.
