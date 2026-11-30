@@ -199,28 +199,9 @@ private struct AgentConversation: View {
         // keyed: omp started in a plain shell pane (or left it) switches between stream and history polling –
         // a task that had returned early never streamed the new omp chat
         .task(id: session.usesTimeline) {
-            // omp: the chat streams in (`gate follow`); older servers are polled
+            // omp: the chat streams in (`gate follow`, older servers are polled) – the same stream as a conversation's
             guard session.usesTimeline else { return }
-            var failures = 0
-            while !Task.isCancelled {
-                // not from the background: a connection made there is dead when the app comes back
-                await NetworkWatch.shared.untilActive()
-                let started = Date()
-                guard await session.follow() else {
-                    // server without `follow`: poll like before
-                    while !Task.isCancelled {
-                        await session.loadTimeline()
-                        await session.waitForPoll()
-                    }
-                    return
-                }
-                // the stream ended (network, pane gone, gap): reconnect, slower when it keeps failing –
-                // at once when the network changed (Tailscale back, Wi-Fi ↔ mobile)
-                failures = Date().timeIntervalSince(started) > 30 ? 0 : failures + 1
-                let network = NetworkWatch.shared.generation
-                await NetworkWatch.shared.pause(min(Double(failures) * 2, 15))
-                if NetworkWatch.shared.generation != network { failures = 0 }
-            }
+            await session.keepFollowing()
         }
         .task {
             // other agents' history, and the terminal screen while one waits for you

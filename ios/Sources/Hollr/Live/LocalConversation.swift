@@ -18,6 +18,18 @@ enum LiveSettings {
     /// the agent id the last conversation was bound to (the Chats tab's „Sprechen“ starts there)
     static let lastSessionKey = "live.lastSession"
 
+    /// the Phonon voice for `language` ("" = the model's default for it)
+    static func voiceKey(_ language: VoiceLanguage) -> String { "live.voice.\(language.rawValue)" }
+
+    /// the chosen Phonon voices (SpeechOut.voices)
+    static var voices: [VoiceLanguage: String] {
+        var out: [VoiceLanguage: String] = [:]
+        for language in VoiceLanguage.allCases {
+            if let name = UserDefaults.standard.string(forKey: voiceKey(language)), !name.isEmpty { out[language] = name }
+        }
+        return out
+    }
+
     static var mode: Mode { Mode(rawValue: UserDefaults.standard.string(forKey: modeKey) ?? "") ?? .local }
 
     @MainActor
@@ -36,15 +48,17 @@ enum LiveSettings {
         return Float(stored)
     }
 
-    /// Why the local conversation can't run here; nil = it can. Before iOS/macOS 27 the model's tool calls can't be
-    /// forced and routing is unreliable (SPEC §8.1) – /live stays.
+    /// Why the local conversation can't run here; nil = it can. LocalBrain decides what the platform allows (SPEC §8.1:
+    /// iOS/macOS 27 with Apple Intelligence) – /live stays otherwise.
     @MainActor
     static func unavailableReason(_ dictation: DictationSettings) -> String? {
-        guard #available(iOS 27.0, macCatalyst 27.0, *) else {
+        switch LocalBrain.unavailable {
+        case .system?:
             return String(localized: "Braucht iOS 27 bzw. macOS 27 mit Apple Intelligence.")
-        }
-        guard LocalBrain.isAvailable else {
+        case .model?:
             return String(localized: "Apple Intelligence ist aus oder noch nicht bereit (Systemeinstellungen › Apple Intelligence & Siri).")
+        case nil:
+            break
         }
         let parakeet = ParakeetCache.isDownloaded(dictation.parakeetModel)
         guard parakeet || DictationSettings.whisperFolder(dictation.whisperModel) != nil else {
@@ -77,6 +91,7 @@ enum LocalCall {
         let listener = Listener(settings: context.dictation, context: DictationContext(session: pane))
         let speech = SpeechOut(sink: listener.sink)
         speech.speed = LiveSettings.speed
+        speech.voices = LiveSettings.voices
         let host = AppConversationHost(herdr: context.herdr, store: context.store, sessions: sessions)
         return Conversation(pane: pane, listener: listener, speech: speech, brain: brain, host: host,
                             options: LiveSettings.options(context.dictation))
@@ -88,6 +103,43 @@ enum LocalCall {
             return
         }
         await conversation.start()
+    }
+
+    /// „Sprechen“ and the Action button without an agent: the session the last conversation was bound to, else the
+    /// newest open chat of the Chats tab; nil = none (a new chat then).
+    static func lastTarget(herdr: HerdrStore, servers: [Server]) -> AgentRef? {
+        if let last = UserDefaults.standard.string(forKey: LiveSettings.lastSessionKey),
+           let ref = herdr.ref(id: last, servers: servers), ref.pane.agent == "omp" { return ref }
+        let open = servers.flatMap { server in
+            (herdr.chats[server.id]?.chats ?? []).compactMap { chat in chat.pane.map { (at: chat.at, id: "\(server.id.uuidString)|\($0)") } }
+        }
+        return open.sorted { $0.at > $1.at }.lazy.compactMap { herdr.ref(id: $0.id, servers: servers) }.first { $0.pane.agent == "omp" }
+    }
+
+    /// A new omp chat in the Chats workspace – on `preferred`'s server, else the last one used there, else the first
+    /// that has one – once the tree lists it.
+    static func newChat(herdr: HerdrStore, servers: [Server], preferring preferred: String? = nil) async throws -> AgentRef {
+        let capable = servers.filter { herdr.chats[$0.id] != nil }
+        let last = UserDefaults.standard.string(forKey: "chats.server")
+        let chosen = preferred.flatMap { id in capable.first { id.hasPrefix($0.id.uuidString) } }
+            ?? capable.first { $0.id.uuidString == last } ?? capable.first
+        guard let server = chosen else {
+            throw ConversationError(String(localized: "Kein Server kann Chats öffnen – Hollr dort aktualisieren."))
+        }
+        let pane = try await HollrClient.newChatInChats(server)
+        await herdr.started(server, pane: pane)
+        return try await listed(server, pane: pane, herdr: herdr, servers: servers)
+    }
+
+    /// A pane that just opened, once the tree lists it.
+    static func listed(_ server: Server, pane: String, herdr: HerdrStore, servers: [Server]) async throws -> AgentRef {
+        let id = "\(server.id.uuidString)|\(pane)"
+        for _ in 0..<20 {
+            await herdr.refresh([server])
+            if let ref = herdr.ref(id: id, servers: servers) { return ref }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        throw ConversationError(String(localized: "Der neue Chat ist noch nicht da – gleich noch mal versuchen."))
     }
 }
 
@@ -124,7 +176,7 @@ final class AppConversationHost: ConversationHost {
     func open(_ session: VoiceSession) async throws -> ConversationPane {
         if let past = parseChat(session.id) {
             let pane = try await HollrClient.resumeChat(past.server, id: past.chat)
-            return try await ready(past.server, pane: pane)
+            return agentSessions.session(for: try await LocalCall.listed(past.server, pane: pane, herdr: herdr, servers: store.servers))
         }
         guard let ref = herdr.ref(id: session.id, servers: store.servers) else {
             throw ConversationError(String(localized: "Die Sitzung gibt es nicht mehr."))
@@ -133,14 +185,7 @@ final class AppConversationHost: ConversationHost {
     }
 
     func newChat(near pane: ConversationPane) async throws -> ConversationPane {
-        // the bound session's server, else the first that has chats
-        let capable = store.servers.filter { herdr.chats[$0.id] != nil }
-        guard let server = capable.first(where: { pane.id.hasPrefix($0.id.uuidString) }) ?? capable.first else {
-            throw ConversationError(String(localized: "Kein Server kann Chats öffnen – Hollr dort aktualisieren."))
-        }
-        let created = try await HollrClient.newChatInChats(server)
-        await herdr.started(server, pane: created)
-        return try await ready(server, pane: created)
+        agentSessions.session(for: try await LocalCall.newChat(herdr: herdr, servers: store.servers, preferring: pane.id))
     }
 
     func timeline(of session: VoiceSession) async -> Timeline? {
@@ -151,17 +196,6 @@ final class AppConversationHost: ConversationHost {
 
     func bound(_ pane: ConversationPane) {
         UserDefaults.standard.set(pane.id, forKey: LiveSettings.lastSessionKey)
-    }
-
-    /// The session of a pane that just opened, once the tree lists it.
-    private func ready(_ server: Server, pane: String) async throws -> ConversationPane {
-        let id = "\(server.id.uuidString)|\(pane)"
-        for _ in 0..<20 {
-            await herdr.refresh([server])
-            if let ref = herdr.ref(id: id, servers: store.servers) { return agentSessions.session(for: ref) }
-            try await Task.sleep(for: .milliseconds(300))
-        }
-        throw ConversationError(String(localized: "Der neue Chat ist noch nicht da – gleich noch mal versuchen."))
     }
 
     private static func chatKey(_ server: Server, _ chat: String) -> String { "chat|\(server.id.uuidString)|\(chat)" }

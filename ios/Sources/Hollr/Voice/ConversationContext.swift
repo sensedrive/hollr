@@ -91,7 +91,7 @@ enum ConversationContext {
         let missing = out.indices.filter { out[$0].options.isEmpty && out[$0].text.isEmpty }.map { $0 + 1 }
         guard missing.isEmpty else {
             let list = missing.map(String.init).joined(separator: ", ")
-            throw ConversationError(language == .de ? "Frage \(list) ist noch offen." : "Question \(list) is still open.")
+            throw ConversationError(Phrase.questionsOpen.text(Conversation.brainLanguage(language), list))
         }
         return out
     }

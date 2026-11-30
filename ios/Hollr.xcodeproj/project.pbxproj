@@ -84,6 +84,7 @@
 		7FEFCF27BF04D32BC74438D3 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9ABBE520DEF8D78F79A9E5F6 /* SettingsView.swift */; };
 		803D6476F6760DA7C5D5DFFD /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 9187047D32EDFD713E43E6A8 /* Localizable.xcstrings */; };
 		818CFA492AACF2673D190F1B /* ChatIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59E01882A33F02DB05802843 /* ChatIndex.swift */; };
+		82D1761002238E860788E27A /* Phrases.swift in Sources */ = {isa = PBXBuildFile; fileRef = D34D6D09BAF7683E804C1990 /* Phrases.swift */; };
 		831DF3CFA3E88A34A57DA0F3 /* TimelineViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C577BF328A3A26A824FF673 /* TimelineViews.swift */; };
 		856F4B68158DCDED6DE454D9 /* AgentActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06AF766E32AE6F1D0411CDCE /* AgentActivity.swift */; };
 		88B77F3C1A3089D625984951 /* EchoGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87A4726E4046C0AE1C1B4778 /* EchoGuard.swift */; };
@@ -328,6 +329,7 @@
 		CFCC6225238A5F43D225C929 /* DictationPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationPipeline.swift; sourceTree = "<group>"; };
 		CFD0AF2665A02292636F1A65 /* Spaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spaces.swift; sourceTree = "<group>"; };
 		D070D46F5A2366A336F5D42E /* HollrShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = HollrShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D34D6D09BAF7683E804C1990 /* Phrases.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Phrases.swift; sourceTree = "<group>"; };
 		D9282DC6EBB1B873FF04FE8C /* GrillLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrillLink.swift; sourceTree = "<group>"; };
 		DA4B6116C23D43D57F42D49E /* TextScale.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextScale.swift; sourceTree = "<group>"; };
 		DC6343D22D7A9F39BAC1D58C /* GrillLabelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrillLabelTests.swift; sourceTree = "<group>"; };
@@ -727,6 +729,7 @@
 				F9C4E63DE39447D5FFBE763E /* BrainPrompt.swift */,
 				593EF5F2C52E591394A5E029 /* BrainText.swift */,
 				9EC41CE5791A0455290C81C6 /* BrainTypes.swift */,
+				D34D6D09BAF7683E804C1990 /* Phrases.swift */,
 			);
 			path = Brain;
 			sourceTree = "<group>";
@@ -1078,6 +1081,7 @@
 				B620A01CD00034896DD9145B /* PaneLinks.swift in Sources */,
 				030E256C23E4D95B7314D3D9 /* PhononEngine.swift in Sources */,
 				26EBB08E2E3367DFDAA36F62 /* PhononModels.swift in Sources */,
+				82D1761002238E860788E27A /* Phrases.swift in Sources */,
 				25F1AA75A5DA3F6D797DFF57 /* PluginsView.swift in Sources */,
 				38AD2951853D3F540A6121F9 /* PushKey.swift in Sources */,
 				FD1E609FF71265AEA685CC6B /* PushManager.swift in Sources */,

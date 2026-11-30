@@ -21,6 +21,12 @@ final class ConversationAudio: VoiceAudioSink, @unchecked Sendable {
 
     /// processing thread: one 20 ms microphone frame, 16 kHz mono, echo cancelled – set before `start`
     var onFrame: (([Float]) -> Void)?
+    /// main thread: the engine couldn't be brought back after a reset or a failed restart – the conversation is over
+    var onFailure: ((String) -> Void)?
+
+    /// engines running on the main thread's count: the shared audio session is given back only by the last one, so a
+    /// test page stopping can't deactivate a running conversation's session
+    private static var running = 0
 
     private var engine = AVAudioEngine()
     private let playFormat = AVAudioFormat(standardFormatWithSampleRate: playRate, channels: 1)!
@@ -55,11 +61,13 @@ final class ConversationAudio: VoiceAudioSink, @unchecked Sendable {
     func start() throws {
         VoiceIO.prepareSession()
         active = true
+        Self.running += 1
         startProcessor()
         do {
             try buildAndStart()
         } catch {
             active = false
+            Self.running -= 1
             stopProcessor()
             throw error
         }
@@ -74,7 +82,9 @@ final class ConversationAudio: VoiceAudioSink, @unchecked Sendable {
     }
 
     func stop() {
+        guard active else { return }
         active = false
+        Self.running -= 1
         watchdog?.invalidate()
         watchdog = nil
         for o in observers { NotificationCenter.default.removeObserver(o) }
@@ -82,7 +92,12 @@ final class ConversationAudio: VoiceAudioSink, @unchecked Sendable {
         teardownEngine()
         stopProcessor()
         flush()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        guard Self.running == 0 else { return }
+        do {
+            try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        } catch {
+            HollrLog.error("conversation audio: deactivating the session failed \(error)")
+        }
     }
 
     // MARK: VoiceAudioSink
@@ -189,7 +204,7 @@ final class ConversationAudio: VoiceAudioSink, @unchecked Sendable {
                 guard let self, self.active else { return }
                 HollrLog.info("conversation audio: media services reset – rebuilding")
                 self.teardownEngine()
-                try? self.buildAndStart()
+                self.rebuild()
             },
         ]
     }
@@ -199,7 +214,11 @@ final class ConversationAudio: VoiceAudioSink, @unchecked Sendable {
         restarting = true
         lastRestart = Date()
         defer { restarting = false }
-        try? AVAudioSession.sharedInstance().setActive(true)
+        do {
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            HollrLog.error("conversation audio: activating the session failed \(error)")
+        }
         // same engine: voice processing stays configured (rebuilding re-triggers the change); the input may have
         // a new rate now (AirPods' headset mic), so the sink is connected again with it
         let input = engine.inputNode
@@ -217,7 +236,17 @@ final class ConversationAudio: VoiceAudioSink, @unchecked Sendable {
         } catch {
             HollrLog.error("conversation audio: restart failed \(error) – rebuilding")
             teardownEngine()
-            try? buildAndStart()
+            rebuild()
+        }
+    }
+
+    /// A fresh engine after a reset or a failed restart; when even that fails the conversation can't go on.
+    private func rebuild() {
+        do {
+            try buildAndStart()
+        } catch {
+            HollrLog.error("conversation audio: rebuild failed \(error)")
+            onFailure?(String(localized: "Audio ließ sich nicht wieder starten: \(error.localizedDescription)"))
         }
     }
 

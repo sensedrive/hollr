@@ -31,7 +31,7 @@ enum Tips {
         Tip(id: "review", icon: "checkmark.circle", title: String(localized: "Änderungen prüfen"),
             text: String(localized: "Git › Änderungen: nach rechts wischen zum Stagen, nach links zum Verwerfen oder Kommentieren. Unten: Commit, Push, PR."), since: 39),
         Tip(id: "widgets", icon: "square.grid.2x2", title: String(localized: "Widgets und Siri"),
-            text: String(localized: "Widgets „Agents“ und „Limits“ für Home- und Sperrbildschirm. „Frag … in Hollr“ und „Live starten“ auch auf der Action-Taste."), since: 39),
+            text: String(localized: "Widgets „Agents“ und „Limits“ für Home- und Sperrbildschirm. „Frag … in Hollr“ und „Gespräch starten“ auch auf der Action-Taste."), since: 39),
         Tip(id: "setup", icon: "checklist", title: String(localized: "Einrichtung prüfen"),
             text: String(localized: "Einstellungen › Server & Geräte › Server: was noch fehlt, mit „Installieren“, „Neu starten“ oder „Push einrichten“."), since: 40),
         Tip(id: "dictate", icon: "mic", title: String(localized: "Diktieren"),

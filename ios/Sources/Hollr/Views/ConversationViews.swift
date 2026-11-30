@@ -190,6 +190,7 @@ struct LiveSettingsView: View {
 
     private var voiceSection: some View {
         Section {
+            ForEach(VoiceLanguage.allCases, id: \.self) { VoicePicker(language: $0) }
             HStack(spacing: Gap.m) {
                 Label("Tempo", systemImage: "speedometer")
                 Slider(value: $speed, in: 0.8...1.4, step: 0.1)
@@ -200,6 +201,38 @@ struct LiveSettingsView: View {
             }
         } header: {
             SectionHeader(title: String(localized: "Sprechen"))
+        } footer: {
+            Text("Die Stimmen kommen mit dem Phonon-Modell der Sprache. Ohne Modell spricht die Systemstimme.")
+                .font(Typo.sm).foregroundStyle(Theme.dim)
+        }
+    }
+}
+
+/// The Phonon voice of one language (SPEC §11): the model's default or one of its voices of that language.
+private struct VoicePicker: View {
+    let language: VoiceLanguage
+    @AppStorage private var voice: String
+    private var models = PhononModels.shared
+
+    init(language: VoiceLanguage) {
+        self.language = language
+        _voice = AppStorage(wrappedValue: "", LiveSettings.voiceKey(language))
+    }
+
+    var body: some View {
+        // read for observation: a download or delete changes which voices there are
+        let _ = models.revision
+        let voices = models.voices(for: language)
+        let title = language == .de ? String(localized: "Stimme Deutsch") : String(localized: "Stimme Englisch")
+        if voices.isEmpty {
+            LabeledContent(title) {
+                Text("Systemstimme").foregroundStyle(Theme.muted)
+            }
+        } else {
+            Picker(title, selection: $voice) {
+                Text("Standard").tag("")
+                ForEach(voices) { Text(verbatim: $0.name).tag($0.name) }
+            }
         }
     }
 }

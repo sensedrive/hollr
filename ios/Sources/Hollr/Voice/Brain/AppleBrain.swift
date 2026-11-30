@@ -6,17 +6,26 @@ import FoundationModels
 /// The on-device brain where the platform has one – the app and the desktop helper ask here instead of repeating the
 /// availability checks.
 enum LocalBrain {
-    /// iOS/macOS 26 with Apple Intelligence on and German and English supported (SPEC §8.1)
-    static var isAvailable: Bool {
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, macOS 26.0, *) { return AppleBrain.isAvailable }
-        #endif
-        return false
+    enum Unavailable: Equatable {
+        /// before iOS/macOS 27 the tool call can't be forced and routing is unreliable (SPEC §8.1): /live stays
+        case system
+        /// Apple Intelligence is off, not ready, or doesn't speak German and English
+        case model
     }
+
+    /// nil = the local model can run (iOS/macOS 27 with Apple Intelligence, German and English)
+    static var unavailable: Unavailable? {
+        #if canImport(FoundationModels)
+        if #available(iOS 27.0, macOS 27.0, *) { return AppleBrain.isAvailable ? nil : .model }
+        #endif
+        return .system
+    }
+
+    static var isAvailable: Bool { unavailable == nil }
 
     static func make() -> (any VoiceBrain)? {
         #if canImport(FoundationModels)
-        if #available(iOS 26.0, macOS 26.0, *), AppleBrain.isAvailable { return AppleBrain() }
+        if #available(iOS 27.0, macOS 27.0, *), AppleBrain.isAvailable { return AppleBrain() }
         #endif
         return nil
     }
@@ -252,10 +261,21 @@ actor ToolDesk {
         throw Finished()
     }
 
+    /// A tool whose text Hollr reads as it is – the whole answer the user asked for, not two sentences of it.
+    func recite(_ body: @Sendable (BrainTools) async throws -> String) async throws -> String {
+        if let tools {
+            do {
+                ending = .say(try await body(tools))
+            } catch {
+                ending = .say(failure(error))
+            }
+        }
+        throw Finished()
+    }
+
     func answer(_ picks: [BrainPick]) async throws -> String {
-        let de = language == .de
         guard !ask.isEmpty else {
-            ending = .say(de ? "Es gibt gerade keine offene Rückfrage." : "There is no open question right now.")
+            ending = .say(Phrase.noOpenQuestion.text(language))
             throw Finished()
         }
         let valid = picks.map { pick -> BrainPick in
@@ -269,7 +289,7 @@ actor ToolDesk {
                 && (pick.option.map { ask[pick.question].options.indices.contains($0) } ?? !(pick.text ?? "").isEmpty)
         }
         guard !valid.isEmpty else {
-            ending = .say(de ? "Welche Option meinst du?" : "Which option do you mean?")
+            ending = .say(Phrase.whichOption.text(language))
             throw Finished()
         }
         if ask.count > 1, valid != confirming {
@@ -281,7 +301,7 @@ actor ToolDesk {
     }
 
     private func failure(_ error: Error) -> String {
-        (language == .de ? "Das hat nicht geklappt: " : "That didn't work: ") + error.localizedDescription
+        Phrase.failed.text(language, error.localizedDescription)
     }
 }
 
@@ -343,7 +363,7 @@ struct InterruptAgentTool: Tool {
     @Generable struct Arguments {}
 
     func call(arguments: Arguments) async throws -> String {
-        let closing = await desk.language == .de ? "Ich habe omp gestoppt." : "I stopped omp."
+        let closing = Phrase.stoppedOmp.text(await desk.language)
         return try await desk.act(closing: closing) { try await $0.interruptAgent() }
     }
 }
@@ -374,7 +394,9 @@ struct ReadAnswerTool: Tool {
 
     func call(arguments: Arguments) async throws -> String {
         let full = arguments.full
-        return try await desk.look { await $0.readAnswer(full: full) }
+        // the whole answer was asked for: read as it is, not put into two sentences
+        if full { return try await desk.recite { await $0.readAnswer(full: true) } }
+        return try await desk.look { await $0.readAnswer(full: false) }
     }
 }
 
