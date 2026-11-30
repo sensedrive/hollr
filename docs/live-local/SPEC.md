@@ -96,7 +96,10 @@ Regeln (`fixtures/narration.json` mit Ereignisfolgen und erwarteten Ansagen):
 ## 7. Dazwischensprechen
 
 1. Stimme erkannt (VAD) während Hollr spricht → sofort auf `duckGainDb` (≤ `duckDeadlineMs`).
-2. Innerhalb von `bargeConfirmMs` keine Worte erkannt → Lautstärke zurück, nichts passiert (Husten, Geräusch).
+2. Innerhalb von 1 s nach Stimmbeginn keine Worte erkannt → Lautstärke zurück, nichts passiert (Husten, Geräusch).
+   Worte lassen sich frühestens nach `bargeConfirmMs` Sprechen plus einer Erkennung bestätigen, daher 1 s.
+   Erkannte Worte, die Hollrs eigenem laufenden (oder ≤ 500 ms zuvor beendeten) Satz entsprechen, sind Echo und
+   werden verworfen.
 3. Worte erkannt → Ausgabe stoppen, Warteschlange leeren, gesprochenen Anteil merken (`SpokenProgress`:
    Äußerungs-Id und Anzahl gesprochener Zeichen). Das Modell bekommt beim nächsten Aufruf, was wirklich gehört wurde.
 4. Die neue Äußerung wird normal verarbeitet (§3, §4, Modell). Arbeitet omp gerade und ist die Äußerung kein
@@ -260,7 +263,8 @@ Zwischenstände an/aus, Zusammenfassung kurz/mittel, Füllsätze an/aus.
 ## 12. Sichtbarkeit und Daten
 
 Erkannte Nutzer-Sätze und gesprochene Hollr-Sätze erscheinen im Chat als eigene, abgesetzte Einträge, nur lokal
-auf dem Gerät (nicht Server, nicht omp). Audio wird nie gespeichert. Live-Leiste: `hört zu · denkt · wartet auf omp · spricht`.
+auf dem Gerät (nicht Server, nicht omp); die Bestätigungen (`ack_*`) erscheinen nicht. Audio wird nie gespeichert.
+Live-Leiste: `hört zu · denkt · wartet auf omp · spricht`.
 
 ## 13. Akku und Speicher
 
