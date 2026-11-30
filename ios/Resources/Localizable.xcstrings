@@ -10146,6 +10146,146 @@
           }
         }
       }
+    },
+    "Starten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        }
+      }
+    },
+    "Stoppen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        }
+      }
+    },
+    "Stumm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muted"
+          }
+        }
+      }
+    },
+    "Testton abspielen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play test tone"
+          }
+        }
+      }
+    },
+    "Ausgabe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Output"
+          }
+        }
+      }
+    },
+    "Sprich während des Testtons: Deine Stimme senkt ihn ab, erkannte Worte stoppen ihn.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Talk during the test tone: your voice lowers it, recognised words stop it."
+          }
+        }
+      }
+    },
+    "Stille → Satzende": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silence → end of turn"
+          }
+        }
+      }
+    },
+    "Stimme → Worte erkannt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice → words recognised"
+          }
+        }
+      }
+    },
+    "Absenken (Rampe)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ducking (ramp)"
+          }
+        }
+      }
+    },
+    "Testton gehört bis Stopp": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test tone heard until stop"
+          }
+        }
+      }
+    },
+    "Ereignisse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Events"
+          }
+        }
+      }
+    },
+    "Gesprächs-Test": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversation test"
+          }
+        }
+      }
+    },
+    "Kein Sprachmodell auf dem Gerät – Parakeet oder Whisper in Einstellungen › Sprache laden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No speech model on this device – download Parakeet or Whisper in Settings › Speech."
+          }
+        }
+      }
+    },
+    "Spracherkennung fehlgeschlagen: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speech recognition failed: %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
