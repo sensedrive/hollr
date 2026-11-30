@@ -44,6 +44,8 @@ speaking|waiting|acknowledging ──bargeIn──▶ interrupted ──▶ list
    - endet (nach Entfernen von Satzzeichen, klein geschrieben) auf ein **Fortsetzungswort** → unsicher.
    - sonst → sicher.
 2. Unsicher → das Modell entscheidet (`isTurnComplete`), höchstens 400 ms; Zeitüberschreitung = nicht fertig.
+   Die Äußerung bleibt im Listener offen, bis das Gespräch entscheidet: „fertig“ → `closeTurn()` (neue Äußerung
+   beginnt, kein weiteres Ende für diesen Text); spricht der Nutzer weiter, trägt das nächste Ende den ganzen Text.
 3. Spätestens nach `turnMaxSilenceMs` gilt jedes nicht-leere Satzende als sicher.
 
 Fortsetzungswörter: siehe `fixtures/turn-end.json` (`continuation`). Testfälle: `cases` (Text → `complete` | `uncertain` | `empty`).
