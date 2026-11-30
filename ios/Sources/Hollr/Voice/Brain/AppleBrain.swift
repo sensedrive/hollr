@@ -25,8 +25,16 @@ enum LocalBrain {
 #if canImport(FoundationModels)
 
 /// SPEC §8 with Apple's Foundation Models: one `LanguageModelSession` per utterance with the eight tools of §8.3.
-/// The session for the next call is built and prewarmed ahead, so instructions and tool schemas are processed
-/// before the user stops talking; the session state, history and utterance go into the prompt.
+///
+/// - One tool per utterance: a tool call ends the model's turn (`ToolDesk.Finished`). After sending, answering or
+///   stopping, the filler has already acknowledged it, so Hollr says a fixed sentence or nothing; after a look-up
+///   a second, tool-less session puts the result into words. Without this the second pass costs about a second, and
+///   with iOS/macOS 27's required tool calling the model would never stop calling tools.
+/// - From iOS/macOS 27 a tool call is required: the on-device model otherwise says "I'll pass it on" without doing it
+///   (eval: German tasks and question answers mostly missed). A status question goes through `get_status`.
+/// - The session for the next call is built and prewarmed after each call, so instructions and tool schemas are
+///   processed before the user speaks again – not during a call, where it would compete for the model. The session
+///   state, history and utterance go into the prompt.
 @available(iOS 26.0, macOS 26.0, *)
 actor AppleBrain: VoiceBrain {
     static var isAvailable: Bool {
@@ -51,13 +59,16 @@ actor AppleBrain: VoiceBrain {
 
     private var pending: Pending?
     private var spareTalk: [BrainLanguage: (LanguageModelSession, ToolDesk)] = [:]
-    private var spareTurn: [BrainLanguage: LanguageModelSession] = [:]
+    /// for putting a look-up into words
+    private var spareWords: [BrainLanguage: LanguageModelSession] = [:]
+    private var spareTurn: LanguageModelSession?
     private let greedy = GenerationOptions(samplingMode: .greedy)
 
     /// Loads the model and processes the fixed instructions for `language`; call when the conversation starts.
     func prewarm(language: BrainLanguage) {
         if spareTalk[language] == nil { spareTalk[language] = Self.talkSession(language) }
-        if spareTurn[language] == nil { spareTurn[language] = Self.turnSession(language) }
+        if spareWords[language] == nil { spareWords[language] = Self.wordsSession(language) }
+        if spareTurn == nil { spareTurn = Self.turnSession() }
     }
 
     // MARK: VoiceBrain
@@ -74,26 +85,48 @@ actor AppleBrain: VoiceBrain {
         }
 
         let (session, desk) = spareTalk.removeValue(forKey: language) ?? Self.talkSession(language)
-        spareTalk[language] = Self.talkSession(language)
+        defer { if spareTalk[language] == nil { spareTalk[language] = Self.talkSession(language) } }
         await desk.begin(tools: tools, language: language, ask: context.ask, confirming: confirming?.picks)
         let prompt = BrainText.prompt(utterance: utterance, context: context, memory: memory, language: language,
                                       awaitingConfirmation: confirming?.sentence)
-        let answer = try await session.respond(to: prompt, options: greedy).content
+        var options = greedy
+        if #available(iOS 27.0, macOS 27.0, *) {
+            options = GenerationOptions(samplingMode: .greedy, toolCallingMode: .required)
+        }
+        var answer = ""
+        do {
+            answer = try await session.respond(to: prompt, options: options).content
+        } catch let error as LanguageModelSession.ToolCallError where error.underlyingError is ToolDesk.Finished {
+            // a tool ended the turn, the desk knows how
+        }
         if let held = await desk.held {
             let sentence = BrainText.confirmation(held, ask: context.ask, language: language)
             pending = Pending(ask: context.ask, picks: held, sentence: sentence)
             return sentence
         }
-        // longer readings go through the "details" rule and summarize (SPEC §4, §8.4)
-        return BrainText.spoken(answer, maxSentences: 2)
+        switch await desk.ending {
+        case let .say(sentence):
+            return sentence
+        case let .phrase(result):
+            let words = spareWords.removeValue(forKey: language) ?? Self.wordsSession(language)
+            defer { if spareWords[language] == nil { spareWords[language] = Self.wordsSession(language) } }
+            let reply = try await words.respond(
+                to: BrainText.phrasePrompt(prompt, result: result, language: language), options: greedy)
+            return BrainText.spoken(reply.content, maxSentences: 2)
+        case nil:
+            // longer readings go through the "details" rule and summarize (SPEC §4, §8.4)
+            return BrainText.spoken(answer, maxSentences: 2)
+        }
     }
 
     func isTurnComplete(_ text: String, language: BrainLanguage) async -> Bool {
-        let session = spareTurn.removeValue(forKey: language) ?? Self.turnSession(language)
-        spareTurn[language] = Self.turnSession(language)
+        let session = spareTurn ?? Self.turnSession()
+        spareTurn = nil
+        defer { if spareTurn == nil { spareTurn = Self.turnSession() } }
         let options = greedy
         return await BrainDeadline.run(Self.turnDeadline, fallback: false) {
-            (try? await session.respond(to: text, generating: Bool.self, options: options).content) ?? false
+            let answer = try? await session.respond(to: text, generating: Bool.self, includeSchemaInPrompt: false, options: options)
+            return answer?.content ?? false
         }
     }
 
@@ -103,7 +136,7 @@ actor AppleBrain: VoiceBrain {
             ? "Du sagst in einem kurzen deutschen Satz, was der Programmier-Agent omp gerade tut, etwa „Er liest gerade die Seitenleiste.“ Er = omp. Nur dieser eine Satz, keine Pfade, kein Markdown."
             : "You say in one short English sentence what the coding agent omp is doing right now, like \"It's reading the sidebar.\" It = omp. Only that one sentence, no paths, no Markdown."
         var facts: [String] = []
-        if let phase = step.phase, !phase.isEmpty { facts.append((language == .de ? "Phase: " : "Phase: ") + phase) }
+        if let phase = step.phase, !phase.isEmpty { facts.append("Phase: " + phase) }
         if let intent = step.intent, !intent.isEmpty { facts.append((language == .de ? "Gerade: " : "Now: ") + intent) }
         let prompt = facts.joined(separator: "\n")
         let options = greedy
@@ -142,11 +175,21 @@ actor AppleBrain: VoiceBrain {
         return (session, desk)
     }
 
-    private static func turnSession(_ language: BrainLanguage) -> LanguageModelSession {
-        let instructions = language == .de
-            ? "Du bekommst den erkannten Text einer gesprochenen Äußerung an einen Programmier-Assistenten. Entscheide, ob der Sprecher fertig ist (true) oder mitten im Gedanken abbricht und gleich weiterredet (false). Ein vollständiger Auftrag, eine Frage oder eine kurze Antwort ist fertig; endet der Text auf ein Füllwort oder ein Bindewort, ist er nicht fertig."
-            : "You get the recognised text of a spoken utterance to a coding assistant. Decide whether the speaker is done (true) or broke off mid-thought and is about to continue (false). A complete task, a question or a short answer is done; text ending in a filler or a conjunction is not."
-        let session = LanguageModelSession(instructions: instructions)
+    private static func wordsSession(_ language: BrainLanguage) -> LanguageModelSession {
+        let session = LanguageModelSession(instructions: BrainText.rules(language))
+        session.prewarm()
+        return session
+    }
+
+    /// One instruction for both languages: the model judged German utterances better with English examples.
+    private static func turnSession() -> LanguageModelSession {
+        let session = LanguageModelSession(instructions: """
+            Decide whether the speaker has finished the utterance. false = it stops mid-sentence and something is \
+            missing (ends on and, or, with, for, the, um, äh, und, mit, die …). true = a complete request or question, \
+            even when it ends on "please"/"bitte".
+            Examples: "Bau die Liste mit" → false. "Mach das bitte" → true. "Ähm" → false. "Run the tests and" → false. \
+            "Run the tests please" → true.
+            """)
         session.prewarm()
         return session
     }
@@ -155,16 +198,27 @@ actor AppleBrain: VoiceBrain {
 // MARK: - Tools (SPEC §8.3)
 
 /// Where the tools of one session meet the conversation: the session is built ahead, the conversation's
-/// `BrainTools`, the language and the open question arrive with the utterance.
+/// `BrainTools`, the language and the open question arrive with the utterance. Every tool ends the model's turn.
 @available(iOS 26.0, macOS 26.0, *)
 actor ToolDesk {
+    /// Thrown by every tool: one tool per utterance, the desk decides what Hollr says.
+    struct Finished: Error {}
+
+    enum Ending: Sendable {
+        /// a fixed sentence (empty = nothing, the filler said it)
+        case say(String)
+        /// a look-up result the model puts into words
+        case phrase(String)
+    }
+
     private var tools: BrainTools?
     private(set) var language = BrainLanguage.de
-    private(set) var ask: [BrainQuestion] = []
+    private var ask: [BrainQuestion] = []
     /// answers read back last turn: the model repeating them is the yes
     private var confirming: [BrainPick]?
     /// answers to several questions that wait for a yes instead of going out
     private(set) var held: [BrainPick]?
+    private(set) var ending: Ending?
 
     func begin(tools: BrainTools, language: BrainLanguage, ask: [BrainQuestion], confirming: [BrainPick]?) {
         self.tools = tools
@@ -173,34 +227,61 @@ actor ToolDesk {
         self.confirming = confirming
     }
 
-    /// Runs a tool against the conversation; failures go back to the model as text so it can tell the user.
-    func run(_ body: @Sendable (BrainTools, BrainLanguage) async throws -> String) async -> String {
-        guard let tools else { return "" }
-        do {
-            return try await body(tools, language)
-        } catch {
-            return (language == .de ? "Fehler: " : "Error: ") + error.localizedDescription
+    /// A tool that changes something; Hollr then says `closing`.
+    func act(closing: String, _ body: @Sendable (BrainTools) async throws -> Void) async throws -> String {
+        if let tools {
+            do {
+                try await body(tools)
+                ending = .say(closing)
+            } catch {
+                ending = .say(failure(error))
+            }
         }
+        throw Finished()
     }
 
-    func answer(_ picks: [BrainPick]) async -> String {
+    /// A tool whose text the model then says in its own words.
+    func look(_ body: @Sendable (BrainTools) async throws -> String) async throws -> String {
+        if let tools {
+            do {
+                ending = .phrase(try await body(tools))
+            } catch {
+                ending = .say(failure(error))
+            }
+        }
+        throw Finished()
+    }
+
+    func answer(_ picks: [BrainPick]) async throws -> String {
         let de = language == .de
-        guard !ask.isEmpty else { return de ? "Es gibt keine offene Rückfrage." : "There is no open question." }
-        let valid = picks.filter { pick in
+        guard !ask.isEmpty else {
+            ending = .say(de ? "Es gibt gerade keine offene Rückfrage." : "There is no open question right now.")
+            throw Finished()
+        }
+        let valid = picks.map { pick -> BrainPick in
+            // the model often says the option in words, as text instead of or next to the number
+            guard let text = pick.text, ask.indices.contains(pick.question),
+                  let option = BrainText.option(for: text, in: ask[pick.question]),
+                  pick.option == nil || pick.option == option else { return pick }
+            return BrainPick(question: pick.question, option: option)
+        }.filter { pick in
             ask.indices.contains(pick.question)
                 && (pick.option.map { ask[pick.question].options.indices.contains($0) } ?? !(pick.text ?? "").isEmpty)
         }
         guard !valid.isEmpty else {
-            return de ? "Diese Frage oder Option gibt es nicht – frag kurz nach." : "That question or option does not exist – ask briefly."
+            ending = .say(de ? "Welche Option meinst du?" : "Which option do you mean?")
+            throw Finished()
         }
         if ask.count > 1, valid != confirming {
             held = valid
-            return de ? "Noch nicht gesendet: erst bestätigen lassen." : "Not sent yet: needs a yes first."
+            throw Finished()
         }
-        return await run { tools, _ in
-            try await tools.answerQuestion(valid)
-            return de ? "Antwort gesendet." : "Answer sent."
-        }
+        // the "ack_answer" filler already said okay
+        return try await act(closing: "") { try await $0.answerQuestion(valid) }
+    }
+
+    private func failure(_ error: Error) -> String {
+        (language == .de ? "Das hat nicht geklappt: " : "That didn't work: ") + error.localizedDescription
     }
 }
 
@@ -208,7 +289,10 @@ actor ToolDesk {
 struct SendToAgentTool: Tool {
     let desk: ToolDesk
     let name = "send_to_agent"
-    let description = "Pass a task, a correction or anything that should change the code on to omp, in the user's words."
+    let description = """
+        Pass a task or correction on to omp – anything that should change the code (e.g. "Bau …", "Schreib Tests", \
+        "Nimm lieber …", "Add …"). Saying that you pass it on does nothing; only this tool reaches omp.
+        """
 
     @Generable struct Arguments {
         @Guide(description: "the user's words, smoothed at most")
@@ -217,10 +301,8 @@ struct SendToAgentTool: Tool {
 
     func call(arguments: Arguments) async throws -> String {
         let text = arguments.text
-        return await desk.run { tools, language in
-            try await tools.sendToAgent(text)
-            return language == .de ? "An omp weitergegeben." : "Passed on to omp."
-        }
+        // the "ack_task" filler already said it goes to omp
+        return try await desk.act(closing: "") { try await $0.sendToAgent(text) }
     }
 }
 
@@ -228,12 +310,15 @@ struct SendToAgentTool: Tool {
 struct AnswerQuestionTool: Tool {
     let desk: ToolDesk
     let name = "answer_question"
-    let description = "Answer omp's open question with what the user chose. Questions and options count from 1."
+    let description = """
+        Send the user's answer to omp's open question (e.g. "die zweite", "wie empfohlen", "the third one"). \
+        Questions and options count from 1. Only this tool reaches omp.
+        """
 
     @Generable struct Pick {
         @Guide(description: "number of the question, from 1")
         var question: Int
-        @Guide(description: "number of the chosen option, from 1; leave out for an own answer")
+        @Guide(description: "number of the chosen option, from 1 (2 for \"die zweite\" or \"the second\"); leave out for an own answer")
         var option: Int?
         @Guide(description: "the user's own answer when no option fits")
         var text: String?
@@ -245,7 +330,7 @@ struct AnswerQuestionTool: Tool {
 
     func call(arguments: Arguments) async throws -> String {
         // the model counts from 1 like the spoken options, BrainPick from 0 like the server
-        await desk.answer(arguments.picks.map { BrainPick(question: $0.question - 1, option: $0.option.map { $0 - 1 }, text: $0.text) })
+        try await desk.answer(arguments.picks.map { BrainPick(question: $0.question - 1, option: $0.option.map { $0 - 1 }, text: $0.text) })
     }
 }
 
@@ -253,15 +338,13 @@ struct AnswerQuestionTool: Tool {
 struct InterruptAgentTool: Tool {
     let desk: ToolDesk
     let name = "interrupt_agent"
-    let description = "Stop omp's running work when the user tells omp to stop or cancel."
+    let description = "Stop omp's running work when the user tells omp to stop or cancel (e.g. \"Brich ab\", \"Tell it to stop\")."
 
     @Generable struct Arguments {}
 
     func call(arguments: Arguments) async throws -> String {
-        await desk.run { tools, language in
-            try await tools.interruptAgent()
-            return language == .de ? "omp ist gestoppt." : "omp stopped."
-        }
+        let closing = await desk.language == .de ? "Ich habe omp gestoppt." : "I stopped omp."
+        return try await desk.act(closing: closing) { try await $0.interruptAgent() }
     }
 }
 
@@ -269,12 +352,12 @@ struct InterruptAgentTool: Tool {
 struct GetStatusTool: Tool {
     let desk: ToolDesk
     let name = "get_status"
-    let description = "The current session's state as text."
+    let description = "The current session's state, for questions like \"Wie weit bist du?\" or \"What are you doing?\"."
 
     @Generable struct Arguments {}
 
     func call(arguments: Arguments) async throws -> String {
-        await desk.run { tools, _ in await tools.status() }
+        try await desk.look { await $0.status() }
     }
 }
 
@@ -282,7 +365,7 @@ struct GetStatusTool: Tool {
 struct ReadAnswerTool: Tool {
     let desk: ToolDesk
     let name = "read_answer"
-    let description = "omp's last answer."
+    let description = "omp's last answer, for questions about what omp said or found."
 
     @Generable struct Arguments {
         @Guide(description: "true for the whole answer, false for a shortened one")
@@ -291,7 +374,7 @@ struct ReadAnswerTool: Tool {
 
     func call(arguments: Arguments) async throws -> String {
         let full = arguments.full
-        return await desk.run { tools, _ in await tools.readAnswer(full: full) }
+        return try await desk.look { await $0.readAnswer(full: full) }
     }
 }
 
@@ -299,7 +382,7 @@ struct ReadAnswerTool: Tool {
 struct SwitchSessionTool: Tool {
     let desk: ToolDesk
     let name = "switch_session"
-    let description = "Switch to another session by its name."
+    let description = "Switch to another session by its name (e.g. \"Wechsel zu …\", \"Switch to …\")."
 
     @Generable struct Arguments {
         @Guide(description: "the session's name as the user said it")
@@ -308,7 +391,7 @@ struct SwitchSessionTool: Tool {
 
     func call(arguments: Arguments) async throws -> String {
         let name = arguments.name
-        return await desk.run { tools, _ in try await tools.switchSession(name) }
+        return try await desk.look { try await $0.switchSession(name) }
     }
 }
 
@@ -316,7 +399,7 @@ struct SwitchSessionTool: Tool {
 struct NewChatTool: Tool {
     let desk: ToolDesk
     let name = "new_chat"
-    let description = "Start a new chat with omp, optionally with a first task."
+    let description = "Start a new chat with omp, optionally with a first task (e.g. \"Neuer Chat: …\")."
 
     @Generable struct Arguments {
         @Guide(description: "the first task in the user's words, if they gave one")
@@ -326,7 +409,7 @@ struct NewChatTool: Tool {
     func call(arguments: Arguments) async throws -> String {
         let trimmed = arguments.prompt?.trimmingCharacters(in: .whitespacesAndNewlines)
         let prompt = trimmed?.isEmpty == false ? trimmed : nil
-        return await desk.run { tools, _ in try await tools.newChat(prompt: prompt) }
+        return try await desk.look { try await $0.newChat(prompt: prompt) }
     }
 }
 
@@ -334,7 +417,10 @@ struct NewChatTool: Tool {
 struct SessionStatusTool: Tool {
     let desk: ToolDesk
     let name = "session_status"
-    let description = "Look at another session's state without switching to it."
+    let description = """
+        Look up how another session is doing, without switching (e.g. "Wie steht's beim Login-Fix?"). Call it \
+        whenever the user asks about another session: the session list only has title and status.
+        """
 
     @Generable struct Arguments {
         @Guide(description: "the session's name as the user said it")
@@ -343,7 +429,7 @@ struct SessionStatusTool: Tool {
 
     func call(arguments: Arguments) async throws -> String {
         let name = arguments.name
-        return await desk.run { tools, _ in await tools.sessionStatus(name) }
+        return try await desk.look { await $0.sessionStatus(name) }
     }
 }
 

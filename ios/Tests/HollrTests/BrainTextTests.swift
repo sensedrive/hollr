@@ -69,6 +69,15 @@ final class BrainTextTests: XCTestCase {
         XCTAssertEqual(BrainText.confirmation(own, ask: ask, language: .en), "So: 1 – Im Menü and Wischgeste, 2 – erst später. Okay?")
     }
 
+    func testOptionFromWords() {
+        let q = ask[0]
+        let cases: [(String, Int?)] = [
+            ("Die zweite.", 1), ("wie empfohlen", 0), ("Go with the recommendation", 0), ("Im Menü.", 1),
+            ("the third one", 2), ("2", 1), ("Nimm die Wischgeste", 2), ("erst später", nil), ("die fünfte", nil),
+        ]
+        for (text, option) in cases { XCTAssertEqual(BrainText.option(for: text, in: q), option, text) }
+    }
+
     func testAffirmative() {
         for yes in ["Ja.", "Ja, passt!", "genau", "Yes", "That's right.", "okay"] { XCTAssertTrue(BrainText.isAffirmative(yes), yes) }
         for other in ["Ja, aber bei 2 lieber A", "Nein", "Die zweite", ""] { XCTAssertFalse(BrainText.isAffirmative(other), other) }

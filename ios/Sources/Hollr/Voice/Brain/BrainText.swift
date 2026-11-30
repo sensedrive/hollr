@@ -43,6 +43,13 @@ enum BrainText {
         return parts.joined(separator: "\n\n")
     }
 
+    /// After a look-up tool: the same prompt plus what the tool found, for a session without tools.
+    static func phrasePrompt(_ prompt: String, result: String, language: BrainLanguage) -> String {
+        prompt + "\n\n" + (language == .de
+            ? "Nachgesehen: \(result)\nAntworte dem Nutzer darauf in höchstens zwei kurzen Sätzen."
+            : "Looked up: \(result)\nAnswer the user in at most two short sentences.")
+    }
+
     /// Fills the {placeholders} in one pass, so a value that happens to contain one stays as it is.
     static func fill(_ template: String, context: BrainContext, language: BrainLanguage) -> String {
         let none = language == .de ? "keine" : "none"
@@ -133,6 +140,33 @@ enum BrainText {
         }
         return (de ? "Also: " : "So: ") + parts.joined(separator: ", ") + (de ? ". Passt?" : ". Okay?")
     }
+
+    /// The option an answer in words means – the model often passes "die zweite" as text instead of option 2:
+    /// "wie empfohlen", a number or ordinal, or an option's label. nil = an own answer.
+    static func option(for answer: String, in question: BrainQuestion) -> Int? {
+        let text = normalized(answer)
+        let words = text.split(separator: " ").map(String.init)
+        if let recommended = question.recommended, question.options.indices.contains(recommended),
+           ["empfohlen", "empfehlung", "recommend"].contains(where: text.contains) {
+            return recommended
+        }
+        for word in words {
+            if let number = Int(word), question.options.indices.contains(number - 1) { return number - 1 }
+            if let index = ordinals.firstIndex(where: { $0.contains(word) }), question.options.indices.contains(index) {
+                return index
+            }
+        }
+        let labels = question.options.map(normalized)
+        let matching = labels.indices.filter { !labels[$0].isEmpty && (text.contains(labels[$0]) || labels[$0].contains(text)) }
+        return matching.max { labels[$0].count < labels[$1].count }
+    }
+
+    /// per option: number words and ordinals in their German endings ("zweite", "zweiten", …) – exact words, so
+    /// "erst später" stays an own answer
+    private static let ordinals: [Set<String>] = [
+        ("erst", ["eins", "first"]), ("zweit", ["zwei", "two", "second"]), ("dritt", ["drei", "three", "third"]),
+        ("viert", ["vier", "four", "fourth"]), ("fünft", ["fünf", "five", "fifth"]),
+    ].map { stem, words in Set(words + ["e", "en", "er", "es", "em"].map { stem + $0 }) }
 
     /// A plain yes to the confirmation – the whole utterance, so "ja, aber bei 2 lieber A" goes to the model.
     static func isAffirmative(_ utterance: String) -> Bool {
