@@ -11,7 +11,7 @@
   import LiveMark from "./LiveMark.svelte";
   import { allPanes, app, go, nav, refresh, refreshSpaces } from "$lib/store.svelte";
   import { dotStatus } from "$lib/inbox.svelte";
-  import { refTitle, relTime } from "$lib/views/dashboard/util";
+  import { folderOf, relTime } from "$lib/views/dashboard/util";
   import type { FullSpace } from "$lib/views/spaces/spaces";
 
   let { server }: { server: string } = $props();
@@ -99,9 +99,10 @@
         <Icon name={adding ? "loader" : "plus"} size={13} spin={adding} /></button>
     </div>
     {#if addErr}<div class="err">{addErr}</div>{/if}
+    <!-- title: the list's, else omp's once it has one – a fresh omp shows just its folder („chats“) -->
     {#each open as r (r.id)}
       {@const st = dotStatus(server, r.pane)}
-      {@const title = titles.get(r.pane.pane) ?? refTitle(r)}
+      {@const title = titles.get(r.pane.pane) ?? (r.pane.title && r.pane.title !== folderOf(r.pane.cwd) ? r.pane.title : t("Neuer Chat"))}
       <div class="srow" class:sel={currentPane === r.pane.pane}>
         <button class="item" onclick={() => go({ view: "agent", server, pane: r.pane.pane })}
           title={[title, statusLabel(st)].filter(Boolean).join(" · ")}>

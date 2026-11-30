@@ -59,7 +59,11 @@ struct ChatsSection: View {
         if let ws = herdr.chatsWorkspace(server) {
             let own: [AgentRef] = herdr.agents(on: server).filter { $0.pane.pane.hasPrefix(ws + ":") }
             for ref in SharedOrder.ordered(own, saved: herdr.tabOrder(server, ws: ws), id: { $0.tabId }) {
-                let title = list.first { $0.pane == ref.pane.pane }?.title ?? ref.title
+                // the list's title, else omp's once it has one – a fresh omp shows just its folder („chats“)
+                let folder: String = ref.pane.cwd.split(separator: "/").last.map(String.init) ?? ""
+                let fresh: Bool = ref.pane.title.isEmpty || ref.pane.title == folder
+                let fallback: String = fresh ? String(localized: "Neuer Chat") : ref.pane.title
+                let title: String = list.first { $0.pane == ref.pane.pane }?.title ?? fallback
                 out.append(Row(id: "\(scope)|open|\(ref.pane.pane)", kind: .open(ref, title: title)))
             }
         }
