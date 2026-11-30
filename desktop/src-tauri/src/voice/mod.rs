@@ -5,6 +5,9 @@
 
 #![allow(dead_code)] // the Tauri commands that use these come with the conversation package
 
+#[cfg(target_os = "linux")]
+pub mod linux;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

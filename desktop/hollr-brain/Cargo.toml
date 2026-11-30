@@ -1,0 +1,24 @@
+[package]
+name = "hollr-brain"
+version = "0.1.0"
+description = "llama.cpp runner for the local voice model of Hollr Desktop on Linux"
+authors = ["Hollr contributors"]
+license = "MIT"
+edition = "2024"
+
+# A process of its own (not a crate of the app): whisper-rs and llama-cpp-2 each link their own, different ggml
+# statically, which cannot coexist in one binary. The app (src-tauri/src/voice/linux/runner.rs) starts this once per
+# conversation and talks JSON lines over stdin/stdout.
+
+[dependencies]
+# no OpenMP (ggml's own thread pool; libgomp would be one more runtime dependency of the packages) and no `common`
+llama-cpp-2 = { version = "0.1.161", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
