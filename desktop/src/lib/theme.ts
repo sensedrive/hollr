@@ -51,6 +51,35 @@ export function apply(x: Palette) {
   document.documentElement.dataset.theme = x.dark ? "dark" : "light";
 }
 
+/** xterm's colours for a palette: the app's background, text and accent, its colours as the 16 ANSI ones. Programs
+ *  that set their own (omp's 24-bit colours) keep them. */
+export function terminalTheme(x: Palette) {
+  return {
+    background: x.bg,
+    foreground: x.fg,
+    cursor: x.accent,
+    cursorAccent: x.bg,
+    selectionBackground: mix(x.bg, x.accent, 0.35),
+    // ANSI black / white swap roles on a light background: "white" text must stay readable there
+    black: x.dark ? x.border : x.fg,
+    brightBlack: x.dim,
+    red: x.red,
+    brightRed: x.red,
+    green: x.green,
+    brightGreen: x.green,
+    yellow: x.yellow,
+    brightYellow: x.orange,
+    blue: x.blue,
+    brightBlue: x.accent,
+    magenta: x.purple,
+    brightMagenta: x.pink,
+    cyan: x.cyan,
+    brightCyan: x.cyan,
+    white: x.dark ? mix(x.fg, x.muted, 0.3) : x.muted,
+    brightWhite: x.dark ? x.fg : x.border,
+  };
+}
+
 function mix(a: string, b: string, t: number): string {
   const n = (h: string, i: number) => Number.parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
   return `#${[0, 1, 2].map((i) => Math.round(n(a, i) * (1 - t) + n(b, i) * t).toString(16).padStart(2, "0")).join("")}`;

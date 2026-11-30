@@ -19,6 +19,8 @@
   import { paneLinks } from "../paneLinks";
   import { cleanSelection, ScrollSelection } from "../scrollSelection";
   import { offerSelection, withdrawSelection } from "../speech.svelte";
+  import { palette } from "../appearance.svelte";
+  import { terminalTheme } from "../theme";
 
   let { server, pane, onLink, overview = false, notes = [], onNoteMenu }: {
     server: string; pane: string; onLink?: (href: string) => void;
@@ -33,6 +35,11 @@
   let phase = $state<TermPhase>({ kind: "connecting" });
   let focused = $state(false);
   let term: Terminal | undefined;
+  // the app's palette, also when it changes later (system light/dark, Settings › Design)
+  $effect(() => {
+    const theme = terminalTheme(palette.current);
+    if (term) term.options.theme = theme;
+  });
   let session: TermSession | undefined;
   /** the pane's repo / JIRA project: which `#123` and `TENDR-1` are links */
   let issues: LinkInfo | undefined;
@@ -130,7 +137,7 @@
         macOptionClickForcesSelection: true,
         // ⌥-click would otherwise move the prompt cursor with arrow keys
         altClickMovesCursor: false,
-        theme: { background: "#0f1216", foreground: "#d7dae0", cursor: "#7aa2f7", selectionBackground: "#3d59a1" },
+        theme: terminalTheme(palette.current),
         // `x.unicode` (the character width table below) is proposed API
         allowProposedApi: true,
         // OSC 8 hyperlinks
@@ -578,7 +585,7 @@
 
 <style>
   .term { display: flex; flex-direction: column; min-height: 0; height: 100%; border: 1px solid var(--border); border-radius: 12px;
-    background: #0f1216; overflow: hidden; transition: border-color 0.15s; }
+    background: var(--bg); overflow: hidden; transition: border-color 0.15s; }
   .term.focused { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
   .screen { position: relative; flex: 1; min-height: 0; }
   .xterm-host { position: absolute; inset: 6px 4px 4px 10px; }

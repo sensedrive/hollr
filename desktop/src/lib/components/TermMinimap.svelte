@@ -113,11 +113,12 @@
 
 <style>
   .mini { position: absolute; top: 0; right: 0; bottom: 0; width: 60px; cursor: pointer; user-select: none; touch-action: none;
-    border-left: 1px solid color-mix(in srgb, var(--border) 55%, transparent); background: rgba(0, 0, 0, 0.18);
-    color: #c5c8c6; }
+    border-left: 1px solid color-mix(in srgb, var(--border) 55%, transparent); background: color-mix(in srgb, var(--fg) 5%, transparent);
+    color: var(--muted); }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .view { position: absolute; left: 0; right: 0; background: rgba(255, 255, 255, 0.1); border-block: 1px solid rgba(255, 255, 255, 0.35); }
-  .mini:hover .view, .dragging .view { background: rgba(255, 255, 255, 0.16); }
+  .view { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--fg) 10%, transparent);
+    border-block: 1px solid color-mix(in srgb, var(--fg) 35%, transparent); }
+  .mini:hover .view, .dragging .view { background: color-mix(in srgb, var(--fg) 16%, transparent); }
   .band { all: unset; cursor: pointer; position: absolute; left: 0; right: 0; height: 6px; margin-top: -1px;
     background: color-mix(in srgb, var(--orange) 85%, transparent); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
   .band:hover { height: 8px; background: var(--orange); }
