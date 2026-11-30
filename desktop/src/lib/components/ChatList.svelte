@@ -25,7 +25,7 @@
   // in a new tab. Pins and own titles live in the server's shared doc (chatPins, chatTitles), so the phone shows them
   // too. Servers without the command (not_allowed) just add nothing.
   import { tick, untrack } from "svelte";
-  import { statusLabel, t } from "$lib/i18n";
+  import { lang as uiLang, statusLabel, t } from "$lib/i18n";
   import Icon from "./git/Icon.svelte";
   import LiveMark from "./LiveMark.svelte";
   import ContextMenu from "$lib/views/dashboard/ContextMenu.svelte";
@@ -38,6 +38,7 @@
   import { ordered } from "$lib/tabOrder";
   import { serverOrder } from "$lib/tabOrders.svelte";
   import { chatItems, groupChats, ownTitle, TITLE_MAX, togglePin, type ChatItem, type GroupKey } from "$lib/chatList";
+  import { checkVoice, startVoice, useLocalLive, voiceActive, voiceSession } from "$lib/voice/voice.svelte";
 
   // the server tabs' order
   const servers = $derived(ordered(app.servers, serverOrder.ids, (s) => s.id).map((s) => s.id));
@@ -125,6 +126,46 @@
     adding = false;
   }
 
+  // ---- „Sprechen“: the local conversation (voice/voice.svelte.ts) with the chat chosen last – the one on screen,
+  // else the last one opened here, else the newest open one; a past chat is resumed, without any a new one starts
+  const LAST = "hollr.chats.last";
+  let lastChat = $state(localStorage.getItem(LAST) ?? "");
+  $effect(() => {
+    const key = currentKey;
+    if (!key || !items.some((c) => c.pane && `${c.server}|${c.pane}` === key)) return;
+    untrack(() => {
+      lastChat = key;
+      try {
+        localStorage.setItem(LAST, key);
+      } catch {}
+    });
+  });
+  // the model runs on the chat's server: „Sprechen“ shows when one of them has it
+  $effect(() => {
+    for (const s of servers) void checkVoice(s);
+  });
+  let talking = $state(false);
+  async function talk() {
+    if (talking) return;
+    talking = true;
+    addErr = "";
+    try {
+      const open = items.filter((c) => c.pane);
+      const chosen = open.find((c) => `${c.server}|${c.pane}` === lastChat) ?? open[0] ?? items.find((c) => c.id && !c.pane);
+      // the conversation's own way to a chat: an open one as is, a past one resumed, else a new one
+      let at;
+      if (chosen) at = await voiceSession.open({ server: chosen.server, pane: chosen.pane, chatId: chosen.id, title: chosen.title });
+      else if (target) at = await voiceSession.newChat(target, undefined, uiLang() === "en" ? "en" : "de");
+      else return;
+      go({ view: "agent", server: at.server, pane: at.pane });
+      await startVoice(at.server, at.pane, at.title);
+    } catch (e) {
+      addErr = msg(e);
+    } finally {
+      talking = false;
+    }
+  }
+
   /** the row whose past chat is being resumed, and errors per row (resume, pin, rename) */
   let resuming = $state("");
   let errors = $state<Record<string, string>>({});
@@ -187,6 +228,11 @@
     <button class="add" disabled={!target || adding} onclick={() => void newOne()}>
       <Icon name={adding ? "loader" : "chat-plus"} size={15} spin={adding} /><span>{t("Neuer Chat")}</span>
     </button>
+    {#if servers.some(useLocalLive)}
+      <button class="add talk" disabled={talking || voiceActive()} title={t("Mit dem zuletzt gewählten Chat sprechen – Live lokal")} onclick={() => void talk()}>
+        <Icon name={talking ? "loader" : "mic"} size={15} spin={talking} /><span>{t("Sprechen")}</span>
+      </button>
+    {/if}
     {#if capable.length > 1}
       <select class="srv" value={target} title={t("Server für den neuen Chat")} aria-label={t("Server für den neuen Chat")}
         onchange={(e) => pick(e.currentTarget.value)}>
@@ -265,6 +311,7 @@
   .add:hover { background: color-mix(in srgb, var(--fg) 6%, var(--card)); }
   .add:focus-visible { outline: 2px solid var(--accent); }
   .add:disabled { opacity: .5; cursor: default; }
+  .add.talk { flex: none; color: var(--green); }
   .srv { max-width: 45%; font-size: 12px; padding: 5px 4px; border-radius: 7px; border: 1px solid var(--border); background: var(--card); color: var(--muted); }
   .search { display: flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border);
     background: var(--bg); color: var(--dim); }

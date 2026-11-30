@@ -36,6 +36,15 @@ final class AgentSession {
     private(set) var historyLoaded = false
     /// Rich omp timeline (turns, tools, todo, jobs) – the main view for omp agents.
     private(set) var timeline: Timeline?
+    /// SPEC §12 (local voice conversation): what was said, shown in the chat – kept on this device only, never sent
+    private(set) var voiceLines: [VoiceLine] = []
+    /// the local conversation following this session: every new timeline
+    @ObservationIgnored private var onTimeline: (id: UUID, changed: @MainActor (Timeline) -> Void)?
+    /// who keeps the chat streaming (keepFollowing): the chat screen and the conversation share one stream
+    @ObservationIgnored private var followers = 0
+    /// of those, the ones that need it in the background too (the conversation)
+    @ObservationIgnored private var backgroundFollowers = 0
+    @ObservationIgnored private var followLoop: Task<Void, Never>?
 
     var usesTimeline: Bool { ref.pane.agent == "omp" }
 
@@ -209,7 +218,10 @@ final class AgentSession {
 
     /// A fresh timeline from the stream or a poll.
     private func apply(_ fresh: Timeline) {
-        if fresh != timeline { timeline = fresh }
+        if fresh != timeline {
+            timeline = fresh
+            onTimeline?.changed(fresh)
+        }
         if let status = fresh.status, !isLive { agentStatus = status }
         // typed prompts that now show up in the log are no longer "pending". Each log entry settles one prompt, and
         // only entries that weren't there when it was sent count: an earlier "weiter" doesn't settle a new one.
@@ -718,6 +730,98 @@ final class AgentSession {
     }
 }
 
+// MARK: - Following: one stream per session, however many want it
+
+extension AgentSession {
+    /// Keeps the chat streaming in (`gate follow`, polls on older servers) until the calling task is cancelled. The
+    /// chat screen and the local conversation share one stream. `background`: also while the app is in the background.
+    func keepFollowing(background: Bool = false) async {
+        followers += 1
+        if background { backgroundFollowers += 1 }
+        if followLoop == nil { followLoop = Task { [weak self] in await self?.runFollow() } }
+        while !Task.isCancelled { try? await Task.sleep(for: .seconds(60)) }
+        followers -= 1
+        if background { backgroundFollowers -= 1 }
+        if followers == 0 {
+            followLoop?.cancel()
+            followLoop = nil
+        }
+    }
+
+    private func runFollow() async {
+        // in the background the stream's watchdog rests: a poll every few seconds catches what a dead stream misses
+        let backup = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                guard let self else { return }
+                if self.backgroundFollowers > 0, !NetworkWatch.shared.active { await self.loadTimeline() }
+            }
+        }
+        defer { backup.cancel() }
+        var failures = 0
+        while !Task.isCancelled {
+            // not from the background – a connection made there is dead when the app comes back – unless the
+            // conversation needs it there
+            while !NetworkWatch.shared.active, backgroundFollowers == 0, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            let started = Date()
+            guard await follow() else {
+                // server without `follow`: poll like before
+                while !Task.isCancelled {
+                    await loadTimeline()
+                    await waitForPoll()
+                }
+                return
+            }
+            // the stream ended (network, pane gone, gap): reconnect, slower when it keeps failing – at once when
+            // the network changed (Tailscale back, Wi-Fi ↔ mobile)
+            failures = Date().timeIntervalSince(started) > 30 ? 0 : failures + 1
+            let network = NetworkWatch.shared.generation
+            await NetworkWatch.shared.pause(min(Double(failures) * 2, 15))
+            if NetworkWatch.shared.generation != network { failures = 0 }
+        }
+    }
+}
+
+/// The local voice conversation talks to omp through the session it is bound to.
+extension AgentSession: ConversationPane {
+    var id: String { ref.id }
+
+    var title: String { timeline?.cleanTitle ?? ref.chatTitle }
+
+    var paneStatus: String { agentStatus }
+
+    /// The shared stream, also in the background (the conversation runs on the lock screen).
+    func follow(_ changed: @escaping @MainActor (Timeline) -> Void) -> Task<Void, Never> {
+        let token = UUID()
+        onTimeline = (token, changed)
+        return Task { [weak self] in
+            await self?.keepFollowing(background: true)
+            if self?.onTimeline?.id == token { self?.onTimeline = nil }
+        }
+    }
+
+    func prompt(_ text: String) async throws {
+        try await HollrClient.prompt(ref.server, pane: ref.pane.pane, text: text)
+        nudge()
+    }
+
+    func reply(to ask: String, picks: [AskPick]) async throws {
+        try await HollrClient.answer(ref.server, pane: ref.pane.pane, ask: ask, picks: picks)
+        nudge()
+    }
+
+    func interrupt() async throws {
+        try await HollrClient.keys(ref.server, pane: ref.pane.pane, keys: ["esc"])
+        nudge()
+    }
+
+    func note(_ line: VoiceLine) {
+        if let i = voiceLines.firstIndex(where: { $0.id == line.id }) { voiceLines[i] = line } else { voiceLines.append(line) }
+    }
+}
+
 /// Keeps one `AgentSession` per agent for the app's lifetime.
 @MainActor
 @Observable
@@ -739,6 +843,42 @@ final class SessionStore {
 
     func endOtherLiveCalls(except id: String) {
         for (key, session) in sessions where key != id && session.isLive { session.stop() }
+    }
+
+    /// The local voice conversation – one at a time, and never next to a /live call.
+    private(set) var conversation: Conversation?
+
+    /// Composer, Action button, Chats tab: the local conversation where it runs and is chosen (Einstellungen › Live),
+    /// else omp /live exactly as before. Whatever call runs is ended first. A server that can't run the model
+    /// (SPEC §8.1) ends the conversation on the session it started with: /live then.
+    func startCall(_ ref: AgentRef, _ context: CallContext) {
+        guard ref.pane.agent == "omp", LiveSettings.usesLocal(context.dictation),
+              !ServerBrain.tooOld.contains(ref.server.id.uuidString) else {
+            startLive(ref)
+            return
+        }
+        let made = LocalCall.make(pane: session(for: ref), context: context, sessions: self)
+        conversation?.end()
+        endOtherLiveCalls(except: "")
+        made.onEnd = { [weak self] ended in
+            guard let self else { return }
+            if conversation === ended { conversation = nil }
+            if ended.brainUnavailable != nil, ended.paneId == ref.id { startLive(ref) }
+        }
+        conversation = made
+        Task {
+            // /live gives the audio back first (it ends within a few seconds), a dictation keeps its text
+            for _ in 0..<40 where liveSession != nil { try? await Task.sleep(for: .milliseconds(200)) }
+            if context.dictator.isBusy { await context.dictator.finish() }
+            await LocalCall.start(made)
+        }
+    }
+
+    private func startLive(_ ref: AgentRef) {
+        guard ref.pane.live else { return }
+        conversation?.end()
+        endOtherLiveCalls(except: ref.id)
+        session(for: ref).start()
     }
 }
 

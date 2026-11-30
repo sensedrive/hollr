@@ -14,6 +14,7 @@
   import WorkspaceTabs from "$lib/components/WorkspaceTabs.svelte";
   import ServerTabs from "$lib/components/ServerTabs.svelte";
   import LivePill from "$lib/components/LivePill.svelte";
+  import VoicePill from "$lib/components/VoicePill.svelte";
   import AgentView from "$lib/components/AgentView.svelte";
   import PairDialog from "$lib/components/PairDialog.svelte";
   import * as api from "$lib/api";
@@ -283,6 +284,7 @@
     {/if}
     <div class="bottom">
       <LivePill />
+      <VoicePill />
       <button class="nav" class:active={nav.route.view === "settings"} onclick={() => go({ view: "settings" })}>
         <span class="ico"><Icon name="sliders" size={15} /></span><span class="grow">{t("Einstellungen")}</span><kbd>{mod},</kbd>
       </button>

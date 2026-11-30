@@ -6,6 +6,10 @@ struct SettingsView: View {
     @Environment(ServerStore.self) private var store
     @AppStorage(AppLock.key) private var lockEnabled = false
     @AppStorage(TextScale.key) private var scaleIndex = TextScale.system
+    #if DEBUG
+    /// Gesprächs-Test (local voice conversation on a real device): long press on „Build“ shows/hides it
+    @AppStorage("conversationLab") private var conversationLab = false
+    #endif
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showSpeech = UserDefaults.standard.string(forKey: "hollrTab") == "speech"
 
@@ -21,6 +25,15 @@ struct SettingsView: View {
                                 .font(Typo.sm).foregroundStyle(Theme.muted)
                         }
                     } icon: { Image(systemName: "waveform") }
+                }
+                NavigationLink { LiveSettingsView() } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Live")
+                            Text(LiveSettings.usesLocal(settings) ? String(localized: "Lokal · auf dem Gerät") : String(localized: "omp /live"))
+                                .font(Typo.sm).foregroundStyle(Theme.muted)
+                        }
+                    } icon: { Image(systemName: "phone.bubble") }
                 }
                 NavigationLink { SnippetSettingsView() } label: {
                     Label("Prompt-Bausteine", systemImage: "text.badge.plus")
@@ -124,6 +137,16 @@ struct SettingsView: View {
                     Text(verbatim: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")
                         .font(Typo.monoSmall).foregroundStyle(Theme.muted)
                 } label: { Text("Build") }
+                #if DEBUG
+                    .onLongPressGesture { conversationLab.toggle() }
+                #endif
+                #if DEBUG
+                if conversationLab {
+                    NavigationLink { ConversationLabView() } label: {
+                        Label("Gesprächs-Test", systemImage: "mic")
+                    }
+                }
+                #endif
             } header: {
                 SectionHeader(title: String(localized: "Über"))
             }

@@ -10,3 +10,5 @@ ios/Config/Local.xcconfig
 ios/Config/asc.env
 build/
 *.p8
+# PhononCore.xcframework: built from desktop/phonon-core by ios/scripts/build-phonon.sh
+ios/Frameworks/

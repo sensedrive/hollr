@@ -1,0 +1,22 @@
+{
+  "continuation": {
+    "de": ["und", "oder", "aber", "äh", "ähm", "hm", "also", "dann", "weil", "dass", "wenn", "mit", "für", "von", "zu", "der", "die", "das", "den", "dem", "ein", "eine", "einen", "noch", "bitte"],
+    "en": ["and", "or", "but", "uh", "um", "so", "then", "because", "that", "if", "with", "for", "of", "to", "the", "a", "an", "please"]
+  },
+  "cases": [
+    { "lang": "de", "text": "", "expect": "empty" },
+    { "lang": "de", "text": "   ", "expect": "empty" },
+    { "lang": "de", "text": "Bau die Chatliste noch mit Archiv.", "expect": "complete" },
+    { "lang": "de", "text": "Bau die Chatliste noch mit", "expect": "uncertain" },
+    { "lang": "de", "text": "Bau die Chatliste und", "expect": "uncertain" },
+    { "lang": "de", "text": "Bau die Chatliste und …", "expect": "uncertain" },
+    { "lang": "de", "text": "Wie weit bist du?", "expect": "complete" },
+    { "lang": "de", "text": "Ähm", "expect": "uncertain" },
+    { "lang": "de", "text": "Also", "expect": "uncertain" },
+    { "lang": "de", "text": "Stopp", "expect": "complete" },
+    { "lang": "de", "text": "Nimm die zweite Option, äh,", "expect": "uncertain" },
+    { "lang": "en", "text": "Run the tests and", "expect": "uncertain" },
+    { "lang": "en", "text": "Run the tests.", "expect": "complete" },
+    { "lang": "en", "text": "um", "expect": "uncertain" }
+  ]
+}

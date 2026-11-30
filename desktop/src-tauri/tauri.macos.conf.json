@@ -3,6 +3,7 @@
   "productName": "Hollr Desktop",
   "identifier": "app.hollr.desktop",
   "bundle": {
+    "externalBin": ["binaries/hollr-voice"],
     "macOS": {
       "minimumSystemVersion": "12.0",
       "signingIdentity": "-",

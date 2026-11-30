@@ -12,6 +12,9 @@ struct ChatsView: View {
     var selected: String?
     @Environment(ServerStore.self) private var store
     @Environment(HerdrStore.self) private var herdr
+    @Environment(SessionStore.self) private var sessions
+    @Environment(DictationSettings.self) private var dictation
+    @Environment(Dictator.self) private var dictator
     @State private var query = ""
     @State private var starting = false
     /// row ids being resumed
@@ -31,6 +34,7 @@ struct ChatsView: View {
         let refs: [String: AgentRef] = openRefs
         let labels: Bool = Set(entries.map(\.server.id)).count > 1
         List {
+            if LiveSettings.usesLocal(dictation) { talkRow }
             if let error = errors[Self.newKey] {
                 Text(error).font(Typo.sm).foregroundStyle(Theme.warn).listRowBackground(Theme.card)
             }
@@ -187,6 +191,62 @@ struct ChatsView: View {
 
     @ViewBuilder private var plusLabel: some View {
         if starting { ProgressView().controlSize(.small) } else { Image(.plus) }
+    }
+
+    // MARK: „Sprechen“ (local conversation)
+
+    /// Starts a conversation with the session the last one was bound to – else the newest open chat, else a new one.
+    @ViewBuilder private var talkRow: some View {
+        if let conversation = sessions.conversation {
+            HStack(spacing: Gap.m) {
+                LiveDot(color: conversation.color)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Gespräch · \(conversation.title)").font(Typo.md).foregroundStyle(Theme.fg).lineLimit(1)
+                    Text(conversation.stateLabel).font(Typo.sm).foregroundStyle(Theme.muted)
+                }
+                Spacer(minLength: Gap.s)
+                Button("Beenden", role: .destructive) { conversation.end() }.buttonStyle(.hollr(small: true))
+            }
+            .listRowBackground(Theme.card)
+        } else {
+            let target = LocalCall.lastTarget(herdr: herdr, servers: store.servers)
+            Button { talk(target) } label: {
+                HStack(spacing: Gap.m) {
+                    Image(systemName: "waveform").foregroundStyle(Theme.live)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Sprechen").font(Typo.md).foregroundStyle(Theme.fg)
+                        Text(target.map { String(localized: "mit „\($0.chatTitle)“") } ?? String(localized: "in einem neuen Chat"))
+                            .font(Typo.sm).foregroundStyle(Theme.muted).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(starting || dictator.isBusy)
+            .listRowBackground(Theme.card)
+        }
+    }
+
+    private func talk(_ target: AgentRef?) {
+        let context = CallContext(herdr: herdr, store: store, dictation: dictation, dictator: dictator)
+        if let target {
+            sessions.startCall(target, context)
+            onOpen(target.id)
+            return
+        }
+        starting = true
+        errors[Self.newKey] = nil
+        Task {
+            do {
+                let ref = try await LocalCall.newChat(herdr: herdr, servers: store.servers)
+                onOpen(ref.id)
+                sessions.startCall(ref, context)
+            } catch {
+                errors[Self.newKey] = error.localizedDescription
+            }
+            starting = false
+        }
     }
 
     // MARK: actions

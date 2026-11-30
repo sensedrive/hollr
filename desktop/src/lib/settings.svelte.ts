@@ -23,6 +23,14 @@ export interface Settings {
   viewMode: "chat" | "terminal";
   /** omp /live with headphones: no echo gate, the mic stays open while omp speaks */
   liveHeadphones: boolean;
+  /** Settings › Live: "local" = the conversation on this computer where it can run (docs/live-local), "omp" = omp /live */
+  liveMode: "local" | "omp";
+  /** local Live: progress sentences while omp works (the still-working filler stays) */
+  liveNarration: boolean;
+  /** local Live: the spoken summary when omp is done – short 1–3 sentences, medium 4–6 */
+  liveSummary: "short" | "medium";
+  /** local Live: an acknowledgement ("Okay, gebe ich weiter.") right after each utterance */
+  liveFillers: boolean;
   /** the chat's overview ruler at its right edge (⋯ menu "Übersicht") */
   chatOverview: boolean;
   /** prompt snippets (chips) above the composer */
@@ -44,6 +52,10 @@ const defaults: Settings = {
   appLock: false,
   viewMode: "chat",
   liveHeadphones: false,
+  liveMode: "local",
+  liveNarration: true,
+  liveSummary: "short",
+  liveFillers: true,
   chatOverview: true,
   composerChips: false,
   pinnedPlugins: [],

@@ -1,27 +1,29 @@
 <script lang="ts">
   import Icon from "$lib/components/git/Icon.svelte";
   // "Live läuft hier": the small 〰 on the server tab, the session's tab and its space in the sidebar while an
-  // omp /live call runs there – pulsing in the live color, dimmed while the microphone is muted.
+  // omp /live call or the local conversation (voice.svelte.ts) runs there – pulsing in the live color, dimmed while
+  // the microphone is muted.
   import { t } from "$lib/i18n";
   import { findPane } from "$lib/store.svelte";
   import { live, liveActive, micMuted } from "$lib/live.svelte";
+  import { voice, voiceActive } from "$lib/voice/voice.svelte";
 
   /** shown for the call on that server – narrowed to one pane or to one workspace (space) when given */
   let { server, pane, ws }: { server: string; pane?: string; ws?: string } = $props();
 
-  const here = $derived(
-    liveActive() && live.server === server &&
-      (pane === undefined || live.pane === pane) &&
-      (ws === undefined || findPane(live.server, live.pane)?.workspace.id === ws),
-  );
-  const muted = $derived(micMuted());
+  const at = (on: boolean, s: string, p: string) =>
+    on && s === server && (pane === undefined || p === pane) && (ws === undefined || findPane(s, p)?.workspace.id === ws);
+  const liveHere = $derived(at(liveActive(), live.server, live.pane));
+  const here = $derived(liveHere || at(voiceActive(), voice.server, voice.pane));
+  const muted = $derived(liveHere ? micMuted() : voice.muted);
+  const connecting = $derived(liveHere ? live.phase !== "live" : voice.phase === "starting");
   const title = $derived(
-    live.phase === "connecting" ? t("Live verbindet …") : muted ? t("Live läuft – Mikrofon stumm") : t("Live läuft hier"),
+    connecting ? t("Live verbindet …") : muted ? t("Live läuft – Mikrofon stumm") : t("Live läuft hier"),
   );
 </script>
 
 {#if here}
-  <span class="live" class:muted class:connecting={live.phase !== "live"} {title} aria-label={title}><Icon name="〰" size={15} /></span>
+  <span class="live" class:muted class:connecting {title} aria-label={title}><Icon name="〰" size={15} /></span>
 {/if}
 
 <style>

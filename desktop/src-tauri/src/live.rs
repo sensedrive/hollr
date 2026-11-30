@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{ErrorKind, SampleFormat, StreamConfig};
+use phonon_core::Resampler;
 use russh::ChannelMsg;
 use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
@@ -47,36 +48,6 @@ fn frame(kind: u8, payload: &[u8]) -> Vec<u8> {
 
 fn json_frame(value: Value) -> Vec<u8> {
     frame(FRAME_JSON, value.to_string().as_bytes())
-}
-
-/// Linear resampler (good enough for speech); also used by the read-aloud playback (speech.rs).
-pub(crate) struct Resampler {
-    ratio: f64,
-    pos: f64,
-    last: f32,
-}
-
-impl Resampler {
-    pub(crate) fn new(from: f64, to: f64) -> Self {
-        Self { ratio: from / to, pos: 0.0, last: 0.0 }
-    }
-    /// Interpolates over [last, input…] so chunk borders stay smooth.
-    pub(crate) fn push(&mut self, input: &[f32], out: &mut Vec<f32>) {
-        if input.is_empty() {
-            return;
-        }
-        let n = input.len() as f64;
-        while self.pos < n {
-            let i = self.pos.floor() as usize;
-            let frac = (self.pos - i as f64) as f32;
-            let a = if i == 0 { self.last } else { input[i - 1] };
-            let b = input[i];
-            out.push(a + (b - a) * frac);
-            self.pos += self.ratio;
-        }
-        self.pos -= n;
-        self.last = input[input.len() - 1];
-    }
 }
 
 pub struct Options {

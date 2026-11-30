@@ -30,8 +30,10 @@ final class PushManager: NSObject, UNUserNotificationCenterDelegate {
     var lastResult: String?
     /// set when a notification is tapped: open this agent
     var openRequest: (fp: String, pane: String)?
-    /// Shortcut / Siri "Live starten": open this agent and start /live
+    /// Shortcut / Siri / Action button "Gespräch starten" with an agent: open it and start the call
     var liveRequest: (fp: String, pane: String)?
+    /// the same without an agent: the call goes to the last chosen session (LocalCall.lastTarget)
+    var talkRequested = false
     /// the agent currently on screen (no banner for it)
     var visibleAgentId: String?
 

@@ -51,13 +51,6 @@ final class NetworkWatch {
         if on { generation += 1 }
     }
 
-    /// Returns once the app is in the foreground.
-    func untilActive() async {
-        while !active, !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(250))
-        }
-    }
-
     /// Waits `seconds` – or less when the network changes meanwhile (a reconnect is worth trying then).
     func pause(_ seconds: Double) async {
         let start = generation

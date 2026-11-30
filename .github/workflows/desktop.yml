@@ -26,12 +26,16 @@ jobs:
       - name: System libraries
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libasound2-dev rpm
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libasound2-dev rpm \
+            cmake ninja-build clang libclang-dev python3-pip
+          # webrtc-audio-processing (voice/linux/audio.rs) builds with meson >= 0.63; 22.04 ships 0.61
+          sudo python3 -m pip install -q 'meson>=1.3'
       - uses: oven-sh/setup-bun@v2
         with: { bun-version: 1.4.2 }
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-        with: { workspaces: "desktop/src-tauri -> target" }
+        with:
+          workspaces: "desktop/src-tauri -> target"
       - run: bun install --frozen-lockfile
       - name: Version from tag
         if: github.ref_type == 'tag'

@@ -1,0 +1,45 @@
+{
+  "questionWords": {
+    "de": ["wie", "was", "wo", "wann", "warum", "wieso", "weshalb", "welche", "welcher", "welches", "wer", "wieviel", "wie viel", "kannst", "hast", "ist", "sind", "gibt", "läuft"],
+    "en": ["how", "what", "where", "when", "why", "which", "who", "can", "did", "is", "are", "does", "do"]
+  },
+  "groups": {
+    "ack_task": {
+      "de": ["Okay, gebe ich weiter.", "Alles klar, mach ich.", "Gut, ich sag's ihm.", "Okay, ich kümmere mich drum."],
+      "en": ["Okay, passing it on.", "Got it, on it.", "Alright, I'll tell it.", "Okay, I'm on it."]
+    },
+    "ack_question": {
+      "de": ["Moment, ich schau mal nach.", "Ich schau kurz nach.", "Gute Frage, Moment.", "Lass mich nachsehen."],
+      "en": ["One moment, let me check.", "Let me take a look.", "Good question, one sec.", "Let me see."]
+    },
+    "ack_answer": {
+      "de": ["Okay.", "Alles klar.", "Verstanden."],
+      "en": ["Okay.", "Got it.", "Understood."]
+    },
+    "still_working": {
+      "de": ["Dauert noch etwas.", "Er ist noch dran.", "Ist noch in Arbeit."],
+      "en": ["Still working on it.", "This takes a bit longer.", "Still at it."]
+    },
+    "goodbye": {
+      "de": ["Alles klar, bis später.", "Okay, ich leg auf."],
+      "en": ["Alright, talk later.", "Okay, hanging up."]
+    },
+    "auto_end": {
+      "de": ["Ich beende das Gespräch, es ist eine Weile ruhig."],
+      "en": ["I'll end the call, it's been quiet for a while."]
+    },
+    "didnt_catch": {
+      "de": ["Das hab ich nicht verstanden.", "Sag das bitte noch mal."],
+      "en": ["I didn't catch that.", "Say that again, please."]
+    }
+  },
+  "cases": [
+    { "lang": "de", "text": "Wie weit bist du?", "pendingAsk": false, "expect": "ack_question" },
+    { "lang": "de", "text": "Läuft der Build schon", "pendingAsk": false, "expect": "ack_question" },
+    { "lang": "de", "text": "Bau die Chatliste mit Archiv", "pendingAsk": false, "expect": "ack_task" },
+    { "lang": "de", "text": "Die zweite, wie empfohlen", "pendingAsk": true, "expect": "ack_answer" },
+    { "lang": "de", "text": "Was empfiehlst du?", "pendingAsk": true, "expect": "ack_answer" },
+    { "lang": "en", "text": "Did the tests pass?", "pendingAsk": false, "expect": "ack_question" },
+    { "lang": "en", "text": "Add an archive to the chat list", "pendingAsk": false, "expect": "ack_task" }
+  ]
+}

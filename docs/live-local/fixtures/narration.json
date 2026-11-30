@@ -1,0 +1,57 @@
+{
+  "comment": "Each scenario: events with time t (ms since the agent started working). step = {phase?, intent?} as seen in the follow stream. userSpeaking/hollrSpeaking toggle those flags. Expected: what the narration policy emits, at which t: 'step' (a progress sentence for that step) or 'still' (still_working filler). Settings: narration on unless 'narration': false.",
+  "minGapMs": 15000,
+  "stillMs": 30000,
+  "scenarios": [
+    {
+      "name": "first step is announced, quick follow-ups are swallowed",
+      "events": [
+        { "t": 1000, "step": { "phase": "Investigate", "intent": "Reading sidebar" } },
+        { "t": 5000, "step": { "phase": "Investigate", "intent": "Searching chats" } },
+        { "t": 17000, "step": { "phase": "Build", "intent": "Editing ChatList" } }
+      ],
+      "expect": [ { "t": 1000, "say": "step", "intent": "Reading sidebar" }, { "t": 17000, "say": "step", "intent": "Editing ChatList" } ]
+    },
+    {
+      "name": "a step that only arrives during the gap is not repeated later",
+      "events": [
+        { "t": 0, "step": { "intent": "Reading tests" } },
+        { "t": 9000, "step": { "intent": "Running tests" } },
+        { "t": 20000, "tick": true }
+      ],
+      "expect": [ { "t": 0, "say": "step", "intent": "Reading tests" } ]
+    },
+    {
+      "name": "still working after 30 s without a new step, once per step",
+      "events": [
+        { "t": 0, "step": { "intent": "Running tests" } },
+        { "t": 30000, "tick": true },
+        { "t": 45000, "tick": true },
+        { "t": 70000, "tick": true }
+      ],
+      "expect": [ { "t": 0, "say": "step", "intent": "Running tests" }, { "t": 30000, "say": "still" } ]
+    },
+    {
+      "name": "nothing while the user or Hollr speaks; not caught up afterwards",
+      "events": [
+        { "t": 0, "userSpeaking": true },
+        { "t": 1000, "step": { "intent": "Reading sidebar" } },
+        { "t": 3000, "userSpeaking": false },
+        { "t": 20000, "hollrSpeaking": true },
+        { "t": 21000, "step": { "intent": "Editing ChatList" } },
+        { "t": 24000, "hollrSpeaking": false },
+        { "t": 40000, "step": { "intent": "Running tests" } }
+      ],
+      "expect": [ { "t": 40000, "say": "step", "intent": "Running tests" } ]
+    },
+    {
+      "name": "narration off: only the still-working filler",
+      "narration": false,
+      "events": [
+        { "t": 0, "step": { "intent": "Running tests" } },
+        { "t": 30000, "tick": true }
+      ],
+      "expect": [ { "t": 30000, "say": "still" } ]
+    }
+  ]
+}

@@ -45,6 +45,8 @@
   import GitPanel from "./GitPanel.svelte";
   import Modal from "./Modal.svelte";
   import LiveBar from "./LiveBar.svelte";
+  import VoiceBar from "./VoiceBar.svelte";
+  import { checkVoice, startVoice, stopVoice, stopVoiceOn, transcripts, useLocalLive, voice, voiceActive, voiceOn } from "../voice/voice.svelte";
   import { initialView, rememberViewPrefs, viewPrefsOf, type ViewMode } from "../viewPrefs";
   import { parseSidePanel, SIDE_PANEL_KEY, sidePanelFor, type SidePanel } from "../layoutPrefs";
   import { parsePathHref } from "../paths";
@@ -579,6 +581,7 @@
     confirmClose = false;
     const id = key;
     await stopLiveOn(server, pane.pane);
+    await stopVoiceOn(server, pane.pane);
     try {
       await api.closePane(server, pane.pane);
       onClosed(id);
@@ -729,15 +732,27 @@
   const livePhase = $derived(liveMine ? live.phase : "");
   /** a call is running here (not lost) */
   const liveHere = $derived(liveMine && liveActive());
+  /** the local conversation (voice/voice.svelte.ts) runs with this session */
+  const voiceHere = $derived(voiceOn(server, pane.pane));
+  /** Settings › Live › Modus „Lokal“, it can run on this computer and the server has the model: the Live button talks
+   *  locally, else omp /live */
+  const local = $derived(isOmp && useLocalLive(server));
+  $effect(() => {
+    if (isOmp) void checkVoice(server);
+  });
   /** Live runs on another pane: starting here ends that call (one microphone) – asked first */
   let confirmLiveSwitch = $state(false);
   function startLive() {
-    if (liveActive() && !liveMine) confirmLiveSwitch = true;
-    else void startLiveOn(server, pane.pane, title);
+    if ((liveActive() && !liveMine) || (voiceActive() && !voiceHere)) confirmLiveSwitch = true;
+    else beginLive();
+  }
+  function beginLive() {
+    if (local) void startVoice(server, pane.pane, title);
+    else void stopVoice().then(() => startLiveOn(server, pane.pane, title));
   }
 
   const placeholder = $derived(
-    isShell ? t("Befehl ausführen …") : liveHere ? t("Oder tippen …") : t("Nachricht an {agent} …", { agent: agentName }),
+    isShell ? t("Befehl ausführen …") : liveHere || voiceHere ? t("Oder tippen …") : t("Nachricht an {agent} …", { agent: agentName }),
   );
   const keysTitle = $derived(isShell ? t("Tasten ans Terminal senden") : t("Tasten an {agent} senden", { agent: agentName }));
   const transcriptTitle = $derived(cleanTitle(timeline?.title) ?? pane.title);
@@ -752,6 +767,7 @@
 
 {#snippet liveStrip()}
   <LiveBar {server} pane={pane.pane} />
+  <VoiceBar {server} pane={pane.pane} />
   {#if mode === "chat" && timeline && hudShown}<div class="inbox">{@render hud(timeline)}</div>{/if}
 {/snippet}
 
@@ -761,8 +777,9 @@
 {/snippet}
 
 {#snippet liveButton()}
-  {#if pane.live && !livePhase}
-    <button class="livebtn" title={t("Live mit omp sprechen")} onclick={startLive}><Icon name="〰" size={15} /> Live</button>
+  {#if (pane.live || local) && !livePhase && !voiceHere}
+    <button class="livebtn" title={local ? t("Live lokal sprechen – Erkennen und Sprechen auf diesem Rechner, Verstehen auf dem Server") : t("Live mit omp sprechen")}
+      onclick={startLive}><Icon name="〰" size={15} /> Live</button>
   {/if}
 {/snippet}
 
@@ -908,7 +925,7 @@
                 </button>
               {/if}
               {#if !shownTimeline.items.length && !pending.length}{@render emptyHint()}{/if}
-              <TimelineView bind:this={timelineView} timeline={shownTimeline} {onLink} onAnswer={answerAsk} pinnedAsk={ask?.id} onResend={askShown ? undefined : resend} root={pane.cwd}
+              <TimelineView bind:this={timelineView} timeline={shownTimeline} voice={transcripts.all[`${server}|${pane.pane}`]} {onLink} onAnswer={answerAsk} pinnedAsk={ask?.id} onResend={askShown ? undefined : resend} root={pane.cwd}
                 {scroller} overview={settings.chatOverview || jumpList.length > 0} notes={jumpList} onNote={jumpToNote} onNoteMenu={openNoteMenu}
                 onFinding={(on) => { finding = on; if (on) stick = false; else onScroll(); }} />
             {:else if !hasTimeline}
@@ -963,7 +980,7 @@
         {/if}
         <Composer bind:this={composer} bind:value={() => drafts.text(key), (v) => drafts.setText(key, v)}
           bind:sent={() => drafts.recall(key), (v) => drafts.setRecall(key, v)} {placeholder} {keysTitle} translucent={zen} onSend={sendDraft} onKeys={sendKeys}
-          {server} {ws} skillsPane={pane.agent ? pane.pane : undefined} skillPrefix={pane.agent === "claude" ? "/" : "/skill:"} top={liveStrip} trailing={liveButton} meta={mode === "chat" && !zen ? statusMeta : undefined} quick={mode === "terminal"} chips={settings.composerChips && !freshStart} dictationKey={key} micBlocked={liveActive()}
+          {server} {ws} skillsPane={pane.agent ? pane.pane : undefined} skillPrefix={pane.agent === "claude" ? "/" : "/skill:"} top={liveStrip} trailing={liveButton} meta={mode === "chat" && !zen ? statusMeta : undefined} quick={mode === "terminal"} chips={settings.composerChips && !freshStart} dictationKey={key} micBlocked={liveActive() || voiceActive()}
           vocabulary={() => sessionTerms([title, pane.cwd.split("/").pop() ?? "", timeline?.title ?? ""], timeline?.items ?? [])} />
       </div>
 
@@ -1135,10 +1152,10 @@
 
 {#if confirmLiveSwitch}
   <Modal icon="mic" place="center" width={420} title={t("Live wechseln?")} onClose={() => (confirmLiveSwitch = false)}>
-    <p>{t("Live läuft gerade mit „{other}“. Das Gespräch dort endet, wenn du hier startest.", { other: live.label || live.pane })}</p>
+    <p>{t("Live läuft gerade mit „{other}“. Das Gespräch dort endet, wenn du hier startest.", { other: liveActive() ? live.label || live.pane : voice.label || voice.pane })}</p>
     <div class="mbuttons">
       <button class="btn" onclick={() => (confirmLiveSwitch = false)}>{t("Abbrechen")}</button>
-      <button class="btn primary" onclick={() => { confirmLiveSwitch = false; void startLiveOn(server, pane.pane, title); }}>{t("Hier starten")}</button>
+      <button class="btn primary" onclick={() => { confirmLiveSwitch = false; beginLive(); }}>{t("Hier starten")}</button>
     </div>
   </Modal>
 {/if}
