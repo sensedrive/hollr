@@ -11,6 +11,7 @@ pub mod dictation;
 pub mod speech;
 mod notice;
 mod awake;
+pub mod voice;
 
 use hollr::{Hollr, Server, Tombstone};
 use tauri::Manager;
