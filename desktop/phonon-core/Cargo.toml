@@ -1,0 +1,29 @@
+[package]
+name = "phonon-core"
+version = "0.1.0"
+description = "Phonon on-device speech for Hollr: model download, loading and streamed synthesis (desktop app and iOS)"
+authors = ["Hollr contributors"]
+license = "MIT"
+edition = "2024"
+publish = false
+# member of the desktop app's workspace (lock file, profiles)
+workspace = "../src-tauri"
+
+[lib]
+name = "phonon_core"
+
+[features]
+default = ["download"]
+# models from Ollama's registry (the desktop app); the iOS app downloads them in Swift
+download = ["dep:ureq", "dep:sha2"]
+# the C API of phonon_core.h; ios/scripts/build-phonon.sh builds it as a static library
+ffi = []
+
+[dependencies]
+anyhow = "1.0.104"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Phonon (Gradium's TTS) on the CPU; `hf` reads the checkpoints' tokenizer.json
+ptts = { version = "0.6.0", default-features = false, features = ["hf"] }
+ureq = { version = "3", optional = true }
+sha2 = { version = "0.11.1", optional = true }

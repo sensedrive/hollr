@@ -2446,7 +2446,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-local-authentication",
  "pbkdf2",
- "ptts",
+ "phonon-core",
  "russh",
  "serde",
  "serde_json",
@@ -4050,6 +4050,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e57fef6bc5981e38c2ce2d63bfa546861309f875b8a75f092d1d54ae2d64f266"
 dependencies = [
  "siphasher",
+]
+
+[[package]]
+name = "phonon-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ptts",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "ureq",
 ]
 
 [[package]]

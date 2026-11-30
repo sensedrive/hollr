@@ -38,7 +38,8 @@ if grep -qE '^plugins/' <<<"$changed"; then
   bun test
 fi
 
-if grep -qE '^ios/' <<<"$changed"; then
+# the app links PhononCore.xcframework, built from desktop/phonon-core during the Xcode build
+if grep -qE '^(ios/|desktop/phonon-core/)' <<<"$changed"; then
   echo "▸ ios: build"
   cd "$root/ios"
   command -v xcodegen >/dev/null && xcodegen generate -q

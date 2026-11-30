@@ -125,7 +125,7 @@ git config core.hooksPath .githooks     # run the CI checks locally before every
 cd server && bun install && bun test && bun run check-types && bun run lint
 bun run build linux-x64
 
-# iPhone / Mac app
+# iPhone / Mac app (needs Rust too: the build compiles the Phonon voice from desktop/phonon-core)
 cd ios && cp Config/Local.example.xcconfig Config/Local.xcconfig   # your team ID
 xcodegen generate && open Hollr.xcodeproj
 ./scripts/mac-dmg.sh                     # Mac DMG (notarized with a Developer ID, ad-hoc otherwise)
@@ -142,7 +142,7 @@ the Mac DMGs and the Linux packages and attaches them to the release.
 |---|---|
 | `server/` | `hollr` CLI and gate: herdr, sessions, timeline, git, live audio, push watcher |
 | `ios/` | iPhone and Mac app |
-| `desktop/` | Linux desktop app (Tauri) |
+| `desktop/` | Linux desktop app (Tauri); `phonon-core/`: on-device Phonon voice, shared with the iPhone and Mac app |
 | `plugin/` | herdr plugin |
 | `plugins/` | Hollr plugins (`sandcastle/`: issue board and Sandcastle runs) |
 | `install.sh` | server installer |
