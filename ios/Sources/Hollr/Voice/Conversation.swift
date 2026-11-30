@@ -183,9 +183,22 @@ final class Conversation: BrainTools {
     @ObservationIgnored private var announcedAsk: String?
     /// omp was stopped from here: its end is no answer to summarise
     @ObservationIgnored private var stoppedAgent = false
+    /// SPEC §8.4: a prompt sent from here waits for omp's answer
+    @ObservationIgnored private var awaiting: Awaited?
+    /// the turn (its user message) whose answer was said – each turn is summarised once
+    @ObservationIgnored private var summarizedTurn: String?
+    /// SPEC §10: the Phonon download this conversation started or joined – once per conversation
+    @ObservationIgnored private var voiceFetch: Task<Void, Never>?
     @ObservationIgnored private var goodbye: (id: UUID, deadline: TimeInterval)?
     /// SPEC §2 measurements for the log: when the last turn ended
     @ObservationIgnored private var turnEndedAt: TimeInterval?
+
+    private struct Awaited {
+        /// the last user message when the prompt was sent (nil = none yet): a newer one is the prompt's turn
+        let since: String?
+        /// omp was seen running the prompt's turn – before that, the prompt can show without omp having started
+        var seenRunning = false
+    }
 
     private struct Spoken {
         let text: String
@@ -237,6 +250,7 @@ final class Conversation: BrainTools {
         }
         fillerTask = Task { [weak self] in await self?.renderFillers() }
         bind(pane)
+        fetchVoice()
         do {
             try await listener.start(language: nil)
             // ended while the microphone was starting: the stop came too early to close it
@@ -283,6 +297,7 @@ final class Conversation: BrainTools {
         _ = speech.stop()
         for task in tasks { task.cancel() }
         fillerTask?.cancel()
+        voiceFetch?.cancel()
         following?.cancel()
         work?.cancel()
         opening?.cancel()
@@ -397,6 +412,7 @@ final class Conversation: BrainTools {
 
     private func turnEnded(_ text: String, language: VoiceLanguage, certain: Bool) {
         guard !muted, !ending, TurnEnd.classify(text, language: language) != .empty else { return }
+        HollrLog.info("conversation: heard \"\(text)\" (\(language.rawValue), \(certain ? "certain" : "uncertain"))")
         lastActivity = now()
         // SPEC §3.2: an uncertain end keeps listening – more speech continues the utterance, else the listener ends
         // it for certain at turnMaxSilenceMs
@@ -457,6 +473,7 @@ final class Conversation: BrainTools {
             dropAnswers()
             silence()
             stoppedAgent = true
+            awaiting = nil
             chain { conversation in
                 do {
                     try await conversation.pane.interrupt()
@@ -581,6 +598,8 @@ final class Conversation: BrainTools {
         narration.reset()
         announcedAsk = nil
         stoppedAgent = false
+        awaiting = nil
+        summarizedTurn = nil
         wasWorking = next.timeline?.running ?? false
         ompWorking = wasWorking
         host.bound(next)
@@ -606,9 +625,8 @@ final class Conversation: BrainTools {
         } else if working, let announce = narration.observe(ConversationContext.step(timeline), at: time, busy: busy) {
             narrate(announce)
         }
-        if wasWorking, !working, ConversationContext.pendingAsk(timeline) == nil, !stoppedAgent {
-            summarize(ConversationContext.turnAnswer(timeline))
-        }
+        noteRunning(timeline)
+        checkAnswer(timeline)
         if !working { narration.reset() }
         wasWorking = working
     }
@@ -631,24 +649,73 @@ final class Conversation: BrainTools {
         }
     }
 
+    /// SPEC §8.4: omp's answer is final – the turn ended (seen running before), or a prompt sent from here has its
+    /// answer (a turn too short to be seen running). Each turn is said once.
+    private func checkAnswer(_ timeline: Timeline) {
+        guard !timeline.running, ConversationContext.pendingAsk(timeline) == nil, !stoppedAgent else { return }
+        let turn = ConversationContext.lastUserId(timeline)
+        if let awaiting, let turn, turn != awaiting.since {
+            // the prompt can show before omp runs it: final once omp wrote text or was seen running since
+            guard awaiting.seenRunning || ConversationContext.turnAnswer(timeline) != nil else { return }
+            self.awaiting = nil
+            answered(timeline, turn: turn, path: "prompt answered")
+        } else if wasWorking {
+            answered(timeline, turn: turn, path: "working→idle")
+        }
+    }
+
+    /// omp runs the awaited prompt's turn (a newer user message than at prompt time)
+    private func noteRunning(_ timeline: Timeline) {
+        guard timeline.running, let awaiting, let turn = ConversationContext.lastUserId(timeline), turn != awaiting.since
+        else { return }
+        self.awaiting?.seenRunning = true
+    }
+
+    private func answered(_ timeline: Timeline, turn: String?, path: String) {
+        if let turn {
+            guard turn != summarizedTurn else { return }
+            summarizedTurn = turn
+        }
+        summarize(ConversationContext.turnAnswer(timeline), path: path)
+    }
+
+    /// After a prompt from here: its answer is awaited (SPEC §8.4) – also when the turn already ended meanwhile.
+    private func awaitAnswer(on prompted: ConversationPane, since: String?) {
+        // switched to another session meanwhile: that one's answers count
+        guard prompted === pane, !ended, !ending else { return }
+        awaiting = Awaited(since: since)
+        if let timeline = pane.timeline {
+            noteRunning(timeline)
+            checkAnswer(timeline)
+        }
+    }
+
     /// SPEC §8.4: omp finished – its answer, summarised when it is long.
-    private func summarize(_ answer: String?) {
+    private func summarize(_ answer: String?, path: String) {
         let language = self.language
         let text = answer.map(Speakable.text) ?? ""
         guard !text.isEmpty else {
+            HollrLog.info("conversation: omp answered (\(path)) – no text, saying it is done")
             say(phrase(.ompDone))
             return
         }
         guard text.count > Self.sayAsIs else {
+            HollrLog.info("conversation: omp answered (\(path)) – \(text.count) chars, read as is")
             say(text, memory: remember(user: "", hollr: text))
             return
         }
+        HollrLog.info("conversation: omp answered (\(path)) – \(text.count) chars, summarising")
         let length = options.summary
         chain { conversation in
-            let summary = (try? await conversation.brain.summarize(text, length: length, language: language))
-                .flatMap { $0.isEmpty ? nil : $0 } ?? BrainText.spoken(text, maxSentences: length == .short ? 3 : 6)
+            var summary: String?
+            do {
+                summary = try await conversation.brain.summarize(text, length: length, language: language)
+            } catch {
+                if !(error is CancellationError) { HollrLog.error("conversation: summary failed \(error) – first sentences instead") }
+            }
+            let said = summary.flatMap { $0.isEmpty ? nil : $0 } ?? BrainText.spoken(text, maxSentences: length == .short ? 3 : 6)
             guard !conversation.ending else { return }
-            conversation.say(summary, language: language, memory: conversation.remember(user: "", hollr: summary))
+            conversation.say(said, language: language, memory: conversation.remember(user: "", hollr: said))
         }
     }
 
@@ -702,6 +769,38 @@ final class Conversation: BrainTools {
         group.rawValue + "." + language.rawValue
     }
 
+    // MARK: Phonon on demand (SPEC §10)
+
+    /// No Phonon model speaks the conversation's language: the recommended one downloads in the background, the
+    /// system voice speaks until it is there. Once per conversation – a download that fails isn't tried again here.
+    private func fetchVoice() {
+        guard voiceFetch == nil, let download = speech.fetchNeuralVoice(for: language) else { return }
+        HollrLog.info("conversation: no Phonon voice for \(language.rawValue) – fetching it, the system voice speaks meanwhile")
+        pane.note(VoiceLine(speaker: .notice, text: String(localized: "Lade die Phonon-Stimme (148 MB) – bis dahin spricht die Systemstimme."),
+                            after: anchor))
+        voiceFetch = Task { [weak self] in
+            let arrived = await download.value
+            guard let self, !self.ended, !Task.isCancelled else { return }
+            if arrived {
+                self.voiceArrived()
+            } else {
+                HollrLog.info("conversation: Phonon voice not fetched – the system voice keeps speaking")
+            }
+        }
+    }
+
+    /// The Phonon model is on the device: speech output takes it from the next sentence on, the fillers are
+    /// rendered again with it.
+    private func voiceArrived() {
+        HollrLog.info("conversation: Phonon voice arrived – speaking with it, fillers rendered again")
+        let previous = fillerTask
+        previous?.cancel()
+        fillerTask = Task { [weak self] in
+            await previous?.value
+            await self?.renderFillers()
+        }
+    }
+
     // MARK: The model's channel (SPEC §8.5)
 
     /// The model runs on the bound session's server: opened now, so it is ready (about 2 s) before the first answer.
@@ -734,7 +833,10 @@ final class Conversation: BrainTools {
 
     func sendToAgent(_ text: String) async throws {
         stoppedAgent = false
-        try await pane.prompt(text)
+        let prompted = pane
+        let since = ConversationContext.lastUserId(prompted.timeline)
+        try await prompted.prompt(text)
+        awaitAnswer(on: prompted, since: since)
     }
 
     func answerQuestion(_ picks: [BrainPick]) async throws {
@@ -747,6 +849,7 @@ final class Conversation: BrainTools {
 
     func interruptAgent() async throws {
         stoppedAgent = true
+        awaiting = nil
         try await pane.interrupt()
     }
 
@@ -784,7 +887,9 @@ final class Conversation: BrainTools {
         for _ in 0..<60 where chat.timeline == nil {
             try await Task.sleep(for: .milliseconds(250))
         }
+        let since = ConversationContext.lastUserId(chat.timeline)
         try await chat.prompt(prompt)
+        awaitAnswer(on: chat, since: since)
         return phrase(.newChatWithTask)
     }
 

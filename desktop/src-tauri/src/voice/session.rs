@@ -283,6 +283,14 @@ pub async fn voice_render_fillers(state: tauri::State<'_, Voice>, items: Vec<Fil
     blocking(move || speaker.render_fillers(&items)).await
 }
 
+/// SPEC §10: a Phonon model was downloaded mid-call – speak with it from now on. True when the voice changed (the
+/// fillers are then rendered again with `voice_render_fillers`).
+#[tauri::command]
+pub async fn voice_reload_voices(state: tauri::State<'_, Voice>) -> Result<bool, String> {
+    let speaker = state.with(|s| s.speaker.clone()).await?;
+    blocking(move || speaker.reload_voices()).await
+}
+
 /// Silence now (fast intent `stop`, the end): what each unfinished output got to say.
 #[tauri::command]
 pub async fn voice_stop_speaking(state: tauri::State<'_, Voice>) -> Result<Vec<SpokenProgress>, String> {

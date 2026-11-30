@@ -39,6 +39,10 @@ const STALL_GRACE: Duration = Duration::from_secs(2);
 /// Text → 24 kHz PCM, chunk by chunk, until `stop`.
 pub trait Synthesizer: Send + Sync {
     fn synthesize(&self, text: &str, lang: Lang, stop: &AtomicBool, on_pcm: &mut dyn FnMut(&[i16])) -> Result<()>;
+    /// Looks at the installed models again (one was downloaded mid-call); true when a language's voice changed.
+    fn reload(&self) -> bool {
+        false
+    }
 }
 
 /// What the Vorlesen settings say about the voice (speech.svelte.ts → `voice_start`).
@@ -53,36 +57,50 @@ pub struct VoiceSettings {
     pub speed: f32,
 }
 
-/// Phonon or the system voice, chosen per language once at the start (the models don't change mid-call).
+/// Phonon or the system voice, chosen per language at the start and again when a model arrives mid-call (SPEC §10).
 pub struct Voices {
     dir: PathBuf,
     loaded: Loaded,
-    de: Option<Choice>,
-    en: Option<Choice>,
+    /// de, en
+    choices: Mutex<(Option<Choice>, Option<Choice>)>,
     settings: VoiceSettings,
 }
 
 impl Voices {
     pub fn new(dir: PathBuf, loaded: Loaded, settings: VoiceSettings) -> Self {
-        let models = local_models(&dir);
+        let choices = Mutex::new(Self::choose(&dir, &settings));
+        Self { dir, loaded, choices, settings }
+    }
+
+    fn choose(dir: &std::path::Path, settings: &VoiceSettings) -> (Option<Choice>, Option<Choice>) {
+        let models = local_models(dir);
         let choose = |lang: &str| speech::choose(&models, &settings.engine, settings.model.as_deref(), lang, speech::SYSTEM_VOICE);
-        Self { de: choose("de"), en: choose("en"), dir, loaded, settings }
+        (choose("de"), choose("en"))
     }
 
     /// something can speak both languages
     pub fn available(&self) -> bool {
-        self.de.is_some() && self.en.is_some()
+        let c = self.choices.lock().unwrap();
+        c.0.is_some() && c.1.is_some()
     }
 
     fn speed(&self) -> f32 {
         if self.settings.speed.is_finite() { self.settings.speed.clamp(0.5, 2.0) } else { 1.0 }
     }
 
+    fn choice(&self, lang: Lang) -> Option<Choice> {
+        let c = self.choices.lock().unwrap();
+        match lang {
+            Lang::De => c.0.clone(),
+            Lang::En => c.1.clone(),
+        }
+    }
+
     /// Loads Phonon ahead of the first sentence.
     pub fn prewarm(&self) {
-        for choice in [&self.de, &self.en].into_iter().flatten() {
-            if let Choice::Phonon(id) = choice
-                && let Ok(path) = model_dir(&self.dir, id)
+        for lang in [Lang::De, Lang::En] {
+            if let Some(Choice::Phonon(id)) = self.choice(lang)
+                && let Ok(path) = model_dir(&self.dir, &id)
             {
                 let _ = self.loaded.get(&path, self.speed());
             }
@@ -93,13 +111,9 @@ impl Voices {
 impl Synthesizer for Voices {
     fn synthesize(&self, text: &str, lang: Lang, stop: &AtomicBool, on_pcm: &mut dyn FnMut(&[i16])) -> Result<()> {
         let code = lang_code(lang);
-        let choice = match lang {
-            Lang::De => &self.de,
-            Lang::En => &self.en,
-        };
-        match choice {
+        match self.choice(lang) {
             Some(Choice::Phonon(id)) => {
-                let synth = self.loaded.get(&model_dir(&self.dir, id)?, self.speed())?;
+                let synth = self.loaded.get(&model_dir(&self.dir, &id)?, self.speed())?;
                 let voice = self.settings.voices.get(code).map(String::as_str);
                 phonon_core::synthesize(&synth, &self.dir, text, code, voice, || stop.load(Ordering::Relaxed), |pcm| on_pcm(pcm))?;
                 Ok(())
@@ -113,6 +127,23 @@ impl Synthesizer for Voices {
             }
             None => bail!("Kein Phonon-Modell für diese Sprache und keine Systemstimme – Einstellungen › Vorlesen."),
         }
+    }
+
+    /// The new model is loaded before it takes over, so the sentences meanwhile keep the old voice.
+    fn reload(&self) -> bool {
+        let fresh = Self::choose(&self.dir, &self.settings);
+        if *self.choices.lock().unwrap() == fresh {
+            return false;
+        }
+        for choice in [&fresh.0, &fresh.1].into_iter().flatten() {
+            if let Choice::Phonon(id) = choice
+                && let Ok(path) = model_dir(&self.dir, id)
+            {
+                let _ = self.loaded.get(&path, self.speed());
+            }
+        }
+        *self.choices.lock().unwrap() = fresh;
+        true
     }
 }
 
@@ -274,6 +305,16 @@ impl Speaker {
             }
         }
         done
+    }
+
+    /// SPEC §10: a Phonon model arrived mid-call – the voice switches and the fillers are rendered again
+    /// (`render_fillers`); true when a voice changed.
+    pub fn reload_voices(&self) -> bool {
+        let changed = self.inner.synth.reload();
+        if changed {
+            self.inner.fillers.lock().unwrap().clear();
+        }
+        changed
     }
 
     /// Hollr's voice is audible (or about to be)

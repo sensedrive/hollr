@@ -49,6 +49,14 @@ enum ConversationContext {
         return nil
     }
 
+    /// The id of the last user message – the turn an answer belongs to (SPEC §8.4); nil when there is none.
+    static func lastUserId(_ timeline: Timeline?) -> String? {
+        for item in (timeline?.items ?? []).reversed() {
+            if case let .user(id, _, _, _) = item { return id }
+        }
+        return nil
+    }
+
     /// working | blocked | idle | done
     static func status(_ timeline: Timeline?, fallback: String) -> String {
         if pendingAsk(timeline) != nil { return "blocked" }

@@ -26,6 +26,8 @@ export default {
   "Ein Whisper-Modell fehlt – Einstellungen › Diktat.": "A Whisper model is missing – Settings › Dictation.",
   "Keine Stimme für Deutsch und Englisch – ein Phonon-Modell laden (Einstellungen › Vorlesen).":
     "No voice for German and English – download a Phonon model (Settings › Read aloud).",
+  "Lade die Phonon-Stimme (148 MB) – bis dahin spricht die Systemstimme.":
+    "Downloading the Phonon voice (148 MB) – the system voice speaks until then.",
   // voice/session.rs and the server's model (voice/brain.rs)
   "Keine Stimme für Deutsch und Englisch – Einstellungen › Vorlesen.": "No voice for German and English – Settings › Read aloud.",
   "Lokale Sprachgespräche gibt es auf diesem System nicht": "Local voice conversations aren't available on this system",

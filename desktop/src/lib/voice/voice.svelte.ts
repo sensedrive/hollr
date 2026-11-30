@@ -8,7 +8,8 @@ import { listen } from "@tauri-apps/api/event";
 import * as api from "../api";
 import { lang as uiLang, statusLabel, t } from "../i18n";
 import { settings } from "../settings.svelte";
-import { speech, speechState, speaker } from "../speech.svelte";
+import { downloadPhonon, refreshSpeech, speech, speechState, speaker } from "../speech.svelte";
+import { diag } from "../diag";
 import { dictation, dictator, models as whisperModels } from "../dictation.svelte";
 import { promptTerms } from "../dictationText";
 import { liveActive, stopLive } from "../live.svelte";
@@ -292,6 +293,46 @@ function listenOnce() {
 
 const appLang = (): VoiceLang => (uiLang() === "en" ? "en" : "de");
 
+/** SPEC §10: the recommended model, downloaded on demand */
+const PHONON = "phonon-40m-multilingual";
+
+/** SPEC §10: no Phonon model speaks the conversation's languages – download the recommended one in the background (once
+ *  per conversation) while the system voice speaks; once it is there, Rust switches over and the fillers are rendered
+ *  again. Not when Settings › Vorlesen chose the system voice. */
+async function phononOnDemand(c: Conversation) {
+  if (speech.engine === "system") return;
+  await refreshSpeech();
+  const engines = speechState.status?.engines;
+  if (conv !== c || !engines || (["de", "en"] as const).every((l) => engines[l]?.engine === "phonon")) return;
+  remember(c.server, c.pane, { who: "hollr", text: t("Lade die Phonon-Stimme (148 MB) – bis dahin spricht die Systemstimme."), at: Date.now() });
+  diag(`conversation: phonon ${PHONON} download started`);
+  let quarter = 0;
+  const unlisten = await listen<{ id: string; progress?: number; done?: boolean; cancelled?: boolean; error?: string }>("speech-download", ({ payload: e }) => {
+    if (e.id !== PHONON) return;
+    if (e.progress !== undefined) {
+      if (Math.floor(e.progress * 4) > quarter) diag(`conversation: phonon ${PHONON} ${(quarter = Math.floor(e.progress * 4)) * 25} %`);
+      return;
+    }
+    unlisten();
+    if (!e.done) return diag(`conversation: phonon ${PHONON} download ${e.cancelled ? "cancelled" : `failed: ${e.error}`}`);
+    diag(`conversation: phonon ${PHONON} downloaded`);
+    if (conv !== c) return;
+    invoke<boolean>("voice_reload_voices").then(
+      (changed) => {
+        diag(`conversation: phonon ${changed ? "speaks now" : "downloaded, voice unchanged"}`);
+        if (changed && conv === c) c.voicesChanged();
+      },
+      (e) => diag(`conversation: phonon switch failed: ${message(e)}`),
+    );
+  });
+  await downloadPhonon(PHONON);
+  const failed = speechState.errors[PHONON];
+  if (failed) {
+    unlisten();
+    diag(`conversation: phonon ${PHONON} download failed: ${failed}`);
+  }
+}
+
 /** Starts the local conversation with a session; a running /live or conversation ends first (one microphone). */
 export async function startVoice(server: string, pane: string, label: string) {
   if (voiceActive()) await stopVoice();
@@ -336,8 +377,10 @@ export async function startVoice(server: string, pane: string, label: string) {
         voice.partial = "";
         if (reason === "auto") voice.note = t("Gespräch beendet – es war eine Weile ruhig.");
       },
+      log: diag,
     });
     conv.start({ server, pane, title: label });
+    void phononOnDemand(conv);
     for (const e of early.splice(0)) if (e.session === id) conv.handle(e);
   } catch (e) {
     if (mine !== starts) return;

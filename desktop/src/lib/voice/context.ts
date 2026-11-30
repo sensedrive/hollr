@@ -61,6 +61,21 @@ export function lastAnswer(tl: Timeline): string | undefined {
   return tl.items.findLast((i): i is Extract<TimelineItem, { k: "text" }> => i.k === "text")?.text;
 }
 
+/** the id of the newest user message – a turn's identity (SPEC §8.4); undefined before the first */
+export function lastUserId(tl: Timeline): string | undefined {
+  return tl.items.findLast((i) => i.k === "user")?.id;
+}
+
+/** the answer of the latest turn: omp's last text after the newest user message – undefined when it wrote none */
+export function turnAnswer(tl: Timeline): string | undefined {
+  for (let i = tl.items.length - 1; i >= 0; i--) {
+    const item = tl.items[i];
+    if (item.k === "user") return undefined;
+    if (item.k === "text" && item.text.trim()) return item.text;
+  }
+  return undefined;
+}
+
 /** what a voice says of a text: plain sentences, cut at a sentence end within `limit` */
 export function spoken(text: string, limit = Number.POSITIVE_INFINITY): string {
   const plain = speakable(text).replace(/\n+/g, " ");

@@ -39,6 +39,9 @@ final class PhononModels {
               note: String(localized: "Nur Englisch")),
     ]
 
+    /// what a conversation downloads when no model speaks its language (SPEC §10)
+    nonisolated static let recommended = "phonon-40m-multilingual"
+
     /// 0 … 1 per model id while it downloads
     private(set) var progress: [String: Double] = [:]
     private(set) var errors: [String: String] = [:]
@@ -103,25 +106,38 @@ final class PhononModels {
         // auto-lock would suspend the app and break the download: the screen stays on while one runs
         UIApplication.shared.isIdleTimerDisabled = true
         let base = base
+        let started = Date()
+        HollrLog.info("phonon download \(id): started")
         downloads[id] = Task {
             do {
                 try await PhononDownload.run(id: id, base: base) { value in
                     Task { @MainActor in
                         // a late update after the end must not bring the bar back
-                        if let now = self.progress[id] { self.progress[id] = max(now, value) }
+                        guard let now = self.progress[id] else { return }
+                        if Int(value * 4) > Int(now * 4) { HollrLog.info("phonon download \(id): \(Int(value * 4) * 25) %") }
+                        self.progress[id] = max(now, value)
                     }
                 }
+                HollrLog.info("phonon download \(id): done in \(Int(Date().timeIntervalSince(started))) s")
             } catch is CancellationError {
+                HollrLog.info("phonon download \(id): cancelled")
             } catch let error as URLError where error.code == .cancelled {
+                HollrLog.info("phonon download \(id): cancelled")
             } catch {
                 errors[id] = error.localizedDescription
-                HollrLog.error("phonon download \(id): \(error)")
+                HollrLog.error("phonon download \(id): failed \(error)")
             }
             downloads[id] = nil
             progress[id] = nil
             if downloads.isEmpty { UIApplication.shared.isIdleTimerDisabled = false }
             revision += 1
         }
+    }
+
+    /// Waits for the running download of `id`, if one runs; true = the model is on the device.
+    func finished(_ id: String) async -> Bool {
+        await downloads[id]?.value
+        return isDownloaded(id)
     }
 
     /// Stops a download; what it fetched stays for the next try.
