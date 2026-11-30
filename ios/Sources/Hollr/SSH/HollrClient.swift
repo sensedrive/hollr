@@ -548,6 +548,59 @@ extension HollrError {
     }
 }
 
+/// The voice conversation's model channel (`gate brain`, ServerBrain) on the pooled connection, like `follow`.
+/// Closing it ends the exec channel; the server stops on the end of its input.
+final class SSHBrainLink: BrainLink {
+    let lines: AsyncThrowingStream<Data, Error>
+    private let writes: AsyncStream<Data>.Continuation
+    private var task: Task<Void, Never>?
+
+    init(server: Server) {
+        let (lines, received) = AsyncThrowingStream<Data, Error>.makeStream()
+        let (outgoing, writes) = AsyncStream<Data>.makeStream()
+        self.lines = lines
+        self.writes = writes
+        task = Task {
+            var used: SSHClient?
+            do {
+                let client = try await SSHPool.shared.client(for: server)
+                used = client
+                try await client.withExec("brain") { inbound, outbound in
+                    let writer = Task {
+                        for await line in outgoing { try await outbound.write(ByteBuffer(bytes: line)) }
+                    }
+                    defer { writer.cancel() }
+                    var buffer = Data()
+                    for try await output in inbound {
+                        guard case .stdout(let bytes) = output else { continue }
+                        buffer.append(contentsOf: bytes.readableBytesView)
+                        while let nl = buffer.firstIndex(of: 0x0a) {
+                            received.yield(Data(buffer[buffer.startIndex..<nl]))
+                            buffer.removeSubrange(buffer.startIndex...nl)
+                        }
+                    }
+                }
+                received.finish()
+            } catch {
+                // a dead connection is dropped – only the one this channel ran on (see AgentSession.follow)
+                if !Task.isCancelled, HollrError.isTransport(error), let used {
+                    await SSHPool.shared.invalidate(server, ifStill: used)
+                }
+                received.finish(throwing: error)
+            }
+        }
+    }
+
+    func send(_ line: Data) {
+        writes.yield(line + [0x0a])
+    }
+
+    func close() {
+        writes.finish()
+        task?.cancel()
+    }
+}
+
 /// Output collected inside a @Sendable closure.
 final class DataBox: @unchecked Sendable {
     private let lock = NSLock()

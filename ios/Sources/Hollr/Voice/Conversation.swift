@@ -55,8 +55,8 @@ struct VoiceLine: Identifiable, Equatable {
 }
 
 /// The local voice conversation (docs/live-local/SPEC.md §1–§9, §12, §13): the listener hears the user, fast rules
-/// and the on-device model decide, speech output answers through the listener's echo-cancelled sink, and the bound
-/// omp session is followed for progress, questions and its answer.
+/// and the model on the session's server decide, speech output answers through the listener's echo-cancelled sink,
+/// and the bound omp session is followed for progress, questions and its answer.
 ///
 /// Time comes from `now` and a regular `tick()` (every 250 ms in the app): the rules about time – restoring the volume
 /// after a noise, "still working", ending when idle – are checked there, so tests drive them without waiting.
@@ -111,6 +111,8 @@ final class Conversation: BrainTools {
     private(set) var outputLevel: Float = 0
     /// why it ended, if it failed
     private(set) var failure: String?
+    /// the session's server can't run the model (SPEC §8.1) – it ended for that
+    private(set) var brainUnavailable: BrainUnavailable?
     /// SPEC §8.2: the last rounds as the user heard them
     private(set) var memory: [BrainTurn] = []
 
@@ -159,8 +161,8 @@ final class Conversation: BrainTools {
     @ObservationIgnored private var work: Task<Void, Never>?
     /// the answers being prepared, by generation – a stop cancels them
     @ObservationIgnored private var answering: [Int: Task<Void, Never>] = [:]
-    /// the model's turn-end decision in flight (SPEC §3.2)
-    @ObservationIgnored private var turnCheck: Task<Void, Never>?
+    /// opening the model's channel on the bound session's server
+    @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var spoken: [UUID: Spoken] = [:]
     @ObservationIgnored private var memoryIds: [UUID] = []
     /// voice onset of the utterance in progress; nil = the user isn't speaking
@@ -168,8 +170,6 @@ final class Conversation: BrainTools {
     @ObservationIgnored private var heardWords = false
     /// the output went down for a possible barge-in at this time (SPEC §7.1)
     @ObservationIgnored private var duckedAt: TimeInterval?
-    /// bumped whenever the user goes on speaking: a turn-end decision about older text is dropped
-    @ObservationIgnored private var turnSerial = 0
     /// bumped by every utterance and barge-in: a reply the model prepared before is not said (SPEC §1 acknowledging →
     /// interrupted, §7.4 – what the user says now counts)
     @ObservationIgnored private var generation = 0
@@ -178,7 +178,6 @@ final class Conversation: BrainTools {
     @ObservationIgnored private var echoOf: [String] = []
     /// the last sentence that finished playing, and when
     @ObservationIgnored private var lastSaid: (text: String, at: TimeInterval)?
-    @ObservationIgnored private var uncertainText: String?
     @ObservationIgnored private var lastActivity: TimeInterval = 0
     @ObservationIgnored private var wasWorking = false
     @ObservationIgnored private var announcedAsk: String?
@@ -237,7 +236,6 @@ final class Conversation: BrainTools {
             })
         }
         fillerTask = Task { [weak self] in await self?.renderFillers() }
-        prewarmBrain()
         bind(pane)
         do {
             try await listener.start(language: nil)
@@ -287,7 +285,8 @@ final class Conversation: BrainTools {
         fillerTask?.cancel()
         following?.cancel()
         work?.cancel()
-        turnCheck?.cancel()
+        opening?.cancel()
+        brain.close()
         let listener = listener
         Task { await listener.stop() }
         if Self.current === self { Self.current = nil }
@@ -298,7 +297,7 @@ final class Conversation: BrainTools {
     /// Waits for the work started so far (tests).
     func settle() async {
         await fillerTask?.value
-        await turnCheck?.value
+        await opening?.value
         while let running = work {
             await running.value
             if work == running { break }
@@ -335,7 +334,6 @@ final class Conversation: BrainTools {
             let time = now()
             voiceAt = time
             heardWords = false
-            turnSerial += 1
             lastActivity = time
             echoOf = queued.compactMap { spoken[$0]?.text }
             if let lastSaid, time - lastSaid.at <= EchoGuard.window { echoOf.append(lastSaid.text) }
@@ -346,10 +344,6 @@ final class Conversation: BrainTools {
         case let .partial(text):
             guard !muted else { return }
             partial = text
-            if let uncertainText, text != uncertainText {
-                self.uncertainText = nil
-                turnSerial += 1
-            }
         case let .wordsConfirmed(text):
             guard !muted, !ending else { return }
             if isEcho(text) {
@@ -357,7 +351,6 @@ final class Conversation: BrainTools {
                 return
             }
             heardWords = true
-            turnSerial += 1
             if !queued.isEmpty { bargeIn() }
         case let .turnEnded(text, language, certain):
             partial = ""
@@ -405,21 +398,9 @@ final class Conversation: BrainTools {
     private func turnEnded(_ text: String, language: VoiceLanguage, certain: Bool) {
         guard !muted, !ending, TurnEnd.classify(text, language: language) != .empty else { return }
         lastActivity = now()
-        if certain {
-            uncertainText = nil
-            return process(text, language: language)
-        }
-        // SPEC §3.2: the model decides; the listener keeps the utterance open meanwhile
-        uncertainText = text
-        let serial = turnSerial
-        let brainLanguage = Self.brainLanguage(language)
-        turnCheck = Task { [weak self, brain] in
-            let complete = await brain.isTurnComplete(text, language: brainLanguage)
-            guard let self, complete, serial == self.turnSerial, self.uncertainText == text, !self.ending else { return }
-            self.uncertainText = nil
-            self.listener.closeTurn()
-            self.process(text, language: language)
-        }
+        // SPEC §3.2: an uncertain end keeps listening – more speech continues the utterance, else the listener ends
+        // it for certain at turnMaxSilenceMs
+        if certain { process(text, language: language) }
     }
 
     /// A finished utterance: fast rules first, else filler and model (SPEC §4, §5, §8).
@@ -451,13 +432,14 @@ final class Conversation: BrainTools {
         guard !ending, !Task.isCancelled else { return }
         let started = now()
         do {
-            let reply = try await brain.respond(to: text, language: Self.brainLanguage(language), context: context(),
-                                                memory: memory, tools: self)
+            let reply = try await brain.respond(to: text, language: language, context: context(), memory: memory, tools: self)
             HollrLog.info("conversation: model answered in \(Int((now() - started) * 1000)) ms")
             guard !ending, !Task.isCancelled else { return }
             let heard = mine == generation ? reply : ""
             let turn = remember(user: text, hollr: heard)
             if !heard.isEmpty { say(heard, language: language, memory: turn) }
+        } catch let missing as BrainUnavailable {
+            brainMissing(missing)
         } catch {
             // stopped by the user: nothing to say about it
             guard !ending, !Task.isCancelled, !(error is CancellationError) else { return }
@@ -497,7 +479,7 @@ final class Conversation: BrainTools {
     }
 
     private func phrase(_ phrase: Phrase, _ arguments: String...) -> String {
-        phrase.text(Self.brainLanguage(language), arguments)
+        phrase.text(language, arguments)
     }
 
     private func quoted(_ title: String) -> String { phrase(.quoted, title) }
@@ -602,6 +584,7 @@ final class Conversation: BrainTools {
         wasWorking = next.timeline?.running ?? false
         ompWorking = wasWorking
         host.bound(next)
+        openBrain(next)
         following = next.follow { [weak self] timeline in self?.timelineChanged(timeline) }
         // an open question or the current step is said right away
         if let timeline = next.timeline { timelineChanged(timeline) }
@@ -618,7 +601,7 @@ final class Conversation: BrainTools {
         }
         if let ask = ConversationContext.pendingAsk(timeline), ask.id != announcedAsk {
             announcedAsk = ask.id
-            let text = BrainText.spokenAsk(ConversationContext.questions(ask.questions), language: Self.brainLanguage(language))
+            let text = BrainText.spokenAsk(ConversationContext.questions(ask.questions), language: language)
             say(text, memory: remember(user: "", hollr: text))
         } else if working, let announce = narration.observe(ConversationContext.step(timeline), at: time, busy: busy) {
             narrate(announce)
@@ -639,9 +622,8 @@ final class Conversation: BrainTools {
             say(.stillWorking)
         case let .step(step):
             let language = self.language
-            let brainLanguage = Self.brainLanguage(language)
             chain { conversation in
-                let sentence = await conversation.brain.narrate(step, language: brainLanguage) ?? step.template(brainLanguage)
+                let sentence = await conversation.brain.narrate(step, language: language) ?? step.template(language)
                 // rule 3 again: the user or Hollr started speaking meanwhile
                 guard let sentence, !sentence.isEmpty, !conversation.busy, !conversation.ending else { return }
                 conversation.say(sentence, language: language)
@@ -663,8 +645,7 @@ final class Conversation: BrainTools {
         }
         let length = options.summary
         chain { conversation in
-            let brainLanguage = Self.brainLanguage(language)
-            let summary = (try? await conversation.brain.summarize(text, length: length, language: brainLanguage))
+            let summary = (try? await conversation.brain.summarize(text, length: length, language: language))
                 .flatMap { $0.isEmpty ? nil : $0 } ?? BrainText.spoken(text, maxSentences: length == .short ? 3 : 6)
             guard !conversation.ending else { return }
             conversation.say(summary, language: language, memory: conversation.remember(user: "", hollr: summary))
@@ -717,21 +698,36 @@ final class Conversation: BrainTools {
         }
     }
 
-    private func prewarmBrain() {
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, macCatalyst 26.0, *), let apple = brain as? AppleBrain {
-            let language = Self.brainLanguage(self.language)
-            Task { await apple.prewarm(language: language) }
-        }
-        #endif
-    }
-
     private static func key(_ group: Fillers.Group, _ language: VoiceLanguage) -> String {
         group.rawValue + "." + language.rawValue
     }
 
-    nonisolated static func brainLanguage(_ language: VoiceLanguage) -> BrainLanguage {
-        BrainLanguage(rawValue: language.rawValue) ?? .de
+    // MARK: The model's channel (SPEC §8.5)
+
+    /// The model runs on the bound session's server: opened now, so it is ready (about 2 s) before the first answer.
+    private func openBrain(_ pane: ConversationPane) {
+        opening?.cancel()
+        let id = pane.id
+        opening = Task { [weak self, brain] in
+            do {
+                try await brain.open(id)
+            } catch let missing as BrainUnavailable {
+                // a switch since: that session's server decides
+                guard !Task.isCancelled else { return }
+                self?.brainMissing(missing)
+            } catch {
+                // the connection: the next call opens it again
+                HollrLog.error("conversation: model channel on \(id) not open: \(error)")
+            }
+        }
+    }
+
+    /// SPEC §8.1: without the model there is no conversation – the chat says why (on the session it started with,
+    /// /live takes over).
+    private func brainMissing(_ missing: BrainUnavailable) {
+        guard !ended else { return }
+        brainUnavailable = missing
+        fail(missing.localizedDescription)
     }
 
     // MARK: BrainTools (SPEC §8.3)

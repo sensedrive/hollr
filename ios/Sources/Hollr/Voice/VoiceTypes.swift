@@ -16,7 +16,8 @@ enum ListenEvent: Sendable {
     case partial(String)
     /// words were recognised in the current utterance (barge-in confirmed, SPEC §7.3)
     case wordsConfirmed(String)
-    /// the utterance ended (SPEC §3); `certain` false = the rule was unsure and the brain should decide
+    /// the utterance ended (SPEC §3); `certain` false = it ends on a continuation word: it stays open (more speech
+    /// continues it), else a certain end with the same text follows at turnMaxSilenceMs
     case turnEnded(text: String, language: VoiceLanguage, certain: Bool)
     case levels(input: Float, output: Float)
     case failed(String)
@@ -41,9 +42,6 @@ protocol ListeningEngine: AnyObject {
     func start(language: VoiceLanguage?) async throws
     func stop() async
     func setMuted(_ muted: Bool)
-    /// After `turnEnded(certain: false)` the utterance stays open (more speech continues it, else a certain end with
-    /// the same text follows at turnMaxSilenceMs). The brain judged it complete: start a new one, no follow-up end.
-    func closeTurn()
 }
 
 /// How much of an utterance the user really heard before it was cut off.

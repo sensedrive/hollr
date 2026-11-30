@@ -849,20 +849,21 @@ final class SessionStore {
     private(set) var conversation: Conversation?
 
     /// Composer, Action button, Chats tab: the local conversation where it runs and is chosen (Einstellungen › Live),
-    /// else omp /live exactly as before. Whatever call runs is ended first.
+    /// else omp /live exactly as before. Whatever call runs is ended first. A server that can't run the model
+    /// (SPEC §8.1) ends the conversation on the session it started with: /live then.
     func startCall(_ ref: AgentRef, _ context: CallContext) {
         guard ref.pane.agent == "omp", LiveSettings.usesLocal(context.dictation),
-              let made = LocalCall.make(pane: session(for: ref), context: context, sessions: self) else {
-            guard ref.pane.live else { return }
-            conversation?.end()
-            endOtherLiveCalls(except: ref.id)
-            session(for: ref).start()
+              !ServerBrain.tooOld.contains(ref.server.id.uuidString) else {
+            startLive(ref)
             return
         }
+        let made = LocalCall.make(pane: session(for: ref), context: context, sessions: self)
         conversation?.end()
         endOtherLiveCalls(except: "")
         made.onEnd = { [weak self] ended in
-            if self?.conversation === ended { self?.conversation = nil }
+            guard let self else { return }
+            if conversation === ended { conversation = nil }
+            if ended.brainUnavailable != nil, ended.paneId == ref.id { startLive(ref) }
         }
         conversation = made
         Task {
@@ -871,6 +872,13 @@ final class SessionStore {
             if context.dictator.isBusy { await context.dictator.finish() }
             await LocalCall.start(made)
         }
+    }
+
+    private func startLive(_ ref: AgentRef) {
+        guard ref.pane.live else { return }
+        conversation?.end()
+        endOtherLiveCalls(except: ref.id)
+        session(for: ref).start()
     }
 }
 

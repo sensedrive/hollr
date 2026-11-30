@@ -136,14 +136,14 @@ struct LiveSettingsView: View {
         // unavailable here: /live is what runs, whatever is stored
         let effective = reason == nil ? mode : LiveSettings.Mode.live.rawValue
         return Section {
-            modeRow(.local, title: String(localized: "Lokal"), detail: String(localized: "Auf dem Gerät: Hollr hört zu, versteht und spricht selbst"),
+            modeRow(.local, title: String(localized: "Lokal"), detail: String(localized: "Hollr hört zu und spricht auf dem Gerät, verstanden wird über deinen Server"),
                     selected: effective == LiveSettings.Mode.local.rawValue, enabled: reason == nil)
             modeRow(.live, title: "/live", detail: String(localized: "omp /live auf dem Server"),
                     selected: effective == LiveSettings.Mode.live.rawValue, enabled: true)
         } header: {
             SectionHeader(title: String(localized: "Modus"))
         } footer: {
-            Text(reason ?? String(localized: "Lokal: Erkennen, Verstehen und Sprechen laufen auf dem Gerät, omp bekommt nur deine Aufträge."))
+            Text(reason ?? String(localized: "Lokal: Erkennen und Sprechen laufen auf dem Gerät, verstanden wird mit Claude Haiku über omp auf deinem Server – omp bekommt nur deine Aufträge. Kann der Server das noch nicht, startet /live."))
                 .font(Typo.sm).foregroundStyle(reason == nil ? Theme.dim : Theme.warn)
         }
     }

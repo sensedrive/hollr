@@ -1,7 +1,7 @@
 import Foundation
 
-/// The fixed sentences Hollr says besides the fillers (those are Fillers.sentences) – one table for the conversation
-/// and the model's tools, in the utterance's language. `%@` takes the arguments in order.
+/// The fixed sentences Hollr says besides the fillers (those are Fillers.sentences) – the conversation's own and its
+/// tools' results, in the utterance's language. `%@` takes the arguments in order.
 enum Phrase: CaseIterable, Sendable {
     case stoppedOmp
     /// %@ = what went wrong
@@ -9,7 +9,6 @@ enum Phrase: CaseIterable, Sendable {
     case noAnswerYet
     case ompDone
     case noOpenQuestion
-    case whichOption
     /// %@ = the open questions' numbers
     case questionsOpen
     /// %@ = a session's title, quoted
@@ -24,13 +23,12 @@ enum Phrase: CaseIterable, Sendable {
     /// a title in the language's quotes
     case quoted
 
-    static let table: [Phrase: [BrainLanguage: String]] = [
+    static let table: [Phrase: [VoiceLanguage: String]] = [
         .stoppedOmp: [.de: "Ich habe omp gestoppt.", .en: "I stopped omp."],
         .failed: [.de: "Das hat nicht geklappt: %@", .en: "That didn't work: %@"],
         .noAnswerYet: [.de: "omp hat noch nichts geantwortet.", .en: "omp hasn't answered yet."],
         .ompDone: [.de: "omp ist fertig.", .en: "omp is done."],
         .noOpenQuestion: [.de: "Es gibt gerade keine offene Rückfrage.", .en: "There is no open question right now."],
-        .whichOption: [.de: "Welche Option meinst du?", .en: "Which option do you mean?"],
         .questionsOpen: [.de: "Frage %@ ist noch offen.", .en: "Question %@ is still open."],
         .alreadyThere: [.de: "Du bist schon bei %@.", .en: "You're already in %@."],
         .switched: [.de: "Gewechselt zu %@.", .en: "Switched to %@."],
@@ -42,11 +40,11 @@ enum Phrase: CaseIterable, Sendable {
         .quoted: [.de: "„%@“", .en: "\"%@\""],
     ]
 
-    func text(_ language: BrainLanguage, _ arguments: String...) -> String {
+    func text(_ language: VoiceLanguage, _ arguments: String...) -> String {
         text(language, arguments)
     }
 
-    func text(_ language: BrainLanguage, _ arguments: [String]) -> String {
+    func text(_ language: VoiceLanguage, _ arguments: [String]) -> String {
         let template = Self.table[self]?[language] ?? ""
         return arguments.isEmpty ? template : String(format: template, arguments: arguments.map { $0 as CVarArg })
     }

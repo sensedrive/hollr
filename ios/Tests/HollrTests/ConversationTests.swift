@@ -124,18 +124,44 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(speech.played.isEmpty)
     }
 
-    func testUncertainEndAsksTheModelAndClosesTheTurn() async {
+    func testUncertainEndWaitsForTheCertainOne() async {
         await start()
-        brain.complete = false
         say("Bau die Liste mit", certain: false)
         await conversation.settle()
-        XCTAssertEqual(listener.closed, 0)
         XCTAssertTrue(brain.utterances.isEmpty)
-        brain.complete = true
-        say("Bau die Liste mit", certain: false)
+        XCTAssertTrue(speech.played.isEmpty, "no filler yet")
+        say("Bau die Liste mit", certain: true)
         await conversation.settle()
-        XCTAssertEqual(listener.closed, 1)
         XCTAssertEqual(brain.utterances, ["Bau die Liste mit"])
+    }
+
+    // MARK: The model's channel (SPEC §8.1, §8.5)
+
+    func testOpensTheModelOnTheSessionAndClosesItAtTheEnd() async {
+        await start()
+        XCTAssertEqual(brain.opened, ["srv|w1:p1"])
+        conversation.end()
+        XCTAssertEqual(brain.closed, 1)
+    }
+
+    func testServerWithoutTheModelEndsTheConversation() async {
+        make()
+        brain.unavailable = BrainUnavailable(code: "not_allowed")
+        await conversation.start()
+        await conversation.settle()
+        XCTAssertEqual(conversation.phase, .ended)
+        XCTAssertEqual(conversation.brainUnavailable, BrainUnavailable(code: "not_allowed"))
+        XCTAssertEqual(conversation.failure, BrainUnavailable(code: "not_allowed").localizedDescription)
+        XCTAssertEqual(endedCount, 1)
+    }
+
+    func testModelLostLaterEndsTheConversationToo() async {
+        await start()
+        brain.reply = { _, _ in throw BrainUnavailable(code: "not_logged_in") }
+        say("Wie weit bist du?")
+        await conversation.settle()
+        XCTAssertEqual(conversation.phase, .ended)
+        XCTAssertEqual(conversation.brainUnavailable?.code, "not_logged_in")
     }
 
     // MARK: Fast rules (SPEC §4)
@@ -349,6 +375,7 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(conversation.paneId, "srv|w2:p1")
         XCTAssertEqual(conversation.title, "Login-Fix")
         XCTAssertEqual(host.bound.last, "srv|w2:p1")
+        XCTAssertEqual(brain.opened, ["srv|w1:p1", "srv|w2:p1"], "the model goes along to the new session's server")
         XCTAssertNotNil(host.panes[1].changed, "the new session is followed")
         // the new session's steps reach the conversation, the old one's not
         brain.reply = { _, tools in try await tools.sendToAgent("Mach weiter"); return "" }
@@ -511,7 +538,6 @@ private final class FakeListener: ListeningEngine {
     var sink: VoiceAudioSink { sinkImpl }
     var started = false
     var muted = false
-    var closed = 0
     var ducked: [(on: Bool, time: Double)] { sinkImpl.ducked }
 
     init(time: @escaping () -> Double) {
@@ -522,7 +548,6 @@ private final class FakeListener: ListeningEngine {
     func start(language: VoiceLanguage?) async throws { started = true }
     func stop() async { started = false }
     func setMuted(_ muted: Bool) { self.muted = muted }
-    func closeTurn() { closed += 1 }
 }
 
 private final class FakeSink: VoiceAudioSink {
@@ -569,15 +594,25 @@ private final class FakeSpeech: SpeechOutput {
 }
 
 private final class FakeBrain: VoiceBrain {
-    static var isAvailable: Bool { true }
     var reply: (String, BrainTools) async throws -> String = { _, _ in "" }
-    var complete = true
     var utterances: [String] = []
     var contexts: [BrainContext] = []
     var memories: [[BrainTurn]] = []
     var summarized: [String] = []
 
-    func respond(to utterance: String, language: BrainLanguage, context: BrainContext, memory: [BrainTurn],
+    var opened: [String] = []
+    var closed = 0
+    /// what `open` throws
+    var unavailable: BrainUnavailable?
+
+    func open(_ paneId: String) async throws {
+        opened.append(paneId)
+        if let unavailable { throw unavailable }
+    }
+
+    func close() { closed += 1 }
+
+    func respond(to utterance: String, language: VoiceLanguage, context: BrainContext, memory: [BrainTurn],
                  tools: BrainTools) async throws -> String {
         utterances.append(utterance)
         contexts.append(context)
@@ -585,10 +620,9 @@ private final class FakeBrain: VoiceBrain {
         return try await reply(utterance, tools)
     }
 
-    func isTurnComplete(_ text: String, language: BrainLanguage) async -> Bool { complete }
-    func narrate(_ step: BrainStep, language: BrainLanguage) async -> String? { "Narrated: \(step.intent ?? "")" }
+    func narrate(_ step: BrainStep, language: VoiceLanguage) async -> String? { "Narrated: \(step.intent ?? "")" }
 
-    func summarize(_ answer: String, length: SummaryLength, language: BrainLanguage) async throws -> String {
+    func summarize(_ answer: String, length: SummaryLength, language: VoiceLanguage) async throws -> String {
         summarized.append(answer)
         return "Summary (\(length.rawValue))"
     }
