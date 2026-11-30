@@ -231,9 +231,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            // quitting gives sleep back: nothing watches the battery once Hollr is gone
+            // quitting gives sleep back: nothing watches the battery once Hollr is gone; a running voice
+            // conversation frees Whisper's state first (Metal aborts at exit while one is alive)
             if let tauri::RunEvent::Exit = event {
                 awake::on_exit(app);
+                tauri::async_runtime::block_on(app.state::<voice::session::Voice>().stop());
             }
         });
 }

@@ -1,16 +1,25 @@
 //! On-device voice conversation with an omp session (docs/live-local/SPEC.md). This module holds the interfaces the
 //! platform backends implement: audio with echo cancellation and the local model. macOS talks to the Swift helper
-//! `hollr-voice` (mac.rs), Linux runs webrtc-audio-processing and llama.cpp in-process (linux.rs). The conversation
-//! itself (states, fast rules, fillers, progress) lives in the frontend (desktop/src/lib/voice/).
-
-#![allow(dead_code)] // the Tauri commands that use these come with the conversation package
+//! `hollr-voice` (mac.rs), Linux runs webrtc-audio-processing and llama.cpp in-process (linux.rs). The session
+//! (session.rs) runs one conversation with them: listening with Whisper (listen.rs, turn.rs) and speaking with
+//! Phonon or the system voice (speak.rs). The conversation itself (states, fast rules, fillers, progress, the omp
+//! session it talks to) lives in the frontend (desktop/src/lib/voice/).
 
 #[cfg(target_os = "linux")]
 pub mod linux;
+mod listen;
 #[cfg(target_os = "macos")]
 pub mod mac;
+pub mod session;
+mod speak;
+mod turn;
+
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+
+/// Sends one `voice` event to the frontend (the session adds its id).
+pub type Emit = Arc<dyn Fn(serde_json::Value) + Send + Sync>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -94,3 +94,7 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.pulp]
 opt-level = 3
+# Whisper unoptimized needs ~1 s for a short utterance: the voice conversation's turn ends and barge-ins (dictation too)
+# would lag in `tauri dev` – its C++ build follows the opt-level
+[profile.dev.package.whisper-rs-sys]
+opt-level = 3

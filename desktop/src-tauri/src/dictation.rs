@@ -189,7 +189,7 @@ fn rms(samples: &[f32]) -> f32 {
 // ------------------------------------------------------------ silence
 
 /// Speech threshold relative to the recording's own noise floor (quiet room vs. train).
-fn threshold(rms: &[f32]) -> f32 {
+pub(crate) fn threshold(rms: &[f32]) -> f32 {
     if rms.is_empty() {
         return 0.01;
     }
@@ -391,6 +391,15 @@ impl Dictation {
     /// `dir`: where the models live (`<app data>/whisper`).
     pub fn new(dir: PathBuf) -> Self {
         Self { dir, loaded: Loaded::default(), current: Default::default(), sessions: AtomicU64::new(0), downloads: Default::default() }
+    }
+
+    /// The downloaded model `id`, loaded (or kept from the last dictation) – the voice conversation listens with it.
+    pub fn model(&self, id: &str) -> Result<Arc<WhisperContext>> {
+        let file = model_file(&self.dir, id)?;
+        if !file.exists() {
+            bail!("Whisper-Modell noch nicht geladen (Einstellungen › Diktat).");
+        }
+        self.loaded.get(&file)
     }
 }
 

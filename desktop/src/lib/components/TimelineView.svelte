@@ -17,8 +17,12 @@
   import ChatRuler from "./chat/ChatRuler.svelte";
   import { provideReveal } from "./chat/reveal";
   import type { JumpNote } from "../jumpNotes.svelte";
+  import type { Entry } from "../voice/conversation";
+  import { interleave } from "../voice/transcript";
 
-  let { timeline, root, onAnswer, onLink, onResend, scroller, overview = true, onFinding, pinnedAsk, notes = [], onNote, onNoteMenu }: {
+  let { timeline, root, onAnswer, onLink, onResend, scroller, overview = true, onFinding, pinnedAsk, notes = [], onNote, onNoteMenu, voice }: {
+    /** the local conversation's lines with this session (SPEC §12): between omp's items by time, only on this computer */
+    voice?: Entry[];
     /** jump notes, highlighted in the overview ruler */
     notes?: JumpNote[];
     onNote?: (note: JumpNote) => void;
@@ -50,6 +54,8 @@
   const jobs = $derived(jobViews(timeline, starts));
   /** items that show their time (user messages, the start of each reply) */
   const stamped = $derived(stampedIds(items));
+  /** the local conversation's lines placed before the item they precede */
+  const spoken = $derived(voice?.length ? interleave(items, voice) : null);
   let openThinking = $state<Record<string, boolean>>({});
 
   // ---- find & overview
@@ -91,9 +97,21 @@
   {#if at !== undefined && stamped.has(id)}<time class="stamp" class:alone datetime={new Date(at).toISOString()} title={fullTime(at, lang())}>{clock(at, lang())}</time>{/if}
 {/snippet}
 
+{#snippet voiceLines(entries: Entry[])}
+  <div class="vlines" title={t("Live lokal – nur auf diesem Rechner, nicht bei omp")}>
+    {#each entries as e, i (i)}
+      <div class="vline" class:hollr={e.who === "hollr"}>
+        <span class="vsrc"><Icon name={e.who === "user" ? "mic" : "volume"} size={12} /></span>
+        <span class="vtext">{e.text}{#if e.cut} <span class="dim">({t("unterbrochen")})</span>{/if}</span>
+      </div>
+    {/each}
+  </div>
+{/snippet}
+
 <div class="tl" bind:this={list}>
   <!-- every item's root carries `data-find` (the find bar searches it) and `data-ov` (its colour in the ruler) -->
   {#each items as item (item.id)}
+    {#if spoken?.before.get(item.id)}{@render voiceLines(spoken.before.get(item.id)!)}{/if}
     {#if item.k === "user"}
       <div class="msg" data-item={item.id} data-find={item.id} data-ov="user">
         {@render stamp(item.at, item.id)}
@@ -136,6 +154,7 @@
       {:else}<div class="info" data-find={item.id} data-ov="info">{item.text}</div>{/if}
     {/if}
   {/each}
+  {#if spoken?.after.length}{@render voiceLines(spoken.after)}{/if}
   {#if scroller}<div class="findmarks" bind:this={marks} aria-hidden="true"></div>{/if}
 </div>
 
@@ -179,4 +198,11 @@
   .dim { color: var(--dim); }
   .small { font-size: 12px; }
   .info { text-align: center; color: var(--dim); font-size: 12px; }
+  /* set apart from omp's chat: dashed, quiet, the user's lines right like their bubbles */
+  .vlines { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; border: 1px dashed color-mix(in srgb, var(--green) 40%, transparent);
+    border-radius: 10px; font-size: 12.5px; color: var(--muted); }
+  .vline { display: flex; gap: 6px; align-items: baseline; align-self: flex-end; max-width: 85%; user-select: text; }
+  .vline.hollr { align-self: flex-start; color: color-mix(in srgb, var(--green) 70%, var(--fg)); }
+  .vsrc { opacity: 0.7; flex: none; }
+  .vtext { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>

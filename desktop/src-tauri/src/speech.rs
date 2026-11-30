@@ -199,6 +199,51 @@ fn speak_system(text: &str, lang: &str, speed: f32, stop: &AtomicBool, mut playi
     }
 }
 
+/// The system voice as 24 kHz mono PCM instead of to the speaker – the voice conversation (voice/speak.rs) plays it
+/// through its echo-cancelled output. `say` writes a WAV file; it renders much faster than it speaks.
+pub fn render_system(text: &str, lang: &str, speed: f32) -> Result<Vec<i16>> {
+    if !SYSTEM_VOICE {
+        bail!("Keine Systemstimme – ein Phonon-Modell laden (Einstellungen › Vorlesen).");
+    }
+    let file = std::env::temp_dir().join(format!("hollr-say-{}-{}.wav", std::process::id(), RENDERS.fetch_add(1, Ordering::Relaxed)));
+    let mut cmd = Command::new("/usr/bin/say");
+    if let Some(v) = system_voice(lang) {
+        cmd.arg("-v").arg(v);
+    }
+    let rate = (180.0 * speed).round().clamp(90.0, 400.0) as u32;
+    cmd.arg("-r").arg(rate.to_string()).args(["--file-format=WAVE", "--data-format=LEI16@24000", "-o"]).arg(&file).arg("-f").arg("-");
+    let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().context("Systemstimme startet nicht")?;
+    child.stdin.take().context("Systemstimme")?.write_all(text.as_bytes())?;
+    let out = child.wait_with_output()?;
+    let bytes = std::fs::read(&file);
+    let _ = std::fs::remove_file(&file);
+    if !out.status.success() {
+        bail!("Systemstimme: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    wav_pcm(&bytes.context("Systemstimme: keine Ausgabe")?)
+}
+
+static RENDERS: AtomicU64 = AtomicU64::new(0);
+
+/// The samples of a 16-bit PCM WAV file (its `data` chunk).
+fn wav_pcm(bytes: &[u8]) -> Result<Vec<i16>> {
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        bail!("Systemstimme: kein WAV");
+    }
+    let mut at = 12;
+    while at + 8 <= bytes.len() {
+        let size = u32::from_le_bytes([bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7]]) as usize;
+        let body = at + 8;
+        if &bytes[at..at + 4] == b"data" {
+            let end = (body + size).min(bytes.len());
+            return Ok(bytes[body..end].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect());
+        }
+        // chunks are padded to an even size
+        at = body + size + (size & 1);
+    }
+    bail!("Systemstimme: WAV ohne Daten")
+}
+
 // ------------------------------------------------------------ engine choice
 
 #[derive(Debug, Clone, PartialEq)]
@@ -247,6 +292,11 @@ impl Speech {
         if current.as_ref().is_some_and(|c| Arc::ptr_eq(c, stop)) {
             *current = None;
         }
+    }
+
+    /// The Phonon models' folder and the loaded checkpoint, shared with the voice conversation (voice/speak.rs).
+    pub fn phonon(&self) -> (PathBuf, Loaded) {
+        (self.dir.clone(), self.loaded.clone())
     }
 }
 

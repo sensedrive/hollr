@@ -38,6 +38,7 @@
   import { ordered } from "$lib/tabOrder";
   import { serverOrder } from "$lib/tabOrders.svelte";
   import { chatItems, groupChats, ownTitle, TITLE_MAX, togglePin, type ChatItem, type GroupKey } from "$lib/chatList";
+  import { checkVoice, startVoice, useLocalLive, voiceActive } from "$lib/voice/voice.svelte";
 
   // the server tabs' order
   const servers = $derived(ordered(app.servers, serverOrder.ids, (s) => s.id).map((s) => s.id));
@@ -125,6 +126,45 @@
     adding = false;
   }
 
+  // ---- „Sprechen“: the local conversation (voice/voice.svelte.ts) with the chat chosen last – the one on screen,
+  // else the last one opened here, else the newest open one; a past chat is resumed, without any a new one starts
+  const LAST = "hollr.chats.last";
+  let lastChat = $state(localStorage.getItem(LAST) ?? "");
+  $effect(() => {
+    const key = currentKey;
+    if (!key || !items.some((c) => c.pane && `${c.server}|${c.pane}` === key)) return;
+    untrack(() => {
+      lastChat = key;
+      try {
+        localStorage.setItem(LAST, key);
+      } catch {}
+    });
+  });
+  $effect(() => void checkVoice());
+  let talking = $state(false);
+  async function talk() {
+    if (talking) return;
+    talking = true;
+    addErr = "";
+    try {
+      const open = items.filter((c) => c.pane);
+      const chosen = open.find((c) => `${c.server}|${c.pane}` === lastChat) ?? open[0];
+      const past = items.find((c) => c.id && !c.pane);
+      let at: { server: string; pane: string; title: string };
+      if (chosen) at = { server: chosen.server, pane: chosen.pane!, title: chosen.title };
+      else if (past) at = { server: past.server, pane: await api.resumeChat(past.server, past.id!), title: past.title };
+      else if (target) at = { server: target, pane: await api.newChatInChats(target), title: t("Neuer Chat") };
+      else return;
+      await Promise.all([refresh(at.server), refreshSpaces(at.server)]);
+      go({ view: "agent", server: at.server, pane: at.pane });
+      await startVoice(at.server, at.pane, at.title);
+    } catch (e) {
+      addErr = msg(e);
+    } finally {
+      talking = false;
+    }
+  }
+
   /** the row whose past chat is being resumed, and errors per row (resume, pin, rename) */
   let resuming = $state("");
   let errors = $state<Record<string, string>>({});
@@ -187,6 +227,11 @@
     <button class="add" disabled={!target || adding} onclick={() => void newOne()}>
       <Icon name={adding ? "loader" : "chat-plus"} size={15} spin={adding} /><span>{t("Neuer Chat")}</span>
     </button>
+    {#if useLocalLive()}
+      <button class="add talk" disabled={talking || voiceActive()} title={t("Mit dem zuletzt gewählten Chat sprechen – Live lokal")} onclick={() => void talk()}>
+        <Icon name={talking ? "loader" : "mic"} size={15} spin={talking} /><span>{t("Sprechen")}</span>
+      </button>
+    {/if}
     {#if capable.length > 1}
       <select class="srv" value={target} title={t("Server für den neuen Chat")} aria-label={t("Server für den neuen Chat")}
         onchange={(e) => pick(e.currentTarget.value)}>
@@ -265,6 +310,7 @@
   .add:hover { background: color-mix(in srgb, var(--fg) 6%, var(--card)); }
   .add:focus-visible { outline: 2px solid var(--accent); }
   .add:disabled { opacity: .5; cursor: default; }
+  .add.talk { flex: none; color: var(--green); }
   .srv { max-width: 45%; font-size: 12px; padding: 5px 4px; border-radius: 7px; border: 1px solid var(--border); background: var(--card); color: var(--muted); }
   .search { display: flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border);
     background: var(--bg); color: var(--dim); }
