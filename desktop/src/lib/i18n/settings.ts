@@ -185,6 +185,8 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "Live als Gespräch: Hollr hört zu, erkennt, wann du fertig bist, antwortet sofort („Moment, ich schau mal nach“), meldet Zwischenstände, liest Rückfragen und Ergebnisse vor und verstummt, wenn du dazwischensprichst. Erkennen und Sprechen laufen auf dem Rechner, das Verstehen auf deinem Server (Claude Haiku über omp). Braucht Hollr 0.61 auf dem Server, sonst startet /live wie bisher.":
+    "Live as a conversation: Hollr listens, notices when you're done, answers right away (“One moment, let me check”), reports progress, reads out questions and results, and goes quiet when you talk over it. Recognition and speech run on this computer, the understanding on your server (Claude Haiku via omp). Needs Hollr 0.61 on the server, otherwise /live starts as before.",
   "Helles Terminal: zu blasser Text (hellgrün, graue Pfade, die Eingabe) wird dunkler gezeichnet und ist lesbar.":
     "Light terminal: text that was too faint (light green, grey paths, the input) is drawn darker and readable.",
   "Das Terminal folgt dem Design der App – hell mit hellem Design, und es wechselt mit, wenn sich das Design ändert. Eigene Farben der Programme (omp) bleiben, wie sie sind.":

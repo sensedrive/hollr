@@ -10,6 +10,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 79, date: "30.11.2026", items: [
+            ("waveform", String(localized: "Live als Gespräch: Hollr hört zu, erkennt, wann du fertig bist, antwortet sofort, meldet Zwischenstände, liest Rückfragen und Ergebnisse vor und verstummt, wenn du dazwischensprichst. Erkennen und Sprechen laufen auf dem iPhone, das Verstehen auf deinem Server (Claude Haiku über omp)")),
+            ("bolt", String(localized: "Aktionstaste „Gespräch starten“: spricht ohne Auswahl mit dem zuletzt gewählten Chat")),
+        ]),
         ReleaseNote(build: 78, date: "30.11.2026", items: [
             ("bubble.left.and.bubble.right", String(localized: "Chats wie bei ChatGPT: eigener Tab „Chats“ mit den Chats aller Server, Suche, „Angepinnt“ und Heute / Gestern / Letzte 7 Tage / Älter; Anpinnen und Umbenennen per Wischen, gleich auf iPhone und Mac")),
             ("puzzlepiece", String(localized: "Plugins sind jetzt unter Einstellungen")),

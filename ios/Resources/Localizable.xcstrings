@@ -821,6 +821,16 @@
         }
       }
     },
+    "Aktionstaste „Gespräch starten“: spricht ohne Auswahl mit dem zuletzt gewählten Chat": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action button “Start conversation”: without a choice it talks to the chat chosen last"
+          }
+        }
+      }
+    },
     "Aktualisieren": {
       "localizations": {
         "en": {
@@ -4205,6 +4215,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copy link"
+          }
+        }
+      }
+    },
+    "Live als Gespräch: Hollr hört zu, erkennt, wann du fertig bist, antwortet sofort, meldet Zwischenstände, liest Rückfragen und Ergebnisse vor und verstummt, wenn du dazwischensprichst. Erkennen und Sprechen laufen auf dem iPhone, das Verstehen auf deinem Server (Claude Haiku über omp)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live as a conversation: Hollr listens, notices when you're done, answers right away, reports progress, reads out questions and results, and goes quiet when you talk over it. Recognition and speech run on the iPhone, the understanding on your server (Claude Haiku via omp)"
           }
         }
       }

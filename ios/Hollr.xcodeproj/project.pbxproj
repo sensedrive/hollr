@@ -64,6 +64,7 @@
 		5A24A9601868C4D3DC8A6385 /* MachinesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2606E4E9AE0DD45632BCB5A7 /* MachinesTests.swift */; };
 		5D1B9D75B607E536BB19C722 /* DiffViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A92221483A7A40DA45402706 /* DiffViewer.swift */; };
 		5E62D25E3C3B0B23D6070423 /* HollrClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE7893DC73A373B8B3E2FDD1 /* HollrClient.swift */; };
+		5E9EF6CFBA097820590D6ABC /* fixtures in Resources */ = {isa = PBXBuildFile; fileRef = 36F42F082FBE2939DF7AE1A2 /* fixtures */; };
 		600EC276313BAAE941AFEB1C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EAC832FAD971F0528242B59E /* Assets.xcassets */; };
 		6038A998B56A056E0EFED763 /* ModelPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8962791A94FF32DBFE98885 /* ModelPicker.swift */; };
 		608A1B91DAB5CD3CA4C0096A /* DictationPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFCC6225238A5F43D225C929 /* DictationPipeline.swift */; };
@@ -119,7 +120,6 @@
 		B426E849D68B2A3AC466482C /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 9187047D32EDFD713E43E6A8 /* Localizable.xcstrings */; };
 		B620A01CD00034896DD9145B /* PaneLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA31FFB55CDB648AE5CF108 /* PaneLinks.swift */; };
 		B80D05C314920A14476323D1 /* BrainTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 763C2BCE1496269BA841BBC3 /* BrainTextTests.swift */; };
-		B8EC768780C4FB84099CC9AD /* fixtures in Resources */ = {isa = PBXBuildFile; fileRef = 61BDD91D5464FEC14F686DD0 /* fixtures */; };
 		BBEBB199ED6EE9F6803F5F78 /* AgentLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 884677C6949E69CFF3B16284 /* AgentLiveActivity.swift */; };
 		C1E19A16AA22B2C5A6C36A77 /* ListeningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 773442DAA73D0C4055D55801 /* ListeningTests.swift */; };
 		C526B25F09F82C4463F22E33 /* HerdrStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E1070BAFE8AABB62FC73622 /* HerdrStore.swift */; };
@@ -232,6 +232,7 @@
 		306FC106FCEF7EB0A80422CF /* Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diagnostics.swift; sourceTree = "<group>"; };
 		32AD6EE69ADDD4E7DF04704C /* GitModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitModels.swift; sourceTree = "<group>"; };
 		350E7D4926CDDCCF09AE5E7A /* SpacesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpacesView.swift; sourceTree = "<group>"; };
+		36F42F082FBE2939DF7AE1A2 /* fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; name = fixtures; path = "../docs/live-local/fixtures"; sourceTree = SOURCE_ROOT; };
 		3B6AB6D608815833828B30FD /* VoiceIO.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceIO.swift; sourceTree = "<group>"; };
 		3C668FA2DF4CBF5846457A16 /* Inbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Inbox.swift; sourceTree = "<group>"; };
 		3FF5F83DE41FC7AD25E8D9E1 /* ServerInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerInfoView.swift; sourceTree = "<group>"; };
@@ -260,7 +261,6 @@
 		5A1F021A33A724D172B30889 /* Narration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Narration.swift; sourceTree = "<group>"; };
 		5BCC47BCB74150F1DCE4C6AF /* Skeleton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Skeleton.swift; sourceTree = "<group>"; };
 		5F48A8E3BC209F72881B3D5B /* Hollr.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Hollr.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		61BDD91D5464FEC14F686DD0 /* fixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; name = fixtures; path = "../docs/live-local/fixtures"; sourceTree = SOURCE_ROOT; };
 		6561323E02DA672AD87342BA /* PhononEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhononEngine.swift; sourceTree = "<group>"; };
 		67416D92D1B97CCECB9B8EDB /* HollrWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HollrWidgets.swift; sourceTree = "<group>"; };
 		68E7E518618373D0E7D72C94 /* SharedInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedInbox.swift; sourceTree = "<group>"; };
@@ -368,14 +368,6 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		066F39A27510863115A620DD /* live-local */ = {
-			isa = PBXGroup;
-			children = (
-				61BDD91D5464FEC14F686DD0 /* fixtures */,
-			);
-			path = "live-local";
-			sourceTree = "<group>";
-		};
 		0870CC0270CA937605C6F893 /* Design */ = {
 			isa = PBXGroup;
 			children = (
@@ -399,6 +391,14 @@
 			path = Sources;
 			sourceTree = "<group>";
 		};
+		2481E50F7B909C8BC13D3E9C /* live-local */ = {
+			isa = PBXGroup;
+			children = (
+				36F42F082FBE2939DF7AE1A2 /* fixtures */,
+			);
+			path = "live-local";
+			sourceTree = "<group>";
+		};
 		2598F41EFB84959A20866BA9 /* Git */ = {
 			isa = PBXGroup;
 			children = (
@@ -407,14 +407,6 @@
 				7AFCAF16DF865175B867F578 /* GitPanel.swift */,
 			);
 			path = Git;
-			sourceTree = "<group>";
-		};
-		27335624CA44D5AF1682C292 /* docs */ = {
-			isa = PBXGroup;
-			children = (
-				066F39A27510863115A620DD /* live-local */,
-			);
-			path = docs;
 			sourceTree = "<group>";
 		};
 		3F2B80608274C7B6FE60EA91 /* App */ = {
@@ -548,6 +540,14 @@
 			path = Model;
 			sourceTree = "<group>";
 		};
+		A81A824092A0AA233460D508 /* docs */ = {
+			isa = PBXGroup;
+			children = (
+				2481E50F7B909C8BC13D3E9C /* live-local */,
+			);
+			path = docs;
+			sourceTree = "<group>";
+		};
 		AA1AAB358D9909F4C3473C57 /* Config */ = {
 			isa = PBXGroup;
 			children = (
@@ -560,13 +560,22 @@
 			isa = PBXGroup;
 			children = (
 				AA1AAB358D9909F4C3473C57 /* Config */,
-				DFF2D86DD0691C3B4F3CE9CE /* feature-3-live-lokal-h2 */,
+				C3B79656D8EECB87CD328AD1 /* hollr */,
 				ECEC8E4415F4A13B595BB0D6 /* Resources */,
 				2296EC5D996F78551B4AC39D /* Sources */,
 				68ABB8B60C8A5B4CFEB1407A /* Tests */,
 				6ED8A7F08532AA7722F7ED35 /* Frameworks */,
 				CE165FBB5FC2ECF492B64547 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		C3B79656D8EECB87CD328AD1 /* hollr */ = {
+			isa = PBXGroup;
+			children = (
+				A81A824092A0AA233460D508 /* docs */,
+			);
+			name = hollr;
+			path = ..;
 			sourceTree = "<group>";
 		};
 		C9B2D9389772B0E6636A3120 /* NotifyExtension */ = {
@@ -699,15 +708,6 @@
 				4BFE7C20BEC2FBC16DEDDB35 /* WidgetSnapshot.swift */,
 			);
 			path = Shared;
-			sourceTree = "<group>";
-		};
-		DFF2D86DD0691C3B4F3CE9CE /* feature-3-live-lokal-h2 */ = {
-			isa = PBXGroup;
-			children = (
-				27335624CA44D5AF1682C292 /* docs */,
-			);
-			name = "feature-3-live-lokal-h2";
-			path = ..;
 			sourceTree = "<group>";
 		};
 		E4C931101FBAE429E2E4182E /* Live */ = {
@@ -935,7 +935,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B8EC768780C4FB84099CC9AD /* fixtures in Resources */,
+				5E9EF6CFBA097820590D6ABC /* fixtures in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1212,7 +1212,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 78;
+				CURRENT_PROJECT_VERSION = 79;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -1232,7 +1232,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = 0.60.0;
+				MARKETING_VERSION = 0.61.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -1321,7 +1321,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 78;
+				CURRENT_PROJECT_VERSION = 79;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -1335,7 +1335,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MARKETING_VERSION = 0.60.0;
+				MARKETING_VERSION = 0.61.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";

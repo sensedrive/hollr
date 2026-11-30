@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 88,
+    version: "0.61.0",
+    date: "30.11.2026",
+    items: [
+      { icon: "🎙", text: "Live als Gespräch: Hollr hört zu, erkennt, wann du fertig bist, antwortet sofort („Moment, ich schau mal nach“), meldet Zwischenstände, liest Rückfragen und Ergebnisse vor und verstummt, wenn du dazwischensprichst. Erkennen und Sprechen laufen auf dem Rechner, das Verstehen auf deinem Server (Claude Haiku über omp). Braucht Hollr 0.61 auf dem Server, sonst startet /live wie bisher." },
+    ],
+  },
+  {
     build: 87,
     version: "0.60.2",
     date: "30.11.2026",
