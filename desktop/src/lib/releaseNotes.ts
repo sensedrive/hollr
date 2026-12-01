@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 91,
+    version: "0.61.3",
+    date: "01.12.2026",
+    items: [
+      { icon: "🎙", text: "Live-Gespräch: Hollr redet nicht mehr mit sich selbst – „okay“, „danke“, Satzfetzen und das eigene Echo bleiben unbeantwortet, ein einzelnes Wort unterbricht nicht mehr. Kein falsches „Das hat nicht geklappt“ mehr, wenn der Auftrag doch bei omp ankam." },
+    ],
+  },
+  {
     build: 90,
     version: "0.61.2",
     date: "30.11.2026",

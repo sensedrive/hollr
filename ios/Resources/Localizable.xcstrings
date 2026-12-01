@@ -4219,6 +4219,16 @@
         }
       }
     },
+    "Live-Gespräch: Hollr redet nicht mehr mit sich selbst – „okay“, „danke“, Satzfetzen und das eigene Echo bleiben unbeantwortet, ein einzelnes Wort unterbricht nicht mehr. Kein falsches „Das hat nicht geklappt“ mehr, wenn der Auftrag doch bei omp ankam.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live conversation: Hollr no longer talks to itself – “okay”, “thanks”, sentence fragments and its own echo get no answer, and a single word no longer interrupts it. No more false “That didn't work” when the task did reach omp."
+          }
+        }
+      }
+    },
     "Live-Gespräch näher an /live: Hollr spricht als ein Assistent in der Ich-Form, omp weiß, dass seine Antwort vorgelesen wird, und antwortet kurz und gesprochen; Zwischenstände bleiben still.": {
       "localizations": {
         "en": {
