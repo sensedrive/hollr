@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 95,
+    version: "0.61.7",
+    date: "01.12.2026",
+    items: [
+      { icon: "↕", text: "Seitenleiste: Ein Worktree, dessen Projekt versteckt ist, lässt sich wieder an jede Stelle der Liste ziehen." },
+    ],
+  },
+  {
     build: 94,
     version: "0.61.6",
     date: "01.12.2026",

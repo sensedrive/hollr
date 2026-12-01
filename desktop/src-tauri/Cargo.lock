@@ -2439,7 +2439,7 @@ dependencies = [
 
 [[package]]
 name = "hollr-desktop"
-version = "0.61.6"
+version = "0.61.7"
 dependencies = [
  "aes-gcm",
  "anyhow",

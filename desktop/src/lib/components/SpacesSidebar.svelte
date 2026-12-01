@@ -65,7 +65,10 @@
       .map(({ g }) => g);
   }
   function reorderGroups(server: string, id: string, before: string | null) {
-    const all = allGroups(server).map((g) => g.spaces[0]!.id);
+    // a worktree whose repo space is hidden heads its own group in the list, but among all spaces it sits in the
+    // repo's group – it is still a group to place
+    const shown = sections.find((s) => s.server.id === server)?.groups.map((g) => g.spaces[0]!.id) ?? [];
+    const all = [...new Set([...allGroups(server).map((g) => g.spaces[0]!.id), ...shown])];
     if (!all.includes(id)) return;
     shared.update(server, (doc) => [{ path: ["spaceOrder"], value: orderAfterMove(all, doc.spaceOrder, id, before) }]).catch(showError);
   }
