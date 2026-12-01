@@ -179,6 +179,9 @@ final class Conversation: BrainTools {
     /// what Hollr said when the user's voice began (while speaking or within EchoGuard.window after) – words that are
     /// mostly these sentences are its own echo. Kept until the next onset: an uncertain end is followed by a certain one.
     @ObservationIgnored private var echoOf: [String] = []
+    /// the user's voice began while Hollr spoke or within EchoGuard.window after – kept until the next onset, like
+    /// `echoOf`
+    @ObservationIgnored private var voiceNearHollr = false
     /// the last sentence that finished playing, and when
     @ObservationIgnored private var lastSaid: (text: String, at: TimeInterval)?
     @ObservationIgnored private var lastActivity: TimeInterval = 0
@@ -355,6 +358,7 @@ final class Conversation: BrainTools {
             lastActivity = time
             echoOf = queued.compactMap { spoken[$0]?.text }
             if let lastSaid, time - lastSaid.at <= EchoGuard.window { echoOf.append(lastSaid.text) }
+            voiceNearHollr = !queued.isEmpty || lastSaid.map { time - $0.at <= EchoGuard.window } == true
             if !queued.isEmpty, duckedAt == nil {
                 listener.sink.setDucked(true)
                 duckedAt = time
@@ -362,6 +366,8 @@ final class Conversation: BrainTools {
         case let .partial(text):
             guard !muted else { return }
             partial = text
+            // words were confirmed but not enough to barge in: once there are, they do
+            if heardWords, !ending { bargeInIfMeant(text) }
         case let .wordsConfirmed(text):
             guard !muted, !ending else { return }
             if isEcho(text) {
@@ -369,7 +375,7 @@ final class Conversation: BrainTools {
                 return
             }
             heardWords = true
-            if !queued.isEmpty { bargeIn() }
+            bargeInIfMeant(text)
         case let .turnEnded(text, language, certain):
             partial = ""
             voiceAt = nil
@@ -392,7 +398,20 @@ final class Conversation: BrainTools {
         echoOf.contains { EchoGuard.isEcho(heard: heard, spoken: $0) }
     }
 
-    /// SPEC §7.3: words while Hollr speaks – stop, keep what was heard.
+    /// SPEC §7.3: words while Hollr speaks – stop, keep what was heard. Only a fast intent ("Stopp", "warte") or two
+    /// words or more: a lone word is more often Hollr's own voice or a noise, and "okay"/"alles klar" let it go on.
+    /// The listener confirms words once per utterance – later partials ask again (`.partial`).
+    private func bargeInIfMeant(_ words: String) {
+        guard !queued.isEmpty, !isEcho(words) else { return }
+        let meant = switch FastIntent.classify(words, language: language) {
+        case .backchannel?: false
+        case .some: true
+        case nil: EchoGuard.wordCount(words) >= 2
+        }
+        if meant { bargeIn() }
+    }
+
+    /// Stops Hollr for the user's words.
     private func bargeIn() {
         silence()
         interrupted = true
@@ -425,17 +444,27 @@ final class Conversation: BrainTools {
     /// A finished utterance: fast rules first, else filler and model (SPEC §4, §5, §8).
     private func process(_ text: String, language: VoiceLanguage) {
         interrupted = false
+        let intent = FastIntent.classify(text, language: language)
+        if intent == nil, voiceNearHollr || nearOwnVoiceNow, EchoGuard.wordCount(text) == 1 {
+            HollrLog.info("conversation: one-word noise dropped: \(text)")
+            return
+        }
+        pane.note(VoiceLine(speaker: .user, text: text, after: anchor))
+        let pendingAsk = ConversationContext.pendingAsk(pane.timeline) != nil
+        // "okay", "danke" answer nothing – with omp asking, "ja" may be the answer: the model decides
+        if intent == .backchannel, !pendingAsk {
+            HollrLog.info("conversation: backchannel ignored: \(text)")
+            return
+        }
         generation += 1
         self.language = language
         turnEndedAt = now()
-        pane.note(VoiceLine(speaker: .user, text: text, after: anchor))
-        if let intent = FastIntent.classify(text, language: language) {
+        if let intent, intent != .backchannel {
             HollrLog.info("conversation: fast rule \(intent.rawValue)")
             return run(intent)
         }
         if options.fillers {
-            let pending = ConversationContext.pendingAsk(pane.timeline) != nil
-            say(Fillers.group(for: text, language: language, pendingAsk: pending))
+            say(Fillers.group(for: text, language: language, pendingAsk: pendingAsk))
         }
         let mine = generation
         thinking.insert(mine)
@@ -444,6 +473,11 @@ final class Conversation: BrainTools {
             conversation.thinking.remove(mine)
             conversation.answering[mine] = nil
         }
+    }
+
+    /// Hollr speaks now or stopped within EchoGuard.window
+    private var nearOwnVoiceNow: Bool {
+        !queued.isEmpty || lastSaid.map { now() - $0.at <= EchoGuard.window } == true
     }
 
     /// `generation`: the utterance's – a later utterance or barge-in drops the reply, the user's words now count
@@ -491,6 +525,9 @@ final class Conversation: BrainTools {
             dropAnswers()
             silence()
             setMuted(true)
+        case .backchannel:
+            // process ignores it, or hands it to the model while omp asks
+            break
         case .details:
             silence()
             let answer = ConversationContext.lastAnswer(pane.timeline).map(Speakable.text) ?? ""

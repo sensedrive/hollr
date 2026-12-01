@@ -6,6 +6,7 @@
  */
 // compiled into the binary (bun build follows the import): the server needs no docs folder
 import promptMarkdown from "../../docs/live-local/fixtures/brain-prompt.md" with { type: "text" };
+import fastIntents from "../../docs/live-local/fixtures/fast-intents.json";
 import { cut } from "./wire";
 
 export type Lang = "de" | "en";
@@ -280,6 +281,16 @@ export function normalized(text: string): string {
     .replace(/[’]/g, "'")
     .replace(/[^\p{L}\p{N}']+/gu, " ")
     .trim();
+}
+
+const BACKCHANNEL: Record<Lang, Set<string>> = {
+  de: new Set(fastIntents.rules.de.backchannel.exact),
+  en: new Set(fastIntents.rules.en.backchannel.exact),
+};
+
+/** SPEC §4: "okay", "danke", "thanks" – a reaction, nothing to answer (the apps don't even ask; older ones do). */
+export function isBackchannel(utterance: string, lang: Lang): boolean {
+  return BACKCHANNEL[lang].has(normalized(utterance));
 }
 
 function label(option: string): string {

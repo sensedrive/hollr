@@ -6,17 +6,19 @@
       "stop": { "exact": ["stopp", "stop", "halt", "warte", "moment", "ruhe", "pst", "sei still", "warte mal", "stopp bitte"], "prefix": [] },
       "end_call": { "exact": ["ende", "danke das wars", "danke das war's", "das wars", "das war's", "tschüss", "auflegen", "gespräch beenden", "danke tschüss"], "prefix": [] },
       "mute": { "exact": ["stumm", "mikro aus", "mikrofon aus", "stummschalten"], "prefix": [] },
-      "details": { "exact": ["lies vor", "details", "lies alles vor", "mehr details", "lies die antwort vor", "ganz vorlesen"], "prefix": [] }
+      "details": { "exact": ["lies vor", "details", "lies alles vor", "mehr details", "lies die antwort vor", "ganz vorlesen"], "prefix": [] },
+      "backchannel": { "exact": ["okay", "ok", "ja", "jep", "genau", "danke", "danke schön", "dankeschön", "vielen dank", "gut", "sehr gut", "super", "prima", "alles klar", "cool", "perfekt", "schön", "mhm", "aha", "ah", "oh", "ach so", "verstehe", "verstanden"], "prefix": [] }
     },
     "en": {
       "stop_agent": { "exact": [], "prefix": ["stop cancel", "cancel that", "abort", "stop everything", "stop the agent"] },
       "stop": { "exact": ["stop", "wait", "hold on", "quiet", "shush", "be quiet"], "prefix": [] },
       "end_call": { "exact": ["end", "thanks thats it", "thanks that's it", "thats all", "that's all", "bye", "goodbye", "hang up", "end call"], "prefix": [] },
       "mute": { "exact": ["mute", "mic off", "mute mic"], "prefix": [] },
-      "details": { "exact": ["read it", "details", "read it all", "more details", "read the answer"], "prefix": [] }
+      "details": { "exact": ["read it", "details", "read it all", "more details", "read the answer"], "prefix": [] },
+      "backchannel": { "exact": ["okay", "ok", "yes", "yeah", "yep", "thanks", "thank you", "great", "good", "nice", "cool", "perfect", "alright", "all right", "got it", "mhm", "uh huh", "oh", "ah", "i see", "understood"], "prefix": [] }
     }
   },
-  "order": ["stop_agent", "end_call", "mute", "details", "stop"],
+  "order": ["stop_agent", "end_call", "mute", "details", "stop", "backchannel"],
   "cases": [
     { "lang": "de", "text": "Stopp!", "expect": "stop" },
     { "lang": "de", "text": "Warte.", "expect": "stop" },
@@ -33,6 +35,12 @@
     { "lang": "en", "text": "Cancel that, wrong file.", "expect": "stop_agent" },
     { "lang": "en", "text": "Thanks, that's it.", "expect": "end_call" },
     { "lang": "en", "text": "Read it.", "expect": "details" },
-    { "lang": "en", "text": "Run the tests again please", "expect": "none" }
+    { "lang": "en", "text": "Run the tests again please", "expect": "none" },
+    { "lang": "de", "text": "Okay.", "expect": "backchannel" },
+    { "lang": "de", "text": "Danke!", "expect": "backchannel" },
+    { "lang": "de", "text": "Alles klar.", "expect": "backchannel" },
+    { "lang": "en", "text": "Thanks.", "expect": "backchannel" },
+    { "lang": "en", "text": "Yes.", "expect": "backchannel" },
+    { "lang": "en", "text": "Okay, now add the tests.", "expect": "none" }
   ]
 }

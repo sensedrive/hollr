@@ -23,6 +23,7 @@ import {
   confirmation,
   failed,
   isAffirmative,
+  isBackchannel,
   type Lang,
   narratePrompt,
   optionFor,
@@ -58,16 +59,20 @@ const fn = (name: string, description: string, properties: object = {}, required
   function: { name, description, parameters: { type: "object", properties, required } },
 });
 
-/** SPEC §8.3 (the same names and arguments on every platform) plus `say`, which stays on the server. */
+/** SPEC §8.3 (the same names and arguments on every platform) plus `say` and `stay_silent`, which stay on the server. */
 export const TOOLS = [
   fn(
+    "stay_silent",
+    "Say nothing and do nothing: for reactions and thanks (\"okay\", \"great, thanks\", \"perfect\"), single words, cut-off sentence starts, word salad or your own echo. The right choice whenever nobody asked anything – never fill the silence with \"What's next?\".",
+  ),
+  fn(
     "say",
-    "Say something to the user without changing anything: progress questions answered from the session state, greetings, thanks, small talk, a short question back only when it is unclear what the user wants at all. Never for questions about code, files, the server or facts: those go to omp. Empty text = say nothing.",
+    "Say something to the user without changing anything: progress questions answered from the session state, a greeting, a short question back only when a sentence clearly wants something but it is unclear what. Never for questions about code, files, the server or facts: those go to omp. Nothing to say: stay_silent.",
     {
       text: {
         type: "string",
         description:
-          'at most two short spoken sentences, in the language the user just spoke. You and omp are one assistant: speak of the work in the first person ("ich"/"I", e.g. "Ich baue gerade die Liste um."), never of omp or an agent as someone else.',
+          'at most two short spoken sentences, in the conversation\'s language (the one of the system prompt). You and omp are one assistant: speak of the work in the first person ("ich"/"I", e.g. "Ich baue gerade die Liste um."), never of omp or an agent as someone else.',
       },
     },
     ["text"],
@@ -327,6 +332,8 @@ export class BrainChannel {
       // the "ack_answer" filler already said okay
       return this.act(id, "answer_question", { picks: held.picks }, "", lang, signal);
     }
+    // a reaction without an open question: an answer to it would only start Hollr talking to itself
+    if (!ask.length && isBackchannel(req.utterance, lang)) return "";
     const messages: ChatMessage[] = [
       { role: "system", content: rules(lang) },
       { role: "user", content: userPrompt(req, held?.sentence) },
@@ -392,6 +399,8 @@ export class BrainChannel {
     } catch {}
     const str = (key: string) => (typeof args[key] === "string" ? (args[key] as string).trim() : "");
     switch (name) {
+      case "stay_silent":
+        return { end: "" };
       case "say":
         return { say: str("text") };
       case "send_to_agent":

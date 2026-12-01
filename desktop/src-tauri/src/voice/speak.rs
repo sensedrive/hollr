@@ -338,13 +338,6 @@ impl Speaker {
         *ducked = Some(Instant::now());
     }
 
-    /// SPEC §7.3: words during a duck → stop, queue emptied, what was heard reported.
-    pub fn on_words(&self) {
-        if self.inner.ducked.lock().unwrap().is_some() {
-            self.stop();
-        }
-    }
-
     /// Stops all output now; every output that was not finished is reported as `interrupted` and returned.
     pub fn stop(&self) -> Vec<SpokenProgress> {
         self.inner.stop()
@@ -631,7 +624,7 @@ mod tests {
     }
 
     #[test]
-    fn barge_in_ducks_then_words_stop_with_progress() {
+    fn barge_in_ducks_then_stop_reports_progress() {
         let (speaker, log, events, _) = setup(24_000);
         let text = "Ich lese dir jetzt die ganze Antwort von omp vor, das dauert eine Weile.";
         speaker.speak(3, text, Lang::De);
@@ -645,8 +638,8 @@ mod tests {
         assert_eq!(log.lock().unwrap().last().unwrap(), "duck true");
         std::thread::sleep(Duration::from_millis(200));
         let t = Instant::now();
-        speaker.on_words();
-        eprintln!("stop: words → flushed {:?}", t.elapsed());
+        speaker.stop();
+        eprintln!("stop: → flushed {:?}", t.elapsed());
         assert!(log.lock().unwrap().ends_with(&["flush".to_string(), "duck false".to_string()]));
         let interrupted = events.lock().unwrap().iter().find(|e| e["phase"] == "interrupted").cloned().unwrap();
         let spoken = interrupted["spokenChars"].as_u64().unwrap() as usize;
@@ -665,9 +658,6 @@ mod tests {
         assert_eq!(log.lock().unwrap().as_slice(), ["duck true"]);
         until("restored", || log.lock().unwrap().last().map(String::as_str) == Some("duck false"));
         assert!(phases(&events, 4) == ["started"], "still speaking");
-        // words after the restore are a new utterance, not a barge-in on this duck
-        speaker.on_words();
-        assert!(!log.lock().unwrap().contains(&"flush".to_string()));
         speaker.close();
     }
 

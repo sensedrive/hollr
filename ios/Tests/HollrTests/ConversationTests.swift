@@ -202,6 +202,49 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(brain.utterances.isEmpty, "muted: nothing is processed")
     }
 
+    /// "Okay", "danke": nothing to answer – no filler, no model, the line stays in the chat (iPhone: Hollr talked to
+    /// itself, every "okay" got a filler and a reply).
+    func testBackchannelWithoutAskSaysNothing() async {
+        await start()
+        say("Okay.")
+        say("Danke!")
+        say("Thanks.", language: .en)
+        await conversation.settle()
+        XCTAssertTrue(brain.utterances.isEmpty)
+        XCTAssertTrue(speech.played.isEmpty, "no filler")
+        XCTAssertTrue(speech.spoken.isEmpty)
+        XCTAssertTrue(pane.prompts.isEmpty)
+        XCTAssertEqual(pane.lines.map(\.text), ["Okay.", "Danke!", "Thanks."])
+        XCTAssertEqual(conversation.phase, .listening)
+    }
+
+    func testBackchannelKeepsTheReplyBeingPrepared() async {
+        await start()
+        brain.reply = { _, _ in
+            try await Task.sleep(for: .milliseconds(100))
+            return "Er baut gerade die Liste."
+        }
+        say("Wie weit bist du?")
+        say("Okay.")
+        await conversation.settle()
+        XCTAssertEqual(brain.utterances, ["Wie weit bist du?"])
+        XCTAssertEqual(speech.spoken.map(\.text), ["Er baut gerade die Liste."])
+    }
+
+    /// With omp asking, "okay" may be the answer or the confirmation of a read-back: the model decides.
+    func testBackchannelWhileOmpAsksGoesToTheModel() async {
+        await start()
+        let questions = [AskQuestion(question: "Soll ich deployen?", options: ["Ja", "Nein"], recommended: 0)]
+        pane.push(Timeline(items: [.ask(id: "a1", questions: questions, answer: nil, pending: true)], jobs: [], running: false,
+                           waiting: true))
+        await conversation.settle()
+        finishAll()
+        clock = 5
+        say("Okay.")
+        await conversation.settle()
+        XCTAssertEqual(brain.utterances, ["Okay."])
+    }
+
     // MARK: Barge-in (SPEC §7)
 
     func testBargeInDucksThenStopsAndTheModelHearsWhatWasHeard() async {
@@ -231,7 +274,7 @@ final class ConversationTests: XCTestCase {
         brain.reply = { _, _ in "Alte Antwort." }
         say("Bau die Liste.")
         conversation.handle(.speechStarted)
-        conversation.handle(.wordsConfirmed("Nein"))
+        conversation.handle(.wordsConfirmed("Nein, nicht"))
         XCTAssertEqual(speech.stops, 1)
         await conversation.settle()
         XCTAssertFalse(speech.spoken.contains { $0.text == "Alte Antwort." })
@@ -291,6 +334,74 @@ final class ConversationTests: XCTestCase {
         conversation.tick()
         XCTAssertEqual(listener.ducked.last?.on, false)
         XCTAssertEqual(speech.stops, 0)
+    }
+
+    /// One word near Hollr's voice ("Greek", "Mais?" on the iPhone) is its leftover or a noise: no barge-in, no turn.
+    func testOneWordWhileHollrSpeaksNeitherStopsNorCounts() async {
+        await start()
+        _ = await hollrSays("Toggl ist eingerichtet und bereit.")
+        let lines = pane.lines.count
+        clock = 2
+        conversation.handle(.speechStarted)
+        conversation.handle(.wordsConfirmed("Greek"))
+        XCTAssertEqual(speech.stops, 0)
+        XCTAssertEqual(conversation.phase, .speaking)
+        conversation.handle(.turnEnded(text: "Greek", language: .en, certain: true))
+        await conversation.settle()
+        XCTAssertEqual(brain.utterances, ["Was gibt's Neues?"])
+        XCTAssertEqual(pane.lines.count, lines, "no chat line")
+        XCTAssertEqual(speech.played.count, 1, "no filler – only the one before Hollr's reply")
+    }
+
+    func testOneWordRightAfterHollrIsDroppedLaterItCounts() async {
+        await start()
+        _ = await hollrSays("Toggl ist eingerichtet und bereit.")
+        clock = 10
+        finishAll()
+        for call in speech.played { conversation.handle(.finished(call.id)) }
+        clock = 10.3
+        conversation.handle(.speechStarted)
+        say("Mais?")
+        await conversation.settle()
+        XCTAssertEqual(brain.utterances, ["Was gibt's Neues?"])
+        XCTAssertFalse(pane.lines.contains { $0.text == "Mais?" })
+        clock = 20
+        conversation.handle(.speechStarted)
+        say("Mais?")
+        await conversation.settle()
+        XCTAssertEqual(brain.utterances, ["Was gibt's Neues?", "Mais?"])
+        XCTAssertTrue(pane.lines.contains { $0.text == "Mais?" })
+    }
+
+    func testStoppWhileHollrSpeaksStillStops() async {
+        await start()
+        _ = await hollrSays("Ein langer Satz über alles, was omp gerade macht.")
+        conversation.handle(.speechStarted)
+        conversation.handle(.wordsConfirmed("Stopp"))
+        XCTAssertEqual(speech.stops, 1)
+        XCTAssertEqual(conversation.phase, .interrupted)
+        say("Stopp!")
+        await conversation.settle()
+        XCTAssertEqual(conversation.phase, .listening)
+        XCTAssertEqual(brain.utterances, ["Was gibt's Neues?"])
+    }
+
+    /// "alles klar" while Hollr speaks lets it go on; words confirmed one at a time barge in once there are two.
+    func testBackchannelDoesNotBargeInMoreWordsDo() async {
+        await start()
+        _ = await hollrSays("Ein langer Satz über alles, was omp gerade macht.")
+        conversation.handle(.speechStarted)
+        conversation.handle(.wordsConfirmed("Alles klar"))
+        XCTAssertEqual(speech.stops, 0)
+        conversation.handle(.turnEnded(text: "Alles klar.", language: .de, certain: true))
+        XCTAssertEqual(conversation.phase, .speaking)
+        conversation.handle(.speechStarted)
+        conversation.handle(.partial("Nein"))
+        conversation.handle(.wordsConfirmed("Nein"))
+        XCTAssertEqual(speech.stops, 0)
+        conversation.handle(.partial("Nein, nimm"))
+        XCTAssertEqual(speech.stops, 1)
+        XCTAssertEqual(conversation.phase, .interrupted)
     }
 
     // MARK: Following omp (SPEC §6, §8.4)
@@ -576,7 +687,7 @@ final class ConversationTests: XCTestCase {
         }
         say("Bau die Liste.")
         conversation.handle(.speechStarted)
-        conversation.handle(.wordsConfirmed("Nein"))
+        conversation.handle(.wordsConfirmed("Nein, mit"))
         XCTAssertEqual(conversation.phase, .interrupted)
         say("Nein, mit Papierkorb.")
         await conversation.settle()
@@ -587,13 +698,13 @@ final class ConversationTests: XCTestCase {
     func testANewUtteranceDropsThePendingReply() async {
         await start()
         brain.reply = { utterance, _ in
-            if utterance == "Erste." { try await Task.sleep(for: .milliseconds(100)) }
+            if utterance == "Erste Frage." { try await Task.sleep(for: .milliseconds(100)) }
             return "Antwort auf: \(utterance)"
         }
-        say("Erste.")
-        say("Zweite.")
+        say("Erste Frage.")
+        say("Zweite Frage.")
         await conversation.settle()
-        XCTAssertEqual(speech.spoken.map(\.text), ["Antwort auf: Zweite."])
+        XCTAssertEqual(speech.spoken.map(\.text), ["Antwort auf: Zweite Frage."])
     }
 
     func testFixedSentencesComeFromThePhraseTable() async {

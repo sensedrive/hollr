@@ -204,6 +204,13 @@ final class EchoGuardTests: XCTestCase {
         XCTAssertFalse(EchoGuard.isEcho(heard: "", spoken: spoken))
         XCTAssertFalse(EchoGuard.isEcho(heard: "Okay", spoken: ""))
     }
+
+    func testWordCountAfterNormalising() {
+        XCTAssertEqual(EchoGuard.wordCount("Mais?"), 1)
+        XCTAssertEqual(EchoGuard.wordCount(" Greek. "), 1)
+        XCTAssertEqual(EchoGuard.wordCount("In Daniel toast?"), 3)
+        XCTAssertEqual(EchoGuard.wordCount("…"), 0)
+    }
 }
 
 final class ConversationContextTests: XCTestCase {

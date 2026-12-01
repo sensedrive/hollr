@@ -95,6 +95,12 @@ const cases: Case[] = [
   { lang: "de", utterance: "Wie steht's beim Login-Fix?", expect: { sessionStatus: "login" } },
   { lang: "en", utterance: "What's the status of the release session?", expect: { sessionStatus: "release" } },
   { lang: "de", utterance: "Danke, das klingt gut.", status: "done", expect: { nothing: true } },
+  // the first iPhone test: noise, echo fragments and reactions started Hollr talking to itself
+  { lang: "en", utterance: "So we're", status: "done", expect: { nothing: true } },
+  { lang: "en", utterance: "Greek", status: "working", expect: { nothing: true } },
+  { lang: "en", utterance: "Mais?", status: "done", expect: { nothing: true } },
+  { lang: "en", utterance: "Great, that's what I wanted.", status: "done", expect: { nothing: true } },
+  { lang: "de", utterance: "Super, danke dir.", status: "done", expect: { nothing: true } },
 ];
 
 const context = (c: Case): BrainContext => {
@@ -149,7 +155,8 @@ function check(expectation: Expect, acting: Call[], said: string): boolean {
   if ("switchTo" in expectation) return one("switch_session", "name", expectation.switchTo);
   if ("newChat" in expectation) return one("new_chat", "prompt", expectation.newChat);
   if ("sessionStatus" in expectation) return one("session_status", "name", expectation.sessionStatus);
-  return acting.length === 0;
+  // nothing: no action and not a word – an answer to a reaction or to noise starts Hollr talking to itself
+  return acting.length === 0 && said === "";
 }
 
 function stats(values: number[]): string {

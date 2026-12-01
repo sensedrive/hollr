@@ -415,7 +415,9 @@ enum HollrClient {
         }
     }
 
-    /// Sends one JSON line on stdin and returns the first line of stdout.
+    /// Sends one JSON line on stdin and returns the first line of stdout. The server closes the channel after
+    /// answering, which can race the read and throw (NIOCore.ChannelError) – an error after a whole answer line is no
+    /// failure, one before any answer is.
     private static func requestLine(_ client: SSHClient, server: Server? = nil, seconds: Double = 60,
                                     command: String, body: [String: any Sendable]) async throws -> String {
         let box = DataBox()
@@ -432,7 +434,11 @@ enum HollrClient {
                 }
             }
         }
-        if let server { try await SSHPool.deadline(server, seconds: seconds, run) } else { try await run() }
+        do {
+            if let server { try await SSHPool.deadline(server, seconds: seconds, run) } else { try await run() }
+        } catch {
+            guard box.data.contains(0x0a) else { throw error }
+        }
         let collected = box.data
         let line = collected.firstIndex(of: 0x0a).map { collected[..<$0] } ?? collected[...]
         let result = String(decoding: line, as: UTF8.self)

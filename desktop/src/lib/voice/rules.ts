@@ -4,7 +4,7 @@ import intents from "../../../../docs/live-local/fixtures/fast-intents.json";
 import fillers from "../../../../docs/live-local/fixtures/fillers.json";
 
 export type VoiceLang = "de" | "en";
-export type FastIntent = "stop" | "stop_agent" | "end_call" | "mute" | "details" | "none";
+export type FastIntent = "stop" | "stop_agent" | "end_call" | "mute" | "details" | "backchannel" | "none";
 type Listed = Exclude<FastIntent, "none">;
 
 /** lower-cased, punctuation gone, single spaces ("Danke, das war's." → "danke das war's") */
@@ -20,7 +20,7 @@ export function normalize(text: string): string {
 const startsWith = (text: string, phrase: string) => text === phrase || text.startsWith(`${phrase} `);
 
 /** these end or silence the call – a longer utterance means someone is talking on (SPEC §4) */
-const SHORT_ONLY: Partial<Record<Listed, true>> = { stop: true, end_call: true, mute: true };
+const SHORT_ONLY: Partial<Record<Listed, true>> = { stop: true, end_call: true, mute: true, backchannel: true };
 
 /** SPEC §4: the whole utterance or its start against the lists, in the fixture's order. */
 export function fastIntent(text: string, lang: VoiceLang): FastIntent {
