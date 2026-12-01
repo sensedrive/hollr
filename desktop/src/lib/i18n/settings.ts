@@ -185,6 +185,8 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "Live-Gespräch mit Bluetooth-Kopfhörern: Das Mikrofon hört jetzt auch durchgehend zu – vorher startete es neu, sobald der Kopfhörer auf Telefonie umschaltete, und blieb stumm.":
+    "Live conversation with Bluetooth headphones: the microphone now keeps listening – before, it restarted as soon as the headphones switched to their call mode and stayed silent.",
   "Live-Gespräch mit Bluetooth-Kopfhörern: Das Mikrofon startet wieder (vorher „avfaudio error -10875“).":
     "Live conversation with Bluetooth headphones: the microphone starts again (before: “avfaudio error -10875”).",
   "Seitenleiste: Ein Worktree, dessen Projekt versteckt ist, lässt sich wieder an jede Stelle der Liste ziehen.":

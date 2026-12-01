@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 98,
+    version: "0.61.10",
+    date: "01.12.2026",
+    items: [
+      { icon: "🎧", text: "Live-Gespräch mit Bluetooth-Kopfhörern: Das Mikrofon hört jetzt auch durchgehend zu – vorher startete es neu, sobald der Kopfhörer auf Telefonie umschaltete, und blieb stumm." },
+    ],
+  },
+  {
     build: 97,
     version: "0.61.9",
     date: "01.12.2026",

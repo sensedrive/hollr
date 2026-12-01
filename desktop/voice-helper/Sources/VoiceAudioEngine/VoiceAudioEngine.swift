@@ -37,11 +37,20 @@ public final class VoiceAudioEngine {
     private var configObserver: NSObjectProtocol?
     private var ducked = false
 
-    /// guards `played` and `generation`: completions arrive on the engine's threads
+    /// guards `played`, `generation` and `pending`: completions arrive on the engine's threads
     private let lock = NSLock()
     private var played: [UInt64: Int] = [:]
-    /// bumped by flush: pieces stopped before they played still complete, but must not count
+    /// bumped by flush and by a re-wire: pieces stopped before they played still complete, but must not count
     private var generation = 0
+    /// scheduled pieces not played back yet, oldest first: a device change stops the engine, they are scheduled again
+    private var pending: [Piece] = []
+    private var nextPiece = 0
+
+    private struct Piece {
+        let id: Int
+        let tag: UInt64
+        let buffer: AVAudioPCMBuffer
+    }
 
     /// `voiceProcessing` false only for the comparison in voice-check
     public init(voiceProcessing: Bool = true, onFailure: @escaping (String) -> Void) {
@@ -68,7 +77,6 @@ public final class VoiceAudioEngine {
         queue.sync {
             guard let player, !pcm.isEmpty else { return }
             lock.lock()
-            let gen = generation
             if played[tag] == nil { played[tag] = 0 }
             pruneLocked()
             lock.unlock()
@@ -80,14 +88,29 @@ public final class VoiceAudioEngine {
                 buf.frameLength = AVAudioFrameCount(n)
                 let dst = buf.floatChannelData![0]
                 for i in 0..<n { dst[i] = Float(pcm[at + i]) / 32_768 }
-                player.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-                    guard let self else { return }
-                    self.lock.lock()
-                    if self.generation == gen { self.played[tag, default: 0] += n }
-                    self.lock.unlock()
-                }
+                lock.lock()
+                nextPiece += 1
+                let piece = Piece(id: nextPiece, tag: tag, buffer: buf)
+                pending.append(piece)
+                lock.unlock()
+                schedule(piece, on: player)
                 at += n
             }
+        }
+    }
+
+    private func schedule(_ piece: Piece, on player: AVAudioPlayerNode) {
+        lock.lock()
+        let gen = generation
+        lock.unlock()
+        player.scheduleBuffer(piece.buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            guard let self else { return }
+            self.lock.lock()
+            if self.generation == gen {
+                self.played[piece.tag, default: 0] += Int(piece.buffer.frameLength)
+                self.pending.removeAll { $0.id == piece.id }
+            }
+            self.lock.unlock()
         }
     }
 
@@ -96,6 +119,7 @@ public final class VoiceAudioEngine {
         queue.sync {
             lock.lock()
             generation += 1
+            pending = []
             lock.unlock()
             guard let player else { return }
             player.stop()
@@ -130,11 +154,63 @@ public final class VoiceAudioEngine {
                     AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
             }
         }
-        let hwFormat = input.outputFormat(forBus: 0)
-        guard hwFormat.sampleRate > 0, hwFormat.channelCount > 0 else { throw Failure.noMicrophone }
         guard let playFormat = AVAudioFormat(standardFormatWithSampleRate: Self.playRate, channels: 1) else {
             throw Failure.format("24 kHz mono")
         }
+        let player = AVAudioPlayerNode()
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: playFormat)
+        player.volume = ducked ? Self.duckGain : 1
+        self.engine = engine
+        self.player = player
+        do {
+            try wire()
+        } catch {
+            teardown()
+            throw error
+        }
+        // another default input/output (AirPods, monitor) – and a Bluetooth headset switching to its microphone
+        // profile right after voice processing starts: the engine stops. Wired again on the new devices; a new
+        // engine instead would switch the headset once more and stop again, endlessly.
+        configObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.queue.async {
+                guard self.engine === engine else { return }
+                do {
+                    try self.wire()
+                } catch {
+                    self.teardown()
+                    do {
+                        try self.build()
+                    } catch {
+                        self.onFailure("audio restart after device change: \(error.localizedDescription)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Connects the microphone and the output in the devices' current format and starts the engine.
+    private func wire() throws {
+        guard let engine, let player else { return }
+        // stopping the engine stops the player: its pieces complete without having played – they don't count, and
+        // are scheduled again below
+        lock.lock()
+        generation += 1
+        let unplayed = pending
+        lock.unlock()
+        player.stop()
+        engine.stop()
+        capture?.stop()
+        if let old = capture {
+            engine.detach(old.sink)
+            capture = nil
+        }
+        let input = engine.inputNode
+        let hwFormat = input.outputFormat(forBus: 0)
+        guard hwFormat.sampleRate > 0, hwFormat.channelCount > 0 else { throw Failure.noMicrophone }
         // voice processing needs the same client format on its input and output side: mono at the input's rate on
         // both. A Bluetooth headset otherwise fails with -10875 ("formats do not match" – e.g. 3 mic channels in,
         // 2 channels out); the built-in mic and speakers take it as well.
@@ -143,35 +219,13 @@ public final class VoiceAudioEngine {
         let capture = try MicCapture(inputRate: inFormat.sampleRate, deliver: onFrame ?? { _ in })
         engine.attach(capture.sink)
         engine.connect(input, to: capture.sink, format: inFormat)
-
-        let player = AVAudioPlayerNode()
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: playFormat)
         if let voiceFormat { engine.connect(engine.mainMixerNode, to: engine.outputNode, format: voiceFormat) }
-        player.volume = ducked ? Self.duckGain : 1
-
         engine.prepare()
         try engine.start()
         capture.start()
         player.play()
-        self.engine = engine
-        self.player = player
+        for piece in unplayed { schedule(piece, on: player) }
         self.capture = capture
-        // another default input/output (AirPods, monitor): the engine stops – build it again on the new devices
-        configObserver = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-        ) { [weak self] _ in
-            guard let self else { return }
-            self.queue.async {
-                guard self.engine === engine else { return }
-                self.teardown()
-                do {
-                    try self.build()
-                } catch {
-                    self.onFailure("audio restart after device change: \(error.localizedDescription)")
-                }
-            }
-        }
     }
 
     private func teardown() {
@@ -180,6 +234,7 @@ public final class VoiceAudioEngine {
         guard let engine else { return }
         lock.lock()
         generation += 1
+        pending = []
         lock.unlock()
         player?.stop()
         engine.stop()
