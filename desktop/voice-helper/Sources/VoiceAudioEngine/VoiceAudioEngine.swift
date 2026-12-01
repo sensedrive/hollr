@@ -130,11 +130,16 @@ public final class VoiceAudioEngine {
                     AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
             }
         }
-        let inFormat = input.outputFormat(forBus: 0)
-        guard inFormat.sampleRate > 0, inFormat.channelCount > 0 else { throw Failure.noMicrophone }
+        let hwFormat = input.outputFormat(forBus: 0)
+        guard hwFormat.sampleRate > 0, hwFormat.channelCount > 0 else { throw Failure.noMicrophone }
         guard let playFormat = AVAudioFormat(standardFormatWithSampleRate: Self.playRate, channels: 1) else {
             throw Failure.format("24 kHz mono")
         }
+        // voice processing needs the same client format on its input and output side: mono at the input's rate on
+        // both. A Bluetooth headset otherwise fails with -10875 ("formats do not match" – e.g. 3 mic channels in,
+        // 2 channels out); the built-in mic and speakers take it as well.
+        let voiceFormat = voiceProcessing ? AVAudioFormat(standardFormatWithSampleRate: hwFormat.sampleRate, channels: 1) : nil
+        let inFormat = voiceFormat ?? hwFormat
         let capture = try MicCapture(inputRate: inFormat.sampleRate, deliver: onFrame ?? { _ in })
         engine.attach(capture.sink)
         engine.connect(input, to: capture.sink, format: inFormat)
@@ -142,12 +147,7 @@ public final class VoiceAudioEngine {
         let player = AVAudioPlayerNode()
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: playFormat)
-        if voiceProcessing {
-            // voice processing needs the same client format on its input and output side; a Bluetooth headset
-            // (input 16/24 kHz mono, output 48 kHz stereo) otherwise fails with -10875 ("formats do not match")
-            let outFormat = AVAudioFormat(standardFormatWithSampleRate: inFormat.sampleRate, channels: inFormat.channelCount)
-            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: outFormat)
-        }
+        if let voiceFormat { engine.connect(engine.mainMixerNode, to: engine.outputNode, format: voiceFormat) }
         player.volume = ducked ? Self.duckGain : 1
 
         engine.prepare()
