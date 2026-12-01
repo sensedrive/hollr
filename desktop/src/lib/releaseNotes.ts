@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 96,
+    version: "0.61.8",
+    date: "01.12.2026",
+    items: [
+      { icon: "🎧", text: "Live-Gespräch mit Bluetooth-Kopfhörern: Das Mikrofon startet wieder (vorher „avfaudio error -10875“)." },
+    ],
+  },
+  {
     build: 95,
     version: "0.61.7",
     date: "01.12.2026",

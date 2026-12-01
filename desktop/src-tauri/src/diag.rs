@@ -14,6 +14,10 @@ fn path() -> Option<PathBuf> {
 }
 
 pub fn write(line: &str) {
+    // unit tests (fake brains, broken fillers) would otherwise fill the real log of the user's app
+    if cfg!(test) {
+        return;
+    }
     let Some(p) = path() else { return };
     if std::fs::metadata(&p).map(|m| m.len() > 1_000_000).unwrap_or(false) {
         let _ = std::fs::rename(&p, p.with_extension("log.1"));

@@ -142,6 +142,12 @@ public final class VoiceAudioEngine {
         let player = AVAudioPlayerNode()
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: playFormat)
+        if voiceProcessing {
+            // voice processing needs the same client format on its input and output side; a Bluetooth headset
+            // (input 16/24 kHz mono, output 48 kHz stereo) otherwise fails with -10875 ("formats do not match")
+            let outFormat = AVAudioFormat(standardFormatWithSampleRate: inFormat.sampleRate, channels: inFormat.channelCount)
+            engine.connect(engine.mainMixerNode, to: engine.outputNode, format: outFormat)
+        }
         player.volume = ducked ? Self.duckGain : 1
 
         engine.prepare()
