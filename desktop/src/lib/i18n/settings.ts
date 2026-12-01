@@ -185,6 +185,8 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "Seitenleiste: „Neuer Space“ steht jetzt unten fest über „Sandcastle & Grills“ und „Versteckt“.":
+    "Sidebar: “New space” now stays at the bottom, right above “Sandcastle & Grills” and “Hidden”.",
   "Seitenleiste: „Sandcastle & Grills“ steht jetzt unten direkt über „Versteckt“, beide gleich gestaltet.":
     "Sidebar: “Sandcastle & Grills” now sits at the bottom right above “Hidden”, both styled alike.",
   "Sandcastle: Das Board bleibt nicht mehr bei „Tickets laden …“ stehen, wenn auf dem Rechner ein Ordner wie Dokumente oder ein Cloud-Laufwerk nicht antwortet – die Projektsuche überspringt ihn und ist nach höchstens 20 Sekunden fertig.":

@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 94,
+    version: "0.61.6",
+    date: "01.12.2026",
+    items: [
+      { icon: "＋", text: "Seitenleiste: „Neuer Space“ steht jetzt unten fest über „Sandcastle & Grills“ und „Versteckt“." },
+    ],
+  },
+  {
     build: 93,
     version: "0.61.5",
     date: "01.12.2026",
