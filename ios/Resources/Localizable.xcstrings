@@ -4219,6 +4219,16 @@
         }
       }
     },
+    "Sandcastle: Das Board bleibt nicht mehr bei „Tickets laden …“ stehen, wenn auf dem Rechner ein Ordner wie Dokumente oder ein Cloud-Laufwerk nicht antwortet – die Projektsuche überspringt ihn und ist nach höchstens 20 Sekunden fertig.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sandcastle: the board no longer gets stuck on “Loading tickets …” when a folder like Documents or a cloud drive on the machine doesn't respond – the project search skips it and is done within 20 seconds."
+          }
+        }
+      }
+    },
     "Live-Gespräch: Hollr redet nicht mehr mit sich selbst – „okay“, „danke“, Satzfetzen und das eigene Echo bleiben unbeantwortet, ein einzelnes Wort unterbricht nicht mehr. Kein falsches „Das hat nicht geklappt“ mehr, wenn der Auftrag doch bei omp ankam.": {
       "localizations": {
         "en": {

@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 92,
+    version: "0.61.4",
+    date: "01.12.2026",
+    items: [
+      { icon: "🏰", text: "Sandcastle: Das Board bleibt nicht mehr bei „Tickets laden …“ stehen, wenn auf dem Rechner ein Ordner wie Dokumente oder ein Cloud-Laufwerk nicht antwortet – die Projektsuche überspringt ihn und ist nach höchstens 20 Sekunden fertig." },
+    ],
+  },
+  {
     build: 91,
     version: "0.61.3",
     date: "01.12.2026",
