@@ -300,12 +300,27 @@ describe("projects", () => {
         queueSupported: false,
       },
       // no loop of its own and no range: the queue is measured on the default branch as before
-      [SLUG]: { required: null, configVersion: null, mode: "none", satisfied: null, queueSupported: true },
+      [SLUG]: {
+        required: null,
+        configVersion: null,
+        mode: "none",
+        satisfied: null,
+        queueSupported: true,
+      },
     });
     // the cache stays, the installed version is applied on every read
-    expect((await facts("1.0.9"))["acme/bund"]).toMatchObject({ satisfied: false, queueSupported: false });
-    expect((await facts("2.0.0"))["acme/bund"]).toMatchObject({ satisfied: false, queueSupported: false });
-    expect((await facts(null))["acme/bund"]).toMatchObject({ satisfied: false, queueSupported: false });
+    expect((await facts("1.0.9"))["acme/bund"]).toMatchObject({
+      satisfied: false,
+      queueSupported: false,
+    });
+    expect((await facts("2.0.0"))["acme/bund"]).toMatchObject({
+      satisfied: false,
+      queueSupported: false,
+    });
+    expect((await facts(null))["acme/bund"]).toMatchObject({
+      satisfied: false,
+      queueSupported: false,
+    });
     expect((await status()) as unknown).toMatchObject({ machine: { lulWorkr: "1.1.0" } });
   });
 
@@ -314,7 +329,8 @@ describe("projects", () => {
     const req = { op: "preview", slug: "acme/bund", config: { agent: "opus-5.5", parallel: 1 } };
     expect(await sandcastle(req, deps)).toMatchObject({
       // bund has no hooks: the skill line settles the skill's question
-      prompt: "/skill:lul-workr-run-sandcastle bund opus-5.5 1 warteschlange --kein-testserver --ohne-haken",
+      prompt:
+        "/skill:lul-workr-run-sandcastle bund opus-5.5 1 warteschlange --kein-testserver --ohne-haken",
       queueMode: true,
       scope: null,
     });
@@ -330,7 +346,8 @@ describe("projects", () => {
     expect(by("acme/bund")).toMatchObject({
       testServer: {
         ok: false,
-        reason: "bund hat keinen workr-Abschnitt mit Deploy-Skripten – /lul-workr-setup richtet ihn ein.",
+        reason:
+          "bund hat keinen workr-Abschnitt mit Deploy-Skripten – /lul-workr-setup richtet ihn ein.",
       },
       commitHooks: false,
     });
@@ -348,7 +365,10 @@ describe("projects", () => {
       JSON.stringify({ version: 1, order: [4], tickets: { "4": { deploy: true } } }),
     );
     expect(
-      await sandcastle({ op: "preview", slug: "acme/bund", config: { ...config, test: "none" } }, deps),
+      await sandcastle(
+        { op: "preview", slug: "acme/bund", config: { ...config, test: "none" } },
+        deps,
+      ),
     ).toMatchObject({ prompt: expect.stringContaining(" --kein-testserver --ohne-haken") });
     rmSync(join(bund.gitCommonDir, "hollr-sandcastle"), { recursive: true, force: true });
   });
@@ -390,6 +410,37 @@ describe("projects", () => {
     writeFileSync(join(shared, "commit-msg"), "#!/bin/sh\n");
     writeFileSync(join(gitDir, "config"), `[core]\n\thooksPath = ${shared}\n`);
     expect(commitHooksAt(dir, gitDir)).toBe(true);
+  });
+
+  test("the search reaches five levels below home, but not into Library or node_modules", async () => {
+    const plant = (...parts: string[]) => {
+      const dir = join(root, ...parts);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, ".lul-workr.json"),
+        JSON.stringify({ repo: { slug: `deep/${parts.at(-1)}` } }),
+      );
+      git(dir, "init", "-q");
+    };
+    plant("a", "b", "c", "five");
+    plant("a", "b", "c", "d", "six");
+    plant("Library", "cloud");
+    plant("code", "app", "node_modules", "dep");
+    plant("code", "Library", "lib");
+    try {
+      const { projects } = (await sandcastle({ op: "projects", refresh: true }, base)) as {
+        projects: Project[];
+      };
+      expect(projects.map((p) => p.slug).filter((s) => s.startsWith("deep/"))).toEqual([
+        "deep/five",
+      ]);
+    } finally {
+      rmSync(join(root, "a"), { recursive: true, force: true });
+      rmSync(join(root, "Library"), { recursive: true, force: true });
+      rmSync(join(root, "code", "app"), { recursive: true, force: true });
+      rmSync(join(root, "code", "Library"), { recursive: true, force: true });
+      await sandcastle({ op: "projects", refresh: true }, base);
+    }
   });
 });
 
@@ -536,7 +587,12 @@ describe("queue", () => {
     const prior = existsSync(q) ? readFileSync(q, "utf8") : "{}";
     writeFileSync(
       q,
-      JSON.stringify({ version: 1, order: [5, 3], tickets: { "5": { deploy: true } }, future: "bleibt" }),
+      JSON.stringify({
+        version: 1,
+        order: [5, 3],
+        tickets: { "5": { deploy: true } },
+        future: "bleibt",
+      }),
     );
     const first = await sandcastle({ op: "queue-add", slug: SLUG, add: [3, 9, 7] }, base);
     expect(first).toEqual({
@@ -552,7 +608,8 @@ describe("queue", () => {
     const gitDir = JSON.stringify(join(shop, ".git"));
     const scripts = [
       ...[100, 200, 300].map(
-        (start) => `for (let i = 0; i < 15; i++) editQueueOrder(${gitDir}, { add: [${start} + i] });`,
+        (start) =>
+          `for (let i = 0; i < 15; i++) editQueueOrder(${gitDir}, { add: [${start} + i] });`,
       ),
       `editQueueOrder(${gitDir}, { remove: [3] }); editQueueOrder(${gitDir}, { remove: [9] });`,
     ];
@@ -820,7 +877,9 @@ describe("batch flows (Ablauf-Log v1)", () => {
     const upTo = (seq: number) => foldFlow(waiting.slice(0, seq).join("\n"));
     let f = upTo(7); // planner running
     // each running role carries when it started (the board's „seit 12 Min.“)
-    expect(f.active).toEqual([{ role: "planner", assignment: null, since: "2026-11-03T09:30:11.841Z" }]);
+    expect(f.active).toEqual([
+      { role: "planner", assignment: null, since: "2026-11-03T09:30:11.841Z" },
+    ]);
     expect(f.current).toBe("sandcastle");
     expect(f.pass).toMatchObject({ state: "running" });
     f = upTo(10); // plan ready, implementer on 581
@@ -833,7 +892,9 @@ describe("batch flows (Ablauf-Log v1)", () => {
       [581, "reviewer", "reviewing"],
       [582, null, "planned"],
     ]);
-    expect(f.active).toEqual([{ role: "reviewer", assignment: 581, since: "2026-11-03T09:48:52.166Z" }]);
+    expect(f.active).toEqual([
+      { role: "reviewer", assignment: 581, since: "2026-11-03T09:48:52.166Z" },
+    ]);
     f = upTo(19); // 582 rejected, merger running: only the reviewed one is the merger's
     expect(f.assignments.map((a) => [a.id, a.role, a.result])).toEqual([
       [581, "merger", "running"],

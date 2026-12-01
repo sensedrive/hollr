@@ -2,8 +2,8 @@
  * This machine's lul-workr projects, from `hollr gate sandcastle {"op":"projects"}` (the gate scans and caches
  * for 6 h). The gate is a process start: the answer is kept in memory and in the state dir, so a board request
  * of a fresh plugin process never waits for it; older than 10 min it is asked again in the background. An empty
- * list is never trusted for long: the gate keeps an empty scan for 6 h too, so it is re-scanned (and awaited) at
- * most once a minute until projects show up.
+ * list is never trusted for long: at most once a minute the gate's cache is asked again (a background scan may
+ * have found projects since), and only if that is empty too, a fresh scan is awaited.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +33,8 @@ export class Projects {
       } catch {}
     }
     if (refresh || !this.memo) return this.ask(refresh);
-    if (!this.memo.projects.length) return this.now() - this.memo.at > EMPTY_RETRY_MS ? (this.pending ?? this.ask(true)) : [];
+    if (!this.memo.projects.length)
+      return this.now() - this.memo.at > EMPTY_RETRY_MS ? this.retry() : [];
     if (this.now() - this.memo.at > REFRESH_MS) void this.ask(false).catch(() => {});
     return this.memo.projects;
   }
@@ -53,21 +54,45 @@ export class Projects {
 
   private ask(refresh: boolean): Promise<Project[]> {
     if (this.pending && !refresh) return this.pending;
-    const p = (async () => {
-      const data = (await this.gate("sandcastle", refresh ? { op: "projects", refresh: true } : { op: "projects" })) as {
-        projects?: Project[];
-      };
-      if (!Array.isArray(data?.projects)) throw new HttpError(502, "hollr gate sandcastle: keine Projektliste.");
-      this.memo = { at: this.now(), projects: data.projects };
-      mkdirSync(this.stateDir, { recursive: true });
-      const tmp = `${this.file()}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify(this.memo));
-      renameSync(tmp, this.file());
-      return data.projects;
-    })().finally(() => {
+    return this.share(this.fetch(refresh));
+  }
+
+  /** For an empty list: the gate's cache, then a fresh scan if that is empty too. */
+  private retry(): Promise<Project[]> {
+    return (
+      this.pending ??
+      this.share(
+        (async () => {
+          const cached = await this.fetch(false);
+          return cached.length ? cached : this.fetch(true);
+        })(),
+      )
+    );
+  }
+
+  /** Concurrent requests wait for the same gate call. */
+  private share(answer: Promise<Project[]>): Promise<Project[]> {
+    const p = answer.finally(() => {
       if (this.pending === p) this.pending = undefined;
     });
     this.pending = p;
     return p;
+  }
+
+  private async fetch(refresh: boolean): Promise<Project[]> {
+    const data = (await this.gate(
+      "sandcastle",
+      refresh ? { op: "projects", refresh: true } : { op: "projects" },
+    )) as {
+      projects?: Project[];
+    };
+    if (!Array.isArray(data?.projects))
+      throw new HttpError(502, "hollr gate sandcastle: keine Projektliste.");
+    this.memo = { at: this.now(), projects: data.projects };
+    mkdirSync(this.stateDir, { recursive: true });
+    const tmp = `${this.file()}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(this.memo));
+    renameSync(tmp, this.file());
+    return data.projects;
   }
 }
