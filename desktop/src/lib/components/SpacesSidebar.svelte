@@ -392,6 +392,15 @@
     {/each}
     </div>
   {/each}
+  <button class="addspace" disabled={!currentServer() || adding} onclick={() => void newMain()}>
+    <Icon name="plus" size={14} /> {t("Neuer Space")}
+  </button>
+  {#if addErr}<div class="adderr">{addErr}</div>{/if}
+</div>
+
+<!-- pinned to the sidebar's bottom edge: Hollr's own spaces, then the hidden ones; a space dragged onto „Versteckt“
+     is hidden, one dragged up from it comes back -->
+<div class="foot">
   {#if hollrList.length}
     {@const server = currentServer()}
     <div class="hollr-box">
@@ -418,42 +427,36 @@
       {/if}
     </div>
   {/if}
-  <button class="addspace" disabled={!currentServer() || adding} onclick={() => void newMain()}>
-    <Icon name="plus" size={14} /> {t("Neuer Space")}
-  </button>
-  {#if addErr}<div class="adderr">{addErr}</div>{/if}
-</div>
-
-<!-- pinned to the sidebar's bottom edge; a space dragged onto it is hidden, one dragged up from it comes back -->
-<div class="hidden-box" data-drop="hidden" class:empty={!hiddenList.length}>
-  <button class="hidden-head" onclick={toggleHidden} aria-expanded={hiddenOpen}
-    title={hiddenOpen ? t("Versteckte Spaces zuklappen – sie bleiben versteckt") : t("Versteckte Spaces zeigen – sie bleiben versteckt")}>
-    <Icon name={hiddenOpen ? "chevronD" : "chevronR"} size={12} />
-    <span>{t("Versteckt")}</span>
-    {#if hiddenList.length}<span class="hcount">{hiddenList.length}</span>{/if}
-  </button>
-  {#if hiddenOpen}
-    {#if hiddenList.length}
-      <div class="hidden-list" use:sortable={{ axis: "y", attr: "hidden-id", dropOn: "[data-drop=spaces]", onDropOn: (id) => void unhideSpace(currentServer(), id) }}>
-        {#each hiddenList as sp (sp.id)}
-          {@const st = statusOf(currentServer(), sp)}
-          <div class="srow hrow" class:sel={currentWs === `${currentServer()}|${sp.id}`} data-hidden-id={sp.id}>
-            <button class="item" onclick={() => open(currentServer(), sp)} oncontextmenu={(e) => hiddenMenu(e, currentServer(), sp)}
-              title={[sp.label, sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
-              <span class="dotbox">{#if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
-              <span class="name ellipsis">{sp.label}</span>
-            </button>
-            <button class="hact back" data-sort-ignore title={t("Zurückholen – wieder in der Liste oben")} aria-label={t("Zurückholen")}
-              onclick={() => void unhideSpace(currentServer(), sp.id)}><Icon name="up" size={12} /></button>
-            <button class="hact end" data-sort-ignore title={t("Space beenden – Tabs und Agenten enden")} aria-label={t("Space beenden")}
-              onclick={() => void ejectFromList(currentServer(), sp)}><Icon name="x" size={12} /></button>
-          </div>
-        {/each}
-      </div>
-    {:else}
-      <div class="hidden-none">{t("Nichts versteckt. Einen Space hierher ziehen versteckt ihn.")}</div>
+  <div class="hidden-box" data-drop="hidden" class:empty={!hiddenList.length}>
+    <button class="hidden-head" onclick={toggleHidden} aria-expanded={hiddenOpen}
+      title={hiddenOpen ? t("Versteckte Spaces zuklappen – sie bleiben versteckt") : t("Versteckte Spaces zeigen – sie bleiben versteckt")}>
+      <Icon name={hiddenOpen ? "chevronD" : "chevronR"} size={12} />
+      <span>{t("Versteckt")}</span>
+      {#if hiddenList.length}<span class="hcount">{hiddenList.length}</span>{/if}
+    </button>
+    {#if hiddenOpen}
+      {#if hiddenList.length}
+        <div class="hidden-list" use:sortable={{ axis: "y", attr: "hidden-id", dropOn: "[data-drop=spaces]", onDropOn: (id) => void unhideSpace(currentServer(), id) }}>
+          {#each hiddenList as sp (sp.id)}
+            {@const st = statusOf(currentServer(), sp)}
+            <div class="srow hrow" class:sel={currentWs === `${currentServer()}|${sp.id}`} data-hidden-id={sp.id}>
+              <button class="item" onclick={() => open(currentServer(), sp)} oncontextmenu={(e) => hiddenMenu(e, currentServer(), sp)}
+                title={[sp.label, sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
+                <span class="dotbox">{#if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
+                <span class="name ellipsis">{sp.label}</span>
+              </button>
+              <button class="hact back" data-sort-ignore title={t("Zurückholen – wieder in der Liste oben")} aria-label={t("Zurückholen")}
+                onclick={() => void unhideSpace(currentServer(), sp.id)}><Icon name="up" size={12} /></button>
+              <button class="hact end" data-sort-ignore title={t("Space beenden – Tabs und Agenten enden")} aria-label={t("Space beenden")}
+                onclick={() => void ejectFromList(currentServer(), sp)}><Icon name="x" size={12} /></button>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="hidden-none">{t("Nichts versteckt. Einen Space hierher ziehen versteckt ihn.")}</div>
+      {/if}
     {/if}
-  {/if}
+  </div>
 </div>
 
 {#if menu}
@@ -543,8 +546,9 @@
   /* data-drop-over: set by sortable while a space hangs over the other list */
   .tree:global([data-drop-over]) { outline: 2px dashed color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; border-radius: 8px; }
   /* the sidebar's list scrolls; this stays at its bottom edge (Shell's .list is a column) */
-  .hidden-box { margin: auto -8px -4px; position: sticky; bottom: -4px; z-index: 2; padding: 4px 8px 6px; background: var(--side);
-    border-top: 1px solid var(--border); font-size: 13px; }
+  .foot { margin: auto -8px -4px; position: sticky; bottom: -4px; z-index: 2; padding: 4px 8px 6px; background: var(--side);
+    border-top: 1px solid var(--border); font-size: 13px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .hidden-box { border-radius: 6px; }
   .hidden-box:global([data-drop-over]) { background: color-mix(in srgb, var(--accent) 12%, var(--side)); }
   .hidden-head { all: unset; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px;
     font-size: 12px; color: var(--dim); }
@@ -552,8 +556,11 @@
   .hidden-head:hover, .hidden-head:focus-visible { color: var(--fg); }
   .hidden-head:focus-visible { outline: 2px solid var(--accent); }
   .hcount { font: 11px var(--mono); padding: 0 5px; border-radius: 99px; background: color-mix(in srgb, var(--fg) 8%, transparent); }
-  /* spaces Hollr opened for runs and grills, below the user's own */
-  .hollr-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; margin-top: 4px; }
+  /* spaces Hollr opened for runs and grills, in the footer above the hidden ones */
+  .hollr-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; max-height: 30vh; overflow-y: auto; }
+  /* the footer's rows read alike, quieter than the user's own spaces above */
+  .foot .name { color: var(--muted); }
+  .foot .sel .name { color: var(--fg); }
   .hidden-list { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; max-height: 40vh; overflow-y: auto; }
   .hrow { cursor: grab; }
   .hrow .item { padding-right: 52px; }
