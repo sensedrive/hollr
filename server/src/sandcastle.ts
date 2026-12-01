@@ -544,7 +544,11 @@ export function testServerOf(cfg: Config, root: string): { ok: boolean; reason: 
       ok: false,
       reason: `${name} hat keinen workr-Abschnitt mit Deploy-Skripten (es fehlt ${missing.map((k) => `workr.${k}`).join(", ")}) – /lul-workr-setup richtet ihn ein.`,
     };
-  const script = join(resolve(root, expandHome(str(workr.scriptsPath) ?? "")), "scripts", "workr-deploy.mjs");
+  const script = join(
+    resolve(root, expandHome(str(workr.scriptsPath) ?? "")),
+    "scripts",
+    "workr-deploy.mjs",
+  );
   if (!existsSync(script))
     return {
       ok: false,
@@ -565,7 +569,12 @@ export function hooksPathIn(text: string): string | null {
     if (section) core = section[1]?.toLowerCase() === "core";
     else if (core) {
       const kv = line.match(/^hookspath\s*=\s*(.*)$/i);
-      if (kv) found = (kv[1] ?? "").replace(/\s+[#;].*$/, "").replace(/^"(.*)"$/, "$1").trim() || null;
+      if (kv)
+        found =
+          (kv[1] ?? "")
+            .replace(/\s+[#;].*$/, "")
+            .replace(/^"(.*)"$/, "$1")
+            .trim() || null;
     }
   }
   return found;
@@ -584,7 +593,8 @@ export function commitHooksAt(root: string, gitCommonDir: string): boolean {
     hooksPathIn(read(join(gitCommonDir, "config"))) ??
     hooksPathIn(read(join(home(), ".gitconfig"))) ??
     hooksPathIn(read(join(home(), ".config", "git", "config")));
-  const hasHook = (d: string) => existsSync(join(d, "pre-commit")) || existsSync(join(d, "commit-msg"));
+  const hasHook = (d: string) =>
+    existsSync(join(d, "pre-commit")) || existsSync(join(d, "commit-msg"));
   return (
     hasHook(resolve(root, expandHome(hp ?? ".husky/_"))) ||
     existsSync(join(root, ".husky")) ||
@@ -719,33 +729,48 @@ function preferred(a: Project, b: Project): Project {
   return mtimeOf(join(a.gitCommonDir, "index")) >= mtimeOf(join(b.gitCommonDir, "index")) ? a : b;
 }
 
+/** Never home to a project; under ~/Library sit cloud drives whose reads can block without end. */
+const SKIP_HOME = ["Library", ".Trash"];
+/** One folder's search; well below the 60 s a plugin waits for its gate call. */
+const SCAN_MS = 20_000;
+
 async function discover(): Promise<ProjectCache> {
-  // permission errors make find exit 1 – what it printed still counts
-  const found = await run(
-    [
-      "find",
-      home(),
-      "-maxdepth",
-      "5",
-      "-name",
-      ".lul-workr.json",
-      "-not",
-      "-path",
-      "*/node_modules/*",
-      "-not",
-      "-path",
-      "*/.herdr/*",
-      "-not",
-      "-path",
-      "*/.sandcastle/*",
-      "-not",
-      "-path",
-      "*/Library/*",
-    ],
-    { timeoutMs: 120_000 },
-  );
-  const dirs = found.out
-    .split("\n")
+  // One find per folder in the home directory: a folder whose reads block (an unanswered macOS privacy
+  // prompt for Desktop or Documents, a hung cloud drive) costs only its own hits, and the search still ends
+  // in time. Permission errors make find exit 1: what it printed still counts.
+  const scans = listDir(home())
+    .filter((name) => !SKIP_HOME.includes(name))
+    .map((name) =>
+      run(
+        [
+          "find",
+          join(home(), name),
+          "-maxdepth",
+          "4",
+          "(",
+          "-name",
+          "node_modules",
+          "-o",
+          "-name",
+          ".herdr",
+          "-o",
+          "-name",
+          ".sandcastle",
+          "-o",
+          "-name",
+          "Library",
+          ")",
+          "-prune",
+          "-o",
+          "-name",
+          ".lul-workr.json",
+          "-print",
+        ],
+        { timeoutMs: SCAN_MS },
+      ),
+    );
+  const dirs = (await Promise.all(scans))
+    .flatMap((found) => found.out.split("\n"))
     .filter(Boolean)
     .map((f) => dirname(f));
   const all = (await Promise.all(dirs.map(projectAt))).filter((p): p is Project => !!p);
@@ -895,7 +920,11 @@ export function writeQueue(
       current.order = positiveInts(patch.order);
     }
     if (patch.tickets !== undefined) {
-      if (typeof patch.tickets !== "object" || patch.tickets === null || Array.isArray(patch.tickets))
+      if (
+        typeof patch.tickets !== "object" ||
+        patch.tickets === null ||
+        Array.isArray(patch.tickets)
+      )
         throw new Error("tickets muss ein Objekt sein.");
       for (const [k, v] of Object.entries(patch.tickets)) {
         if (!/^\d+$/.test(k)) throw new Error(`Ungültige Issue-Nummer „${k}“.`);
