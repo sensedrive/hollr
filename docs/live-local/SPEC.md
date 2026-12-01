@@ -61,10 +61,16 @@ Aktion, das Modell wird nicht gefragt. Klassen (`fixtures/fast-intents.json`):
 | `end_call` | Abschiedssatz, Gespräch beenden |
 | `mute` | Mikrofon stumm (Tippen hebt auf) |
 | `details` | letzte Antwort von omp vollständig vorlesen (aufbereitet, §8) |
+| `backchannel` | „okay“, „danke“, „thanks“ …: nichts (kein Füllsatz, kein Modell); nur bei offener Rückfrage weiter an das Modell. Unterbricht Hollr nie |
 | `none` | weiter an das Modell |
 
 Abgleich: klein geschrieben, Satzzeichen entfernt, ganze Äußerung oder Anfang der Äußerung laut Liste (`exact`,
-`prefix`). Eine Äußerung mit mehr als 6 Wörtern ist nie `stop`/`end_call`/`mute` (dann redet jemand weiter).
+`prefix`). Eine Äußerung mit mehr als 6 Wörtern ist nie `stop`/`end_call`/`mute`/`backchannel` (dann redet jemand
+weiter).
+
+Ein-Wort-Rauschen: Ein einzelnes Wort ohne Schnellregel, gehört während Hollr spricht oder innerhalb von
+`EchoGuard.window` danach, ist Echo oder Geräusch – verworfen (kein Chat-Eintrag, kein Füllsatz, kein Modell) und
+keine Unterbrechung (§7 braucht dafür zwei Wörter oder eine Schnellregel).
 
 ## 5. Füllsätze
 
@@ -141,9 +147,10 @@ Regeln (`fixtures/narration.json` mit Ereignisfolgen und erwarteten Ansagen):
 | `new_chat` | `prompt?: string` | neuer Chat (`chats new`), optional erster Auftrag |
 | `session_status` | `name: string` | Status einer anderen Sitzung lesen (ohne Wechsel) |
 
-Dazu kennt nur der Server `say(text)`: sprechen ohne zu handeln (Statusantwort, Rückfrage). Werkzeugaufrufe sind
-erzwungen (`tool_choice: required`), ohne `say` könnte das Modell sonst nicht einfach antworten. `say` erreicht nie
-das Gerät.
+Dazu kennt nur der Server `say(text)`: sprechen ohne zu handeln (Statusantwort, Rückfrage), und `stay_silent`:
+nichts sagen (Reaktionen, Dank, Satzfetzen, Rauschen, eigenes Echo – nie „Was jetzt?“). Werkzeugaufrufe sind
+erzwungen (`tool_choice: required`). `say` und `stay_silent` erreichen nie das Gerät; eine reine Reaktion ohne offene
+Rückfrage beantwortet der Server ohne Modell mit nichts (für ältere Apps ohne `backchannel`).
 
 Die Antwort des Modells ist der Satz, den Hollr spricht (leer = nichts sagen). Höchstens 2 Sätze, außer der Nutzer
 bittet um mehr.

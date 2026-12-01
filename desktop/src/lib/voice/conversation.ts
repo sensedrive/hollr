@@ -4,7 +4,7 @@
 // clock – so conversation.test.ts runs it with fakes; voice.svelte.ts wires the real ones and the UI.
 import type { AskPick, Timeline } from "../api";
 import { pendingAsk } from "../agent";
-import { allFillers, fastIntent, fillerGroup, pickFiller, type FastIntent, type FillerGroup, type VoiceLang } from "./rules";
+import { allFillers, fastIntent, normalize, fillerGroup, pickFiller, type FastIntent, type FillerGroup, type VoiceLang } from "./rules";
 import { Narration, type Step } from "./narration";
 import {
   askSpeech, brainContext, heardPart, LAST_ANSWER_LIMIT, lastAnswer, lastUserId, matchSession, ompStatus, questionsOf, spoken, statusText,
@@ -183,6 +183,11 @@ export function askPicks(raw: unknown, questions: number, lang: VoiceLang): AskP
   return picks;
 }
 
+/** speech this soon after Hollr fell silent may still be its echo (as Rust's ECHO_AFTER, iOS EchoGuard.window) */
+export const ECHO_WINDOW_MS = 500;
+
+const wordCount = (text: string) => normalize(text).split(" ").filter(Boolean).length;
+
 export class Conversation {
   state: ConvState = "idle";
   muted = false;
@@ -215,6 +220,10 @@ export class Conversation {
   /** the bound session's first timeline came */
   private seen = false;
   private userSpeaking = false;
+  /** when Hollr's voice last fell silent (0: not yet) – a single word right after may be its own echo */
+  private voiceEndedAt = 0;
+  /** the utterance has confirmed words: Rust confirms once, later partials are checked for a barge-in too */
+  private confirmed = false;
   /** last sign of life: speech, omp working */
   private activeAt = 0;
   private sessions: Candidate[] = [];
@@ -271,10 +280,12 @@ export class Conversation {
         break;
       case "partial":
         this.partial = ev.text;
+        if (this.confirmed) this.bargeIn(ev.text);
         break;
       case "wordsConfirmed":
         this.partial = ev.text;
-        this.bargeIn();
+        this.confirmed = true;
+        this.bargeIn(ev.text);
         break;
       case "turnEnded":
         this.turn(ev.text, ev.lang);
@@ -297,26 +308,42 @@ export class Conversation {
     this.hooks.change();
   }
 
-  /** SPEC §7: words while Hollr speaks or thinks – it stops, the new utterance is handled as usual. */
-  private bargeIn() {
+  /** SPEC §7: words while Hollr speaks or thinks – it stops, the new utterance is handled as usual. Only a fast
+   *  intent other than a backchannel ("Stopp") or 2+ words do that: a single word may be Hollr's own echo, "alles
+   *  klar" is no interruption. */
+  private bargeIn(text: string) {
     if (this.state !== "speaking" && this.state !== "acknowledging") return;
+    const intent = fastIntent(text, this.lang);
+    if (intent === "backchannel" || (intent === "none" && wordCount(text) < 2)) return;
     this.state = "interrupted";
     this.round++;
     this.thinking = false;
-    // Rust stops what it ducked itself; this covers speech that started after the voice did
+    // Rust only ducks: whether words are a barge-in is decided here
     if (this.outputs.size) void this.silence();
   }
 
   private turn(text: string, lang: VoiceLang) {
     this.userSpeaking = this.narration.userSpeaking = false;
     this.partial = "";
+    this.confirmed = false;
     this.activeAt = this.clock.now();
     if (!text.trim()) return;
+    let intent = fastIntent(text, lang);
+    // one word near Hollr's own voice is most likely its echo or a fragment – no answer, no chat line
+    if (intent === "none" && wordCount(text) === 1 && this.nearVoice()) {
+      this.hooks.log(`conversation: one-word noise dropped: ${text}`);
+      return;
+    }
     this.hooks.log(`conversation: heard "${text}" (${lang})`);
     this.lang = lang;
     this.ensureFillers(lang);
     this.entry("user", text);
-    const intent = fastIntent(text, lang);
+    // "ja"/"okay" may answer omp's question – then it goes to the model as usual
+    if (intent === "backchannel" && this.tl && pendingAsk(this.tl)) intent = "none";
+    if (intent === "backchannel") {
+      this.hooks.log(`conversation: backchannel ignored: ${text}`);
+      return;
+    }
     if (intent !== "none") return this.fast(intent);
     const round = ++this.round;
     const turn: BrainTurn = { user: text, hollr: "" };
@@ -346,8 +373,14 @@ export class Conversation {
     );
   }
 
+  /** Hollr speaks, or stopped less than ECHO_WINDOW_MS ago */
+  private nearVoice() {
+    if ([...this.outputs.values()].some((o) => o.started)) return true;
+    return this.voiceEndedAt > 0 && this.clock.now() - this.voiceEndedAt < ECHO_WINDOW_MS;
+  }
+
   /** SPEC §4: fixed actions without the model and without a filler */
-  private fast(intent: Exclude<FastIntent, "none">) {
+  private fast(intent: Exclude<FastIntent, "none" | "backchannel">) {
     this.round++;
     this.thinking = false;
     // what follows a stop is said only once the stop went through – else the stop could take it along
@@ -394,6 +427,7 @@ export class Conversation {
       return;
     }
     this.outputs.delete(ev.id);
+    if (o.started) this.voiceEndedAt = this.clock.now();
     const cut = ev.phase === "interrupted";
     if (ev.phase === "failed") this.error = ev.error ?? "";
     const heard = ev.phase === "finished" ? o.text : cut ? heardPart(o.text, ev.spokenChars ?? 0) : "";

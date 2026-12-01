@@ -460,10 +460,8 @@ fn run(mut core: Core, rx: Receiver<Msg>, work: Sender<(u64, usize, Vec<f32>)>, 
                 Out::Partial(text) if own(suspect, core.loud_ms(), &text) => {}
                 Out::Partial(text) => (hooks.emit)(json!({ "t": "partial", "text": text })),
                 Out::Words(text) if own(suspect, core.loud_ms(), &text) => {}
-                Out::Words(text) => {
-                    hooks.speaker.on_words();
-                    (hooks.emit)(json!({ "t": "wordsConfirmed", "text": text }));
-                }
+                // whether words stop Hollr is the conversation's call (a single word or "okay" does not)
+                Out::Words(text) => (hooks.emit)(json!({ "t": "wordsConfirmed", "text": text })),
                 Out::Turn { text, .. } if own(suspect, core.loud_ms(), &text) => {}
                 Out::Turn { text, lang } => {
                     lock.lock().unwrap().heard(lang);

@@ -432,16 +432,16 @@ impl Hollr {
     /// data counts into `reply`.
     pub async fn gate_with(&self, server_id: &str, command: &str, stdin: Option<String>, reply: Duration) -> Result<String> {
         let server = self.servers().into_iter().find(|s| s.id == server_id).context("Server nicht gefunden")?;
-        let late = reply > REPLY_TIMEOUT;
         for attempt in 0..3 {
             if attempt == 2 {
                 // right after waking up every stream reconnects at once: give the burst a moment
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
             let handle = self.handle(&server).await?;
-            let early = if late { None } else { stdin.as_deref() };
+            // stdin goes out only after the open: a failed send must never count as a failed open and retry the
+            // command (a prompt would reach omp twice)
             // a dead connection (e.g. after sleep) never answers the channel open: time out, reconnect once
-            let opened = tokio::time::timeout(OPEN_TIMEOUT, Self::open(&handle, command, early))
+            let opened = tokio::time::timeout(OPEN_TIMEOUT, Self::open(&handle, command, None))
                 .await
                 .unwrap_or_else(|_| Err(anyhow!("Zeitüberschreitung")));
             let channel = match opened {
@@ -468,10 +468,16 @@ impl Hollr {
             };
             // the command runs now: no retry (it may not be idempotent), but never hang forever
             let run = async {
-                if late && let Some(input) = stdin.as_deref() {
-                    Self::send_line(&channel, input).await?;
+                let sent = match stdin.as_deref() {
+                    Some(input) => Self::send_line(&channel, input).await,
+                    None => Ok(()),
+                };
+                let out = Self::collect(channel).await?;
+                match sent {
+                    // the server read the line, answered and closed before the EOF went out: the answer counts
+                    Err(e) if !out.contains('\n') => Err(e),
+                    _ => Ok(out),
                 }
-                Self::collect(channel).await
             };
             return match tokio::time::timeout(reply, run).await {
                 Ok(out) => out,

@@ -326,6 +326,79 @@ describe("barge-in (SPEC §7)", () => {
   });
 });
 
+describe("backchannel and one-word noise (issue #3)", () => {
+  /** Hollr says an answer to the end */
+  async function hollrSays(text: string) {
+    say("Was gibt's?");
+    backend.answers.at(-1)!.resolve(text);
+    await settle();
+    const id = backend.said("speak").at(-1)!.id!;
+    spoken(id, "started");
+    return id;
+  }
+
+  test("„Okay.“ without an ask: nothing said, no model call, still in the chat", () => {
+    say("Okay.");
+    expect(backend.said("filler")).toEqual([]);
+    expect(backend.said("respond")).toEqual([]);
+    expect(backend.said("speak")).toEqual([]);
+    expect(session.prompts).toEqual([]);
+    expect(entries.map((e) => `${e.who}: ${e.text}`)).toEqual(["user: Okay."]);
+  });
+
+  test("„Okay.“ while omp asks: goes to the model", () => {
+    session.push(tl({ items: [{ k: "ask", id: "q1", pending: true, question: "Weiter?", options: ["Ja", "Nein"] }] }));
+    say("Okay.");
+    expect(backend.said("respond").map((c) => c.text)).toEqual(["Okay."]);
+    expect(backend.said("filler")[0].key!.startsWith("ack_answer:de:")).toBe(true);
+  });
+
+  test("a single word right after Hollr spoke is dropped; 10 s later it goes to the model", async () => {
+    const id = await hollrSays("Alles erledigt.");
+    spoken(id, "finished");
+    await clock.advance(200);
+    say("Greek");
+    expect(backend.said("respond").length).toBe(1);
+    expect(entries.some((e) => e.text === "Greek")).toBe(false);
+    await clock.advance(10_000);
+    say("Greek");
+    expect(backend.said("respond").map((c) => c.text)).toEqual(["Was gibt's?", "Greek"]);
+  });
+
+  test("a single word while Hollr speaks neither stops it nor is answered", async () => {
+    await hollrSays("Er baut gerade die Liste und testet sie.");
+    send({ t: "speechStarted" });
+    send({ t: "wordsConfirmed", text: "Mais" });
+    expect(states()).toBe("speaking");
+    expect(backend.said("stop")).toEqual([]);
+    say("Mais?");
+    expect(backend.said("respond").length).toBe(1);
+    expect(backend.said("filler").length).toBe(1);
+  });
+
+  test("a backchannel while Hollr speaks does not stop it; a later partial with more words does", async () => {
+    await hollrSays("Er baut gerade die Liste und testet sie.");
+    send({ t: "speechStarted" });
+    send({ t: "wordsConfirmed", text: "alles klar" });
+    expect(states()).toBe("speaking");
+    send({ t: "partial", text: "Nein" });
+    expect(backend.said("stop")).toEqual([]);
+    send({ t: "partial", text: "Nein, nimm" });
+    expect(states()).toBe("interrupted");
+    expect(backend.said("stop").length).toBe(1);
+  });
+
+  test("„Stopp“ while Hollr speaks still stops it", async () => {
+    await hollrSays("Er baut gerade die Liste und testet sie.");
+    send({ t: "speechStarted" });
+    send({ t: "wordsConfirmed", text: "Stopp" });
+    expect(states()).toBe("interrupted");
+    expect(backend.said("stop").length).toBe(1);
+    say("Stopp.");
+    expect(backend.said("respond").length).toBe(1);
+  });
+});
+
 describe("while omp works (SPEC §6)", () => {
   test("a new step is narrated; the model's sentence or after 1 s the template", async () => {
     let resolveNarrate!: (s: string | null) => void;

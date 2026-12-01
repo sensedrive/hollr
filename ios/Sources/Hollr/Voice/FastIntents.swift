@@ -11,16 +11,18 @@ enum FastIntent: String, CaseIterable, Sendable {
     case mute
     /// read omp's last answer in full
     case details
+    /// "okay", "danke", "alles klar": nothing to answer – no filler, no model (with omp asking, the model decides)
+    case backchannel
 
     struct Words: Equatable {
         var exact: Set<String> = []
         var prefix: [String] = []
     }
 
-    /// Above this many words someone keeps talking: never stop/end_call/mute.
+    /// Above this many words someone keeps talking: never stop/end_call/mute/backchannel.
     static let maxWordsForShortIntents = 6
     /// first match wins
-    static let order: [FastIntent] = [.stopAgent, .endCall, .mute, .details, .stop]
+    static let order: [FastIntent] = [.stopAgent, .endCall, .mute, .details, .stop, .backchannel]
 
     static let rules: [VoiceLanguage: [FastIntent: Words]] = [
         .de: [
@@ -31,6 +33,9 @@ enum FastIntent: String, CaseIterable, Sendable {
                                     "gespräch beenden", "danke tschüss"]),
             .mute: Words(exact: ["stumm", "mikro aus", "mikrofon aus", "stummschalten"]),
             .details: Words(exact: ["lies vor", "details", "lies alles vor", "mehr details", "lies die antwort vor", "ganz vorlesen"]),
+            .backchannel: Words(exact: ["okay", "ok", "ja", "jep", "genau", "danke", "danke schön", "dankeschön", "vielen dank", "gut",
+                                        "sehr gut", "super", "prima", "alles klar", "cool", "perfekt", "schön", "mhm", "aha", "ah",
+                                        "oh", "ach so", "verstehe", "verstanden"]),
         ],
         .en: [
             .stopAgent: Words(prefix: ["stop cancel", "cancel that", "abort", "stop everything", "stop the agent"]),
@@ -39,6 +44,9 @@ enum FastIntent: String, CaseIterable, Sendable {
                                     "hang up", "end call"]),
             .mute: Words(exact: ["mute", "mic off", "mute mic"]),
             .details: Words(exact: ["read it", "details", "read it all", "more details", "read the answer"]),
+            .backchannel: Words(exact: ["okay", "ok", "yes", "yeah", "yep", "thanks", "thank you", "great", "good", "nice", "cool",
+                                        "perfect", "alright", "all right", "got it", "mhm", "uh huh", "oh", "ah", "i see",
+                                        "understood"]),
         ],
     ]
 
@@ -49,7 +57,7 @@ enum FastIntent: String, CaseIterable, Sendable {
         guard !text.isEmpty else { return nil }
         let long = text.split(separator: " ").count > maxWordsForShortIntents
         let languages = [language] + VoiceLanguage.allCases.filter { $0 != language }
-        for intent in order where !(long && [.stop, .endCall, .mute].contains(intent)) {
+        for intent in order where !(long && [.stop, .endCall, .mute, .backchannel].contains(intent)) {
             for lang in languages {
                 guard let words = rules[lang]?[intent] else { continue }
                 if words.exact.contains(text) || words.prefix.contains(where: { text == $0 || text.hasPrefix($0 + " ") }) {

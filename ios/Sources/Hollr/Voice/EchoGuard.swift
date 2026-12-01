@@ -2,7 +2,8 @@ import Foundation
 
 /// Hollr hearing itself: echo cancellation leaves some of Hollr's own voice in the microphone (a real device on the
 /// desktop recognised the first word of its own sentence and cut itself off). Words heard while Hollr spoke – or just
-/// after – that are mostly Hollr's own sentence are no barge-in and no turn.
+/// after – that are mostly Hollr's own sentence are no barge-in and no turn. A lone word there that is no fast intent
+/// ("Greek", "Mais?") is a leftover of that voice or a noise: no turn either, and one word never barges in.
 enum EchoGuard {
     /// a voice that starts this soon after Hollr stopped can still be its echo
     static let window: TimeInterval = 0.5
@@ -18,6 +19,11 @@ enum EchoGuard {
         if spokenWords.joined(separator: " ").hasPrefix(heardWords.joined(separator: " ")) { return true }
         let shared = heardWords.filter { word in spokenWords.contains { close(word, $0) } }.count
         return Double(shared) >= overlap * Double(heardWords.count)
+    }
+
+    /// words in `text` after normalising – one word near Hollr's voice is noise, a barge-in needs two
+    static func wordCount(_ text: String) -> Int {
+        words(text).count
     }
 
     private static func words(_ text: String) -> [String] {

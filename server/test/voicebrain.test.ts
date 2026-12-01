@@ -254,7 +254,7 @@ describe("brain channel", () => {
     expect(req?.model).toBe("anthropic/claude-haiku-4-5");
     expect(req?.tool_choice).toBe("required");
     expect((req?.tools as { function: { name: string } }[]).map((t) => t.function.name)).toEqual([
-      "say", "send_to_agent", "answer_question", "interrupt_agent", "get_status", "read_answer", "switch_session",
+      "stay_silent", "say", "send_to_agent", "answer_question", "interrupt_agent", "get_status", "read_answer", "switch_session",
       "new_chat", "session_status",
     ]);
     const messages = req?.messages as { role: string; content: string }[];
