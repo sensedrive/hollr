@@ -5,6 +5,7 @@
   import { t } from "../i18n";
   import * as sapi from "../serverapi";
   import type { Check } from "../serverapi";
+  import { go } from "../store.svelte";
 
   let { server, checks, reload }: { server: string; checks: Check[]; reload: () => Promise<void> | void } = $props();
 
@@ -37,6 +38,11 @@
       message = (await sapi.restartWatch(server)) ? t("Wächter läuft wieder.") : t("Neustart hat nicht geklappt.");
     });
 
+  const setupGit = (check: Check) =>
+    run(check, async () => {
+      await sapi.setupGit(server);
+    });
+
   async function copyFix(check: Check) {
     if (check.fix && (await sapi.copy(check.fix))) {
       copied = check.name;
@@ -65,6 +71,12 @@
             {#if busy === c.name}…{:else}<Icon name="reload" size={14} />{/if} {t("Neu starten")}</button>
         {:else if action === "push"}
           <div class="small dim act">{t("Push richtest du in der Hollr-App auf dem iPhone ein: Server › Einrichtung › „Push einrichten“.")}</div>
+        {:else if action === "access"}
+          <button class="btn small act" onclick={() => go({ view: "settings", page: "integrations" })}>
+            <Icon name="key" size={14} /> {t("Zugänge öffnen")}</button>
+        {:else if action === "setup-git"}
+          <button class="btn small act" disabled={!!busy} onclick={() => setupGit(c)}>
+            {busy === c.name ? "…" : ""} {t("git über gh anmelden")}</button>
         {:else if c.fix}
           <button class="fix mono" title={t("Befehl kopieren")} onclick={() => copyFix(c)}>
             <span class="ellipsis">{c.fix}</span><span><Icon name={copied === c.name ? "✓" : "⧉"} size={13} /></span>

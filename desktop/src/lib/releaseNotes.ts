@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 108,
+    version: "0.62.8",
+    date: "02.12.2026",
+    items: [
+      { icon: "🩺", text: "Server › Einrichtung prüft GitHub so, wie Hollr den Rechner erreicht – auf dem Mac über SSH, wo der Schlüsselbund gesperrt ist: kann gh seinen Token lesen, bekommt git Zugangsdaten für github.com, hängt Docker am Schlüsselbund? „Zugänge öffnen“ bzw. „git über gh anmelden“ behebt es mit einem Klick (vorher scheiterte etwa der Grill-Start mit „git fetch: failed to get: -25308“)." },
+    ],
+  },
+  {
     build: 107,
     version: "0.62.7",
     date: "02.12.2026",

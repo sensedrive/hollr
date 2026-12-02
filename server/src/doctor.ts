@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir, platform, userInfo } from "node:os";
 import { join } from "node:path";
 import { herdrBin } from "./herdr";
@@ -12,6 +12,8 @@ interface Check {
   ok: boolean;
   detail: string;
   fix?: string;
+  /** the app's one-click fix (SetupChecklist) */
+  action?: string;
 }
 
 function which(cmd: string): string | undefined {
@@ -31,6 +33,126 @@ function version(cmd: string, ...args: string[]): string {
 }
 
 const mac = platform() === "darwin";
+
+type Run = (
+  cmd: string[],
+  stdin?: string,
+  env?: Record<string, string>,
+) => Promise<{ ok: boolean; out: string; err: string }>;
+
+const runCmd: Run = async (cmd, stdin, env) => {
+  try {
+    const proc = Bun.spawn(cmd, {
+      stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...Bun.env, ...env },
+    });
+    const timer = setTimeout(() => proc.kill(), 15_000);
+    const [out, err, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    clearTimeout(timer);
+    return { ok: code === 0, out, err };
+  } catch (e) {
+    return { ok: false, out: "", err: String(e) };
+  }
+};
+
+const firstLine = (s: string) => s.trim().split("\n")[0] ?? "";
+// SecKeychain's errSecInteractionNotAllowed: the login keychain of an SSH session stays locked
+const KEYCHAIN_LOCKED = /-25308|interaction is not allowed/i;
+
+function readText(path: string): string {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+}
+
+/** GitHub as Hollr's sessions see it – on a Mac over SSH, where the login keychain stays locked: gh's token and
+ *  git's https credentials have to come from files (Settings › Zugänge puts them there), Docker's too. */
+export async function githubChecks(
+  run: Run = runCmd,
+  find: (name: string) => string | undefined = which,
+  onMac = mac,
+  home = homedir(),
+): Promise<Check[]> {
+  const checks: Check[] = [];
+  const gh = find("gh");
+  let ghOk = false;
+  if (!gh) {
+    checks.push({
+      name: "GitHub (gh)",
+      ok: false,
+      detail: "gh fehlt",
+      fix: onMac ? "brew install gh" : "sudo apt-get install -y gh",
+    });
+  } else {
+    const token = await run([gh, "auth", "token", "--hostname", "github.com"]);
+    ghOk = token.ok && token.out.trim() !== "";
+    // gh knows the host but can't read its token: it is in the keychain
+    const known = /^github\.com:/m.test(
+      readText(join(Bun.env.GH_CONFIG_DIR ?? join(home, ".config", "gh"), "hosts.yml")),
+    );
+    checks.push({
+      name: "GitHub (gh)",
+      ok: ghOk,
+      detail: ghOk
+        ? "Token lesbar"
+        : onMac && known
+          ? "Token liegt im macOS-Schlüsselbund – über SSH nicht lesbar"
+          : "nicht angemeldet",
+      fix: "Hollr › Einstellungen › Zugänge › GitHub",
+      action: "access",
+    });
+  }
+  // what git push/fetch over https would get – asked without network and without prompting
+  const cred = await run(["git", "credential", "fill"], "protocol=https\nhost=github.com\n\n", {
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_ASKPASS: "",
+    SSH_ASKPASS: "",
+  });
+  const credOk = cred.ok && /^password=./m.test(cred.out);
+  checks.push({
+    name: "git → GitHub",
+    ok: credOk,
+    detail: credOk
+      ? "Zugangsdaten für https://github.com"
+      : KEYCHAIN_LOCKED.test(cred.err)
+        ? "git fragt den macOS-Schlüsselbund – über SSH gesperrt"
+        : "keine Zugangsdaten für https://github.com",
+    fix: "gh auth setup-git --hostname github.com",
+    // the fix hands git to gh – only worth it once gh itself has a token
+    ...(ghOk ? { action: "setup-git" } : {}),
+  });
+  if (onMac && find("docker")) {
+    let store = "";
+    try {
+      store = String(
+        JSON.parse(readText(join(home, ".docker", "config.json")) || "{}").credsStore ?? "",
+      );
+    } catch {}
+    const helper = store ? find(`docker-credential-${store}`) : undefined;
+    if (helper) {
+      const listed = await run([helper, "list"]);
+      checks.push({
+        name: "Docker-Zugangsdaten",
+        ok: listed.ok,
+        detail: listed.ok
+          ? store
+          : KEYCHAIN_LOCKED.test(listed.err)
+            ? "Docker fragt den macOS-Schlüsselbund – über SSH gesperrt, auch öffentliche Images laden nicht"
+            : `docker-credential-${store}: ${firstLine(listed.err)}`,
+        fix: "jq 'del(.credsStore)' ~/.docker/config.json > ~/.docker/c.json && mv ~/.docker/c.json ~/.docker/config.json",
+      });
+    }
+  }
+  return checks;
+}
 
 export async function collectChecks(): Promise<Check[]> {
   const checks: Check[] = [];
@@ -132,6 +254,7 @@ export async function collectChecks(): Promise<Check[]> {
     fix: `chmod 600 ${ak}`,
   });
   checks.push({ name: "Gekoppelte Geräte", ok: true, detail: String(listDevices().length) });
+  checks.push(...(await githubChecks()));
   return checks;
 }
 

@@ -185,6 +185,8 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "Server › Einrichtung prüft GitHub so, wie Hollr den Rechner erreicht – auf dem Mac über SSH, wo der Schlüsselbund gesperrt ist: kann gh seinen Token lesen, bekommt git Zugangsdaten für github.com, hängt Docker am Schlüsselbund? „Zugänge öffnen“ bzw. „git über gh anmelden“ behebt es mit einem Klick (vorher scheiterte etwa der Grill-Start mit „git fetch: failed to get: -25308“).":
+    "Server › Setup checks GitHub the way Hollr reaches the computer – on a Mac over SSH, where the keychain is locked: can gh read its token, does git get credentials for github.com, does Docker depend on the keychain? “Open access settings” or “Sign git in through gh” fixes it in one click (before, starting a grill failed with e.g. “git fetch: failed to get: -25308”).",
   "Entwicklerversion: Jeder Push auf main baut Hollr für Apple Silicon. Unter Einstellungen › Über sucht und installiert „Entwicklerversion“ diesen Stand – nur auf Klick, nie automatisch; die nächste reguläre Version löst ihn wieder ab.":
     "Development version: every push to main builds Hollr for Apple Silicon. Under Settings › About, “Development version” looks for and installs that build – only on a click, never automatically; the next regular version replaces it again.",
   "Behoben: In den Einstellungen fehlten die Icons von „Design“ und „Zugänge“.": "Fixed: the icons of “Design” and “Access” were missing in Settings.",
@@ -583,6 +585,8 @@ export default {
   "Neustart hat nicht geklappt.": "Restart failed.",
   "Einrichtung · {ok}/{n} bereit": "Setup · {ok}/{n} ready",
   "Alles eingerichtet": "All set up",
+  "Zugänge öffnen": "Open access settings",
+  "git über gh anmelden": "Sign git in through gh",
   "Neu starten": "Restart",
   "Push richtest du in der Hollr-App auf dem iPhone ein: Server › Einrichtung › „Push einrichten“.": "Set up push in the Hollr app on your iPhone: Server › Setup › “Set up push”.",
   // tips tour

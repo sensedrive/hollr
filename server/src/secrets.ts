@@ -268,6 +268,13 @@ export async function secrets(
         : null,
     };
   }
+  // Server › Einrichtung „Beheben“ (doctor's "git → GitHub"): git asks gh for github.com, not the macOS keychain
+  if (req.op === "setup-git") {
+    const done = await gh(["auth", "setup-git", "--hostname", "github.com"]);
+    return done.ok
+      ? { ok: true }
+      : { error: `gh auth setup-git: ${done.err.trim().split("\n")[0] ?? ""}` };
+  }
   if (req.name !== "jira" && req.name !== "github")
     return { error: `Unbekanntes Geheimnis: ${req.name ?? ""}` };
   if (req.op === "delete") {

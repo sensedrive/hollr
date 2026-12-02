@@ -17,6 +17,18 @@ const EN: Record<string, string> = {
   unbekannt: "unknown",
   fehlt: "missing",
   "Gekoppelte Geräte": "Paired devices",
+  "gh fehlt": "gh is missing",
+  "Token lesbar": "token readable",
+  "Token liegt im macOS-Schlüsselbund – über SSH nicht lesbar":
+    "the token is in the macOS keychain – unreadable over SSH",
+  "nicht angemeldet": "not signed in",
+  "Zugangsdaten für https://github.com": "credentials for https://github.com",
+  "git fragt den macOS-Schlüsselbund – über SSH gesperrt":
+    "git asks the macOS keychain – locked over SSH",
+  "keine Zugangsdaten für https://github.com": "no credentials for https://github.com",
+  "Docker-Zugangsdaten": "Docker credentials",
+  "Docker fragt den macOS-Schlüsselbund – über SSH gesperrt, auch öffentliche Images laden nicht":
+    "Docker asks the macOS keychain – locked over SSH, even public images don't pull",
   "SSH-Host-Key": "SSH host key",
   "Hollr-Wächter (Push)": "Hollr watcher (push)",
   "kein systemd": "no systemd",

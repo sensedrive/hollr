@@ -20,7 +20,8 @@ export interface Check {
   ok: boolean;
   detail: string;
   fix?: string;
-  /** one-click fix: "tool:<name>" installs, "watch" restarts the watcher, "push" sets up push */
+  /** one-click fix: "tool:<name>" installs, "watch" restarts the watcher, "push" sets up push, "access" opens
+   *  Settings › Zugänge, "setup-git" hands git's github.com credentials to gh */
   action?: string;
 }
 
@@ -71,6 +72,9 @@ export async function tools(server: string, opts: { run?: string; check?: boolea
 /** `tools {op:"restart-watch"}` – restarts the server's agent watcher. */
 export const restartWatch = async (server: string) =>
   (await gate<{ ok?: boolean }>(server, "tools", { op: "restart-watch" })).ok === true;
+
+/** `gh auth setup-git` on the server: git asks gh for github.com instead of the macOS keychain (server/src/secrets.ts). */
+export const setupGit = (server: string) => gate(server, "secrets", { op: "setup-git" });
 
 /** `dirs {path}` – subfolders of a path in the server's home directory (server/src/dirs.ts). */
 export interface DirEntry {
