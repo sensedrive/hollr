@@ -698,7 +698,8 @@ describe("start / release (queue mode via events)", () => {
       {
         ...deps,
         startSession: async (cwd, label, text) => {
-          expect([cwd, label]).toEqual([shop, "Sandcastle shop"]);
+          // named after the queue's tickets in run order
+          expect([cwd, label]).toEqual([shop, "Sandcastle shop · #5 #3 #8"]);
           prompt = text;
           return pane;
         },

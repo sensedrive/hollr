@@ -14,7 +14,9 @@
   import ContextMenu from "$lib/views/dashboard/ContextMenu.svelte";
   import { statusRank, type MenuItem } from "$lib/views/dashboard/util";
   import { ejectSpace, groupSpaces, space, type FullSpace } from "$lib/views/spaces/spaces";
+  import { pendingSpaces } from "$lib/views/spaces/pending.svelte";
   import CloseSpaceDialog from "$lib/views/spaces/CloseSpaceDialog.svelte";
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import OpenWorktree from "./OpenWorktree.svelte";
   import LiveMark from "./LiveMark.svelte";
   import { hiddenSpaces } from "$lib/hiddenSpaces.svelte";
@@ -172,6 +174,7 @@
         // open and work
         ...(sp.missing ? [] : [{ label: t("Neues Terminal hier"), icon: "＋", action: () => (dialogs.newSession = { server, ws: sp.id }) }]),
         { label: t("Space öffnen"), icon: "❒", action: () => go({ view: "space", server, ws: sp.id }) },
+        ...(sp.pr ? [{ label: t("Pull Request #{n} öffnen", { n: sp.pr.n }), icon: "pr", action: () => openPr(sp.pr!.url) }] : []),
         ...(repoOf(server, sp) ? [{ label: t("Neuer Worktree …"), icon: "⑂", action: () => { const hit = repoOf(server, sp)!; wt = { x: e.clientX, y: e.clientY, server, ws: hit.ws, base: hit.base, label: sp.label }; branch = ""; wtErr = ""; } }] : []),
         ...(sp.git && !sp.missing && main ? [{ label: t("Worktree öffnen …"), icon: "❒", action: () => (picker = { server, ws: main.id }) }] : []),
         // view
@@ -290,13 +293,16 @@
 
   async function ejectFromList(server: string, sp: FullSpace) {
     try {
-      await ejectSpace(server, sp.id, sp.label);
-      await Promise.all([refreshSpaces(server), refresh(server)]);
-      leaveIfShowing(server, sp.id);
+      // the close runs in the background: the row spins until the space is gone
+      if (await ejectSpace(server, sp.id, sp.label)) leaveIfShowing(server, sp.id);
     } catch (e) {
       void alertAsk(t("Fehler"), e instanceof Error ? e.message : String(e));
     }
   }
+  /** a Sandcastle space's pull request on GitHub (in the browser) */
+  const openPr = (url: string) => void openUrl(url).catch(() => window.open(url, "_blank"));
+  /** what runs on the space in the background (pending.svelte.ts), shown as a spinner */
+  const pendingOf = (server: string, id: string) => pendingSpaces.get(`${server}|${id}`);
 
   const hiddenList = $derived(hiddenSpaces.list(currentServer()));
   /** spaces Hollr opened for runs and grills (server's `origin`): their own fold-out list – hidden ones only while
@@ -369,11 +375,11 @@
         {@const st = statusOf(sec.server.id, sp)}
         {@const nested = i > 0}
         {@const busy = st === "working" || st === "blocked" || st === "done"}
-        <div class="srow" class:sel={currentWs === `${sec.server.id}|${sp.id}`} class:nested data-sort-id={nested ? sp.id : undefined}>
+        <div class="srow" class:sel={currentWs === `${sec.server.id}|${sp.id}`} class:nested class:pending={!!pendingOf(sec.server.id, sp.id)} data-sort-id={nested ? sp.id : undefined}>
           <button class="item" onclick={() => onRowClick(sec.server.id, sp)} ondblclick={() => onRowDblClick(sec.server.id, sp)}
             oncontextmenu={(e) => rowMenu(e, sec.server.id, sp)}
             title={[sp.label, sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
-            <span class="dotbox">{#if busy}<span class="dot {st}"></span>{/if}</span>
+            <span class="dotbox">{#if pendingOf(sec.server.id, sp.id)}<span class="spin" title={pendingOf(sec.server.id, sp.id)}></span>{:else if busy}<span class="dot {st}"></span>{/if}</span>
             <span class="name ellipsis" class:gone={sp.missing}>{sp.label}</span>
             {#if sp.missing}<span class="lost" title={t("Der Ordner dieses Spaces fehlt.")}>{t("Ordner fehlt")}</span>{/if}
             {#if !nested && sp.git}
@@ -416,13 +422,18 @@
         {#if hollrOpen}
           {#each hollrList as sp (sp.id)}
             {@const st = statusOf(server, sp)}
-            <div class="srow" class:sel={currentWs === `${server}|${sp.id}`}>
+            <div class="srow" class:sel={currentWs === `${server}|${sp.id}`} class:pending={!!pendingOf(server, sp.id)}>
               <button class="item" onclick={() => open(server, sp)} oncontextmenu={(e) => rowMenu(e, server, sp)}
-                title={[sp.label, sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
-                <span class="dotbox">{#if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
+                title={[sp.label, sp.pr ? `PR #${sp.pr.n}` : "", sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
+                <span class="dotbox">{#if pendingOf(server, sp.id)}<span class="spin" title={pendingOf(server, sp.id)}></span>{:else if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
                 <span class="name ellipsis">{sp.label}</span>
                 <LiveMark server={server} ws={sp.id} />
               </button>
+              {#if sp.pr}
+                {@const pr = sp.pr}
+                <button class="prlink" title={t("Pull Request #{n} auf GitHub öffnen", { n: pr.n })} aria-label={t("Pull Request #{n} öffnen", { n: pr.n })}
+                  onclick={() => openPr(pr.url)}><Icon name="pr" size={12} /></button>
+              {/if}
               <button class="hide" title={t("Verstecken – läuft weiter")} aria-label={t("Verstecken")}
                 onclick={() => void hideSpace(server, sp.id)}><Icon name="minus" size={12} /></button>
             </div>
@@ -442,10 +453,10 @@
           <div class="hidden-list" use:sortable={{ axis: "y", attr: "hidden-id", dropOn: "[data-drop=spaces]", onDropOn: (id) => void unhideSpace(currentServer(), id) }}>
             {#each hiddenList as sp (sp.id)}
               {@const st = statusOf(currentServer(), sp)}
-              <div class="srow hrow" class:sel={currentWs === `${currentServer()}|${sp.id}`} data-hidden-id={sp.id}>
+              <div class="srow hrow" class:sel={currentWs === `${currentServer()}|${sp.id}`} class:pending={!!pendingOf(currentServer(), sp.id)} data-hidden-id={sp.id}>
                 <button class="item" onclick={() => open(currentServer(), sp)} oncontextmenu={(e) => hiddenMenu(e, currentServer(), sp)}
                   title={[sp.label, sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
-                  <span class="dotbox">{#if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
+                  <span class="dotbox">{#if pendingOf(currentServer(), sp.id)}<span class="spin" title={pendingOf(currentServer(), sp.id)}></span>{:else if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
                   <span class="name ellipsis">{sp.label}</span>
                 </button>
                 <button class="hact back" data-sort-ignore title={t("Zurückholen – wieder in der Liste oben")} aria-label={t("Zurückholen")}
@@ -535,6 +546,11 @@
   .dot.done { background: var(--accent); }
   @keyframes pulse { 50% { opacity: .35; } }
   @media (prefers-reduced-motion: reduce) { .dot.working { animation: none; } }
+  /* a close or worktree removal running in the background (pending.svelte.ts) */
+  .srow.pending .name { opacity: .55; }
+  .spin { width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%; flex: none;
+    border: 1.5px solid color-mix(in srgb, var(--fg) 22%, transparent); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .name { color: var(--fg); min-width: 0; }
   .name.gone { color: var(--dim); text-decoration: line-through; }
   .lost { flex: none; font-size: 11px; color: var(--orange); }
@@ -546,6 +562,11 @@
   .srow:hover .hide, .srow:focus-within .hide { opacity: 1; }
   .hide:hover, .fold:hover { background: var(--border); color: var(--fg); }
   .hide:focus-visible, .fold:focus-visible { outline: 2px solid var(--accent); }
+  .prlink { all: unset; cursor: pointer; position: absolute; top: 50%; right: 26px; translate: 0 -50%; width: 22px; height: 22px;
+    display: grid; place-items: center; border-radius: 5px; color: var(--dim); opacity: 0; }
+  .srow:hover .prlink, .prlink:focus-visible { opacity: 1; }
+  .prlink:hover { background: var(--border); color: var(--fg); }
+  .prlink:focus-visible { outline: 2px solid var(--accent); }
   .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* data-drop-over: set by sortable while a space hangs over the other list */
   .tree:global([data-drop-over]) { outline: 2px dashed color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; border-radius: 8px; }

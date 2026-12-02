@@ -136,7 +136,7 @@ async function chatWorkspaces(exec: Exec): Promise<string[]> {
     workspaces?: Array<{ workspace_id?: string; number?: number }>;
   };
   const list = (res.workspaces ?? []).filter((w) => w.workspace_id);
-  const origins = pruneOrigins(list.map((w) => String(w.workspace_id)));
+  const { origins } = pruneOrigins(list.map((w) => String(w.workspace_id)));
   return list
     .filter((w) => origins.get(String(w.workspace_id)) === "chat")
     .sort((a, b) => (a.number ?? 0) - (b.number ?? 0))

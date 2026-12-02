@@ -12,6 +12,18 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 103,
+    version: "0.62.3",
+    date: "02.12.2026",
+    items: [
+      { icon: "⏳", text: "Space beenden, Worktree entfernen oder löschen läuft im Hintergrund: Der Dialog schließt sofort, ein Rädchen am Space zeigt, dass Hollr noch arbeitet – du kannst gleich weitermachen." },
+      { icon: "🔥", text: "Fertige Grills räumen sich selbst auf: Ihr Space schließt sich ein paar Minuten nach dem Ende von selbst (nur der Space, keine Dateien)." },
+      { icon: "🏰", text: "„Sandcastle & Grills“ sammelt auch die Worktrees der Sandcastle-Läufe (TENDR-…, queue-…, batch-…) und Grills, die Hollr vorher übersah." },
+      { icon: "⇄", text: "Sandcastle-Läufe heißen nach ihren Tickets und ihrem Pull Request, z. B. „Sandcastle tendr · PR 3772 · TENDR-1128 TENDR-1110“; Rechtsklick oder das PR-Symbol öffnet den PR auf GitHub. Selbst vergebene Namen bleiben." },
+      { icon: "🔑", text: "Werkzeuge: Liegt der gh-Token im macOS-Schlüsselbund, sagt Hollr das jetzt – samt dem einen Befehl, der es behebt – statt „nicht angemeldet“." },
+    ],
+  },
+  {
     build: 102,
     version: "0.62.2",
     date: "02.12.2026",

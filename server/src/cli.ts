@@ -30,7 +30,7 @@ import { runEvents } from "./events";
 import { paneContext, readPath } from "./file";
 import { type ForkRequest, forkPane } from "./fork";
 import { pruneHidden, setHidden } from "./hiddenspaces";
-import { pruneOrigins } from "./spaceorigins";
+import { labelOrigin, pruneOrigins } from "./spaceorigins";
 import { loadShared, patchShared, type SharedChange, stampPanes } from "./shared";
 import { type MachinesRequest, machines } from "./machines";
 import {
@@ -107,7 +107,7 @@ import {
   statusLine,
   usageLimits,
 } from "./spaces";
-import { type SandcastleRequest, sandcastle } from "./sandcastle";
+import { type SandcastleRequest, sandcastle, scheduleTidy } from "./sandcastle";
 import { SETUP_OPS, sandcastleSetup } from "./sandcastlesetup";
 import { type SecretsRequest, secrets } from "./secrets";
 import { type SummarizeRequest, summarize } from "./summarize";
@@ -128,7 +128,7 @@ import {
 import { usageHistory } from "./usagehistory";
 import { runWatch } from "./watch";
 
-export const VERSION = "0.62.2";
+export const VERSION = "0.62.3";
 
 const PANE_RE = /^[\w-]+:[\w-]+$/;
 
@@ -729,20 +729,25 @@ async function gate(): Promise<number> {
     case "spaces": {
       const spaces = await listSpaces();
       // hidden on this server, so the desktop app and the phone show the same list; spaces Hollr opened for a
-      // Sandcastle run or a grill carry their origin (spaceorigins.ts)
+      // Sandcastle run or a grill carry their origin (spaceorigins.ts), a run's spaces its pull request
       const ids = spaces.map((s) => s.id);
       const hidden = pruneHidden(ids);
-      const origins = pruneOrigins(ids);
+      const { origins, prs } = pruneOrigins(ids);
       json({
         spaces: spaces.map((s) => {
-          const origin = origins.get(s.id);
+          const origin = origins.get(s.id) ?? labelOrigin(s.label);
+          const pr = prs.get(s.id);
           return {
             ...s,
             ...(hidden.has(s.id) ? { hidden: true } : {}),
             ...(origin ? { origin } : {}),
+            ...(pr ? { pr } : {}),
           };
         }),
       });
+      // the apps ask for this list all the time: at most once a minute, in the background, finished grills close
+      // and run spaces get their tickets and pull request in the name (spacetidy.ts)
+      scheduleTidy(hollrCli());
       return 0;
     }
     case "attach":

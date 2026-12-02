@@ -133,7 +133,7 @@ export async function spaceRoots(exec: Exec = execHerdr): Promise<string[]> {
 }
 
 /** herdr's workspaces with their folder, without the git summary */
-async function herdrSpaces(exec: Exec): Promise<Space[]> {
+export async function herdrSpaces(exec: Exec): Promise<Space[]> {
   const [ws, panes] = (await Promise.all([
     exec(["workspace", "list"]),
     exec(["pane", "list"]),

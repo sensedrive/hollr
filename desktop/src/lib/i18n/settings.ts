@@ -185,6 +185,16 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "Space beenden, Worktree entfernen oder löschen läuft im Hintergrund: Der Dialog schließt sofort, ein Rädchen am Space zeigt, dass Hollr noch arbeitet – du kannst gleich weitermachen.":
+    "Ending a space, removing or deleting a worktree runs in the background: the dialog closes at once, a spinner at the space shows Hollr is still at it – you can carry on right away.",
+  "Fertige Grills räumen sich selbst auf: Ihr Space schließt sich ein paar Minuten nach dem Ende von selbst (nur der Space, keine Dateien).":
+    "Finished grills clean up after themselves: their space closes a few minutes after the end (only the space, no files).",
+  "„Sandcastle & Grills“ sammelt auch die Worktrees der Sandcastle-Läufe (TENDR-…, queue-…, batch-…) und Grills, die Hollr vorher übersah.":
+    "“Sandcastle & grills” now also collects the worktrees of Sandcastle runs (TENDR-…, queue-…, batch-…) and grills Hollr missed before.",
+  "Sandcastle-Läufe heißen nach ihren Tickets und ihrem Pull Request, z. B. „Sandcastle tendr · PR 3772 · TENDR-1128 TENDR-1110“; Rechtsklick oder das PR-Symbol öffnet den PR auf GitHub. Selbst vergebene Namen bleiben.":
+    "Sandcastle runs are named after their tickets and pull request, e.g. “Sandcastle tendr · PR 3772 · TENDR-1128 TENDR-1110”; right-click or the PR icon opens the PR on GitHub. Names you gave stay.",
+  "Werkzeuge: Liegt der gh-Token im macOS-Schlüsselbund, sagt Hollr das jetzt – samt dem einen Befehl, der es behebt – statt „nicht angemeldet“.":
+    "Tools: when the gh token sits in the macOS keychain, Hollr now says so – with the one command that fixes it – instead of “not logged in”.",
   "Updates kommen jetzt auch an, während Hollr im Hintergrund oder versteckt ist – vorher suchte die App nur, solange ihr Fenster zu sehen war.":
     "Updates now also arrive while Hollr is in the background or hidden – before, the app only checked while its window was visible.",
   "Sicherer: Hollr löscht keine Ordner mehr – „Ordner löschen …“ ist weg, ein Space lässt sich nur noch beenden. Worktrees lassen sich weiter entfernen.":

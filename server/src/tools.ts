@@ -115,9 +115,19 @@ export function toolCommand(name: ToolName, installed: boolean, repo = "sensedri
         integrations(["codex"]),
       ].join("\n");
     case "lul-workr":
-      // private repo: download via the machine's gh login; `skills link --fix` only moves into a backup
+      // private repo: download via the machine's gh login; `skills link --fix` only moves into a backup.
+      // Over SSH gh can't read a token kept in the macOS keychain: then it asks GitHub anonymously and gets a 404 –
+      // say what is wrong instead.
       return [
         "set -e",
+        "if ! gh auth status >/dev/null 2>&1; then",
+        `  if [ "$(uname -s)" = Darwin ] && grep -q "user:" "\${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml" 2>/dev/null && ! grep -q "oauth_token:" "\${GH_CONFIG_DIR:-$HOME/.config/gh}/hosts.yml"; then`,
+        `    echo ${shellQuote(GH_KEYCHAIN)}`,
+        "  else",
+        `    echo ${shellQuote(GH_LOGGED_OUT)}`,
+        "  fi",
+        "  exit 1",
+        "fi",
         `TAG="$(gh api repos/${LUL_WORKR_REPO}/releases/latest --jq .tag_name)"`,
         `V="$(echo "$TAG" | sed 's/^v//')"`,
         'TMP="$(mktemp -d)"',
@@ -216,8 +226,30 @@ const clean = (v?: string) => v?.match(/\d+(\.\d+)+/)?.[0];
 
 export const LUL_WORKR_REPO = "leicht-luftig/lul-workr-init";
 
+const GH_LOGGED_OUT = "gh ist nicht angemeldet – auf diesem Rechner einmal im Terminal: gh auth login";
+/** macOS: `gh auth login` keeps the token in the login keychain, which an SSH session (Hollr) can't open */
+const GH_KEYCHAIN =
+  "gh ist angemeldet, aber der Token liegt im macOS-Schlüsselbund – über SSH (wie Hollr) nicht lesbar. Einmal im Terminal dieses Macs: gh auth token | gh auth login --with-token --insecure-storage";
+
+const shellQuote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
+
+/** Logged in on this Mac, but only in the keychain: hosts.yml names the user and carries no token. */
+export function ghTokenInKeychain(platform: string = process.platform): boolean {
+  if (platform !== "darwin") return false;
+  const dir = Bun.env.GH_CONFIG_DIR ?? join(Bun.env.HOME ?? homedir(), ".config", "gh");
+  try {
+    const hosts = readFileSync(join(dir, "hosts.yml"), "utf8");
+    return /^\s*user:/m.test(hosts) && !/oauth_token:/.test(hosts);
+  } catch {
+    return false;
+  }
+}
+
 /** Latest lul-workr release via gh (the repo is private); error says why it is unknown. */
-export function lulWorkrLatest(gh: string | undefined): { latest?: string; error?: string } {
+export function lulWorkrLatest(
+  gh: string | undefined,
+  platform: string = process.platform,
+): { latest?: string; error?: string } {
   if (!gh) return { error: "gh fehlt – neueste lul-workr-Version unbekannt" };
   try {
     const res = Bun.spawnSync(
@@ -236,11 +268,10 @@ export function lulWorkrLatest(gh: string | undefined): { latest?: string; error
     stderr: "pipe",
     timeout: 10000,
   });
+  if (auth.exitCode === 0)
+    return { error: `Kein Release von ${LUL_WORKR_REPO} erreichbar – neueste Version unbekannt` };
   return {
-    error:
-      auth.exitCode === 0
-        ? `Kein Release von ${LUL_WORKR_REPO} erreichbar – neueste Version unbekannt`
-        : "gh ist nicht angemeldet (gh auth login) – neueste lul-workr-Version unbekannt",
+    error: `${ghTokenInKeychain(platform) ? GH_KEYCHAIN : GH_LOGGED_OUT} – neueste lul-workr-Version unbekannt`,
   };
 }
 

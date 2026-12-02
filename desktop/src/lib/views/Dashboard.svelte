@@ -10,7 +10,7 @@
   import { hideLong, longHidden } from "./dashboard/hiddenLong.svelte";
   import { t } from "$lib/i18n";
   import {
-    allPanes, app, dialogs, findPane, go, mySessions, nav, refresh, refreshSpaces, type AgentOpen, type PaneRef,
+    allPanes, app, dialogs, findPane, go, mySessions, nav, refresh, type AgentOpen, type PaneRef,
   } from "$lib/store.svelte";
   import { ejectSpace } from "./spaces/spaces";
   import { answer, dismiss, fetchInbox, inboxEntries, type InboxEntry } from "$lib/inbox.svelte";
@@ -172,8 +172,8 @@
 
   async function ejectWorkspace(r: PaneRef) {
     try {
-      await ejectSpace(r.server.id, r.workspace.id, r.workspace.label);
-      await Promise.all([refreshSpaces(r.server.id), refresh(r.server.id)]);
+      // the close runs in the background: the space spins in the sidebar until it is gone
+      if (!(await ejectSpace(r.server.id, r.workspace.id, r.workspace.label))) return;
       const route = nav.route;
       if (route.view === "agent" && route.server === r.server.id && route.pane === r.pane.pane) go({ view: "dashboard" });
     } catch (e) {

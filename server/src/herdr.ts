@@ -439,9 +439,9 @@ export async function newChat(
 ): Promise<string> {
   if (req.kind !== "shell" && !AGENT_KINDS.includes(req.kind))
     throw new HerdrError("bad_kind", `Unbekannter Agent ${req.kind}`);
-  // `#` stays: grill sessions are labelled `Grill <KEY> · #<n>` (grills.ts)
+  // `#` stays: grill sessions are labelled `Grill <KEY> · #<n>` (grills.ts); `+` counts the rest of a run's tickets
   const label = (req.label ?? "")
-    .replace(/[^\p{L}\p{N} ._·#-]/gu, "")
+    .replace(/[^\p{L}\p{N} ._·#+-]/gu, "")
     .trim()
     .slice(0, 40);
   let cwd = req.cwd;
@@ -466,7 +466,8 @@ export async function newChat(
   if (!pane) throw new HerdrError("create_failed", "herdr hat kein Pane geliefert");
   // before anything waits: the apps refresh their space list as soon as herdr reports the new workspace
   const ws = created.workspace?.workspace_id;
-  if (req.origin && ws) recordOrigin(ws, req.origin);
+  // with the name it got: the tidy pass renames a run's space only while it still has it (spacetidy.ts)
+  if (req.origin && ws) recordOrigin(ws, req.origin, label);
   await Bun.sleep(400); // let the shell come up
   if (req.focus !== false) await focusCreated(exec, pane, created);
   if (req.kind === "shell") return pane;

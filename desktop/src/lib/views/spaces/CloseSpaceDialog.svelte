@@ -7,8 +7,8 @@
   // gone can only be closed.
   import GitPanel from "$lib/components/GitPanel.svelte";
   import { t } from "$lib/i18n";
-  import { refresh, refreshSpaces } from "$lib/store.svelte";
   import { closeInfo, space as spaceOp, type CloseInfo, type FullSpace, type SpaceRequest } from "./spaces";
+  import { runInBackground } from "./pending.svelte";
 
   let { server, space, onClose, onClosed }: {
     server: string; space: FullSpace; onClose: () => void; onClosed?: () => void;
@@ -21,8 +21,6 @@
   let deleteRemote = $state(false);
   let discard = $state(false);
   let confirmText = $state("");
-  let busy = $state(false);
-  let error = $state("");
   let showGit = $state(false);
 
   $effect(() => {
@@ -31,7 +29,7 @@
 
   const destructive = $derived(option !== "close");
   const group = $derived(info?.group ?? []);
-  const canRun = $derived(!!info && !busy && (!destructive || confirmText === space.label));
+  const canRun = $derived(!!info && (!destructive || confirmText === space.label));
   const choices = $derived.by(() => {
     const out: { value: Option; title: string; detail: string }[] = [
       { value: "close", title: t("Nur schließen"), detail: t("Sitzungen beenden, Dateien und Branch bleiben.") },
@@ -45,23 +43,21 @@
     return out;
   });
 
-  async function run() {
+  /** The dialog closes at once; the server's work runs in the background with a spinner at the space
+   *  (pending.svelte.ts) – a failure comes back as a message. */
+  function run() {
     if (!canRun) return;
-    busy = true; error = "";
     const body: SpaceRequest = { op: "close", ws: space.id };
     if (group.length) body.group = true;
     if (option === "removeWorktree") body.removeWorktree = true;
     else if (option === "removeWorktreeAndBranch") Object.assign(body, { removeWorktree: true, deleteBranch: true, deleteRemote });
     if (discard) body.force = true;
-    try {
-      await spaceOp(server, body);
-      await Promise.all([refreshSpaces(server), refresh(server)]);
-      onClosed?.();
-      onClose();
-    } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
-    }
-    busy = false;
+    const what = option === "removeWorktreeAndBranch" ? t("Worktree und Branch werden gelöscht …")
+      : option === "removeWorktree" ? t("Worktree wird entfernt …") : t("Wird geschlossen …");
+    runInBackground(server, [{ id: space.id, label: space.label }, ...group.map((g) => ({ id: g.ws, label: g.label }))], what,
+      () => spaceOp(server, body));
+    onClosed?.();
+    onClose();
   }
 
   function onKey(e: KeyboardEvent) {
@@ -142,11 +138,10 @@
             onkeydown={(e) => e.key === "Enter" && run()} />
         </label>
       {/if}
-      {#if error}<div class="err">{error}</div>{/if}
 
       <div class="buttons">
         <button class="btn" onclick={onClose}>{t("Abbrechen")}</button>
-        <button class="btn solid-danger" disabled={!canRun} onclick={run}>{busy ? "…" : destructive ? t("Löschen") : group.length ? t("{n} Spaces schließen", { n: group.length + 1 }) : t("Schließen")}</button>
+        <button class="btn solid-danger" disabled={!canRun} onclick={run}>{destructive ? t("Löschen") : group.length ? t("{n} Spaces schließen", { n: group.length + 1 }) : t("Schließen")}</button>
       </div>
     </div>
     {#if showGit}

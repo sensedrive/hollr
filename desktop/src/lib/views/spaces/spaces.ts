@@ -3,6 +3,7 @@ import { gate } from "$lib/api";
 import type { Space } from "$lib/git";
 import { t } from "$lib/i18n";
 import { confirmAsk } from "$lib/ask.svelte";
+import { runInBackground } from "./pending.svelte";
 
 /** the fields the server sends beyond `Space` in git.ts */
 export type FullSpace = Space & {
@@ -17,6 +18,8 @@ export type FullSpace = Space & {
   /** opened by Hollr for a Sandcastle run or a grill: listed apart from the user's own spaces; "chat": the one
    *  workspace of omp chats without a project (sidebar „Chats“) */
   origin?: "sandcastle" | "grill" | "chat";
+  /** a Sandcastle space's pull request (its run's) */
+  pr?: { n: number; url: string };
   git?: Space["git"] & { lastCommit?: { hash: string; subject: string; at: number } };
 };
 
@@ -83,7 +86,8 @@ export const worktreeCheckouts = (server: string, ws: string) =>
   gate<{ worktrees: WorktreeCheckout[] }>(server, "space", { op: "worktrees", ws });
 export const closeInfo = (server: string, ws: string) => gate<CloseInfo>(server, "space", { op: "info", ws });
 
-/** herdr workspace close – all tabs and agents in the space end (and grouped worktrees when needed). */
+/** herdr workspace close – all tabs and agents in the space end (and grouped worktrees when needed). Asks first when
+ *  agents run; the close itself runs in the background (pending.svelte.ts). False: the user said no. */
 export async function ejectSpace(server: string, ws: string, label: string): Promise<boolean> {
   const info = await closeInfo(server, ws);
   const agents = info.agents + (info.group ?? []).reduce((n, g) => n + g.agents, 0);
@@ -99,7 +103,8 @@ export async function ejectSpace(server: string, ws: string, label: string): Pro
     });
     if (!ok) return false;
   }
-  await space(server, { op: "close", ws, ...(info.group?.length ? { group: true } : {}) });
+  runInBackground(server, [{ id: ws, label }, ...group.map((g) => ({ id: g.ws, label: g.label }))], t("Wird beendet …"), () =>
+    space(server, { op: "close", ws, ...(group.length ? { group: true } : {}) }));
   return true;
 }
 

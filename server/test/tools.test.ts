@@ -58,6 +58,23 @@ describe("lul-workr tool", () => {
     expect(lulWorkrLatest(out).error).toContain("nicht angemeldet");
   });
 
+  test("macOS: logged in with the token only in the keychain – says so instead of „nicht angemeldet“", () => {
+    const out = join(home, "gh-out");
+    script(out, "exit 1");
+    const cfg = join(home, "ghcfg");
+    mkdirSync(cfg, { recursive: true });
+    writeFileSync(join(cfg, "hosts.yml"), "github.com:\n    users:\n        me:\n    user: me\n");
+    Bun.env.GH_CONFIG_DIR = cfg;
+    try {
+      expect(lulWorkrLatest(out, "darwin").error).toContain("macOS-Schlüsselbund");
+      expect(lulWorkrLatest(out, "linux").error).toContain("nicht angemeldet");
+      writeFileSync(join(cfg, "hosts.yml"), "github.com:\n    user: me\n    oauth_token: gho_x\n");
+      expect(lulWorkrLatest(out, "darwin").error).toContain("nicht angemeldet");
+    } finally {
+      delete Bun.env.GH_CONFIG_DIR;
+    }
+  });
+
   test("install script: fake release → shim, skills link --fix, doctor", async () => {
     // fake release tarball following the bundle contract
     const rel = join(home, "rel");

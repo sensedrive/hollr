@@ -38,7 +38,10 @@ import { parseEntry } from "./sessionlog";
 import { type Agent, execHerdr, Herdr, newChat, promptWhenReady } from "./herdr";
 import { which } from "./tools";
 import { satisfies } from "./semver";
-import type { SpaceOrigin } from "./spaceorigins";
+import { labelOrigin, loadSpaceState, recordTidy, type SpaceOrigin } from "./spaceorigins";
+import { groupOf, herdrSpaces } from "./spaces";
+import { planTidy, runStartLabel, type TidyPlan } from "./spacetidy";
+import { log } from "./log";
 
 // ── types (the wire format, see the plugin's contract) ──────────────────────────────────────────────
 
@@ -1754,6 +1757,8 @@ function grillsOf(a: {
   agents: Agent[] | null;
   labels: Map<string, string[]>;
   now: number;
+  /** done grills last updated longer ago drop out (default 24 h; tidy wants older ones too) */
+  doneTtl?: number;
 }): Grill[] {
   const known = new Map<string, { slug: string; name: string } | null>();
   const flows = [...a.skillFlows].flatMap(([common, list]) => {
@@ -1775,6 +1780,7 @@ function grillsOf(a: {
     },
     nameOf: (slug) => a.cache.projects.find((p) => p.slug === slug)?.name ?? null,
     now: a.now,
+    ...(a.doneTtl ? { doneTtl: a.doneTtl } : {}),
   });
 }
 
@@ -1791,8 +1797,15 @@ function flowsOfKind(all: Map<string, Flow[]>, kind: "batch" | "skill"): Map<str
 /** All runs on this machine: loop processes, the lock's run, folders with logs from the last 24 h, batch flows. */
 async function scan(
   deps: Deps,
-  opts: { agents: boolean },
-): Promise<{ runs: Run[]; lock: RunRecord | null; grills: Grill[] }> {
+  opts: { agents: boolean; grillTtl?: number },
+): Promise<{
+  runs: Run[];
+  lock: RunRecord | null;
+  grills: Grill[];
+  /** git common dir → its batch flows, and the projects by common dir (the tidy pass) */
+  batchFlows: Map<string, Flow[]>;
+  byCommon: Map<string, Project>;
+}> {
   const now = deps.now ?? Date.now();
   const [cache, procs, agents, labels] = await Promise.all([
     projectCache(deps),
@@ -1887,9 +1900,17 @@ async function scan(
       (b.startedAt ?? "").localeCompare(a.startedAt ?? ""),
   );
   const grills = labels
-    ? grillsOf({ cache, byCommon, skillFlows: flowsOfKind(allFlows, "skill"), agents, labels, now })
+    ? grillsOf({
+        cache,
+        byCommon,
+        skillFlows: flowsOfKind(allFlows, "skill"),
+        agents,
+        labels,
+        now,
+        ...(opts.grillTtl ? { doneTtl: opts.grillTtl } : {}),
+      })
     : [];
-  return { runs, lock: lockActive ? lock : null, grills };
+  return { runs, lock: lockActive ? lock : null, grills, batchFlows: flowsOf, byCommon };
 }
 
 /** The run agent's last answer and current tool, read from the session log's tail only (logs grow to MBs). */
@@ -2236,12 +2257,13 @@ async function startRun(req: SandcastleRequest, deps: Deps) {
     const current = evaluateLock(cache, agents, flowsOf);
     if (current.active && current.lock)
       throw new Error(`Auf diesem Rechner läuft schon ein Lauf (${current.lock.project}).`);
-    const { cfg, prompt } = await planRun(project, req, deps, true);
+    const { cfg, prompt, scope, order } = await planRun(project, req, deps, true);
     // before the session starts: its events must not predate the run
     const startedAt = new Date().toISOString();
+    // named after its tickets; the tidy pass adds the PR once there is one (spacetidy.ts)
     const pane = await (deps.startSession ?? heardSession)(
       project.root,
-      `Sandcastle ${project.name}`,
+      runStartLabel(project.name, scope ?? order),
       prompt,
       "sandcastle",
     );
@@ -2369,6 +2391,67 @@ export async function fastForward(root: string): Promise<string | null> {
     : `Hauptordner ist ${n} Commit(s) hinter dem Server und ließ sich nicht vorspulen (${first(merged.err)}) – der Grill liest den alten Stand.`;
 }
 
+/** Tidies Hollr's run and grill spaces (spacetidy.ts): closes finished grills, files run worktrees under
+ *  „Sandcastle & Grills“, names run spaces after their tickets and PR. Started by `scheduleTidy`. */
+async function tidy(deps: Deps): Promise<TidyPlan> {
+  const now = deps.now ?? Date.now();
+  const [{ runs, grills, batchFlows, byCommon }, spaces] = await Promise.all([
+    // a grill done days ago still has its space open: look back as far as the flows go
+    scan(deps, { agents: true, grillTtl: 14 * DAY }),
+    herdrSpaces(execHerdr),
+  ]);
+  const state = loadSpaceState();
+  const plan = planTidy({
+    spaces: spaces.map((s) => ({
+      id: s.id,
+      label: s.label,
+      root: s.root,
+      status: s.status,
+      focused: s.focused,
+      paneCount: s.paneCount,
+      origin: state.origins.get(s.id) ?? labelOrigin(s.label),
+      group: groupOf(s, spaces).length > 0,
+    })),
+    flows: [...batchFlows].flatMap(([common, list]) => {
+      const p = byCommon.get(common);
+      return p ? list.map((flow) => ({ project: p.name, slug: p.slug, flow })) : [];
+    }),
+    runs: runs.map((r) => ({
+      project: r.project,
+      slug: r.slug,
+      pane: r.pane,
+      pr: r.pr,
+      flow: r.flow,
+    })),
+    grills,
+    labels: state.labels,
+    now,
+  });
+  for (const c of plan.close) {
+    log("tidy", `grill fertig, Space geschlossen: ${c.label} (${c.ws})`);
+    await execHerdr(["workspace", "close", c.ws]).catch(() => {});
+  }
+  const renamed: TidyPlan["rename"] = [];
+  for (const r of plan.rename)
+    if (await execHerdr(["workspace", "rename", r.ws, r.label]).then(() => true, () => false))
+      renamed.push(r);
+  recordTidy({ origins: plan.origins, prs: plan.prs, labels: renamed });
+  return plan;
+}
+
+/** Starts a tidy pass in the background – at most one a minute; the `spaces` gate command calls this all the time. */
+export function scheduleTidy(cli: string[]): void {
+  try {
+    if (!claim(join(stateDir(), "tidy.claim"), 60_000, Date.now())) return;
+    const req = join(stateDir(), "tidy-request.json");
+    writeFileSync(req, `${JSON.stringify({ op: "tidy" })}\n`);
+    spawnDetached([...cli, "gate"], {
+      env: { ...Bun.env, SSH_ORIGINAL_COMMAND: "sandcastle", BUN_BE_BUN: undefined },
+      stdin: req,
+    });
+  } catch {}
+}
+
 // ── gate entry ─────────────────────────────────────────────────────────────────────────────────────
 
 export async function sandcastle(req: SandcastleRequest, deps: Deps = {}): Promise<unknown> {
@@ -2412,6 +2495,8 @@ export async function sandcastle(req: SandcastleRequest, deps: Deps = {}): Promi
       return startRun(req, deps);
     case "grill-start":
       return startGrill(req, deps);
+    case "tidy":
+      return tidy(deps);
     case "release":
       return releaseRun();
     case "stop":

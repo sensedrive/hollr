@@ -252,4 +252,12 @@ export default {
   Antworten: "Reply",
   "Browser (Port des Projekts)": "Browser (the project's port)",
   "Auswahl aufheben": "Clear selection",
+  // space actions in the background (views/spaces/pending.svelte.ts), Sandcastle pull requests in the sidebar
+  "Wird geschlossen …": "Closing …",
+  "Wird beendet …": "Ending …",
+  "Worktree wird entfernt …": "Removing worktree …",
+  "Worktree und Branch werden gelöscht …": "Deleting worktree and branch …",
+  "„{name}“ – Fehler": "“{name}” – error",
+  "Pull Request #{n} öffnen": "Open pull request #{n}",
+  "Pull Request #{n} auf GitHub öffnen": "Open pull request #{n} on GitHub",
 };
