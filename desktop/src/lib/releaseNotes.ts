@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 107,
+    version: "0.62.7",
+    date: "02.12.2026",
+    items: [
+      { icon: "🧪", text: "Entwicklerversion: Jeder Push auf main baut Hollr für Apple Silicon. Unter Einstellungen › Über sucht und installiert „Entwicklerversion“ diesen Stand – nur auf Klick, nie automatisch; die nächste reguläre Version löst ihn wieder ab." },
+      { icon: "🎨", text: "Behoben: In den Einstellungen fehlten die Icons von „Design“ und „Zugänge“." },
+    ],
+  },
+  {
     build: 106,
     version: "0.62.6",
     date: "02.12.2026",

@@ -7,6 +7,9 @@
 //! installed right away and runs from the next start – the webview offers the restart. A failed check is retried
 //! on the next tick. deb/rpm installs ask for the admin password (pkexec), so there they wait for a click.
 //! The webview mirrors the state: `updater_status` once, then `updater` events.
+//!
+//! Beside it, on request only: the newest build of main (`dev` prerelease, .github/workflows/desktop-dev.yml),
+//! versioned as the next patch's prerelease, so the following regular release supersedes it.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,6 +42,8 @@ pub struct Updater {
     status: Mutex<Status>,
     /// the update found, until it is installed
     pending: tokio::sync::Mutex<Option<Update>>,
+    /// the newest build of main, once Settings › Über looked for it (installed only on request)
+    dev: tokio::sync::Mutex<Option<Update>>,
     auto: AtomicBool,
 }
 
@@ -47,6 +52,7 @@ impl Default for Updater {
         Self {
             status: Mutex::new(Status { phase: "idle", version: String::new(), progress: None, error: String::new(), checked_at: 0 }),
             pending: tokio::sync::Mutex::new(None),
+            dev: tokio::sync::Mutex::new(None),
             auto: AtomicBool::new(true),
         }
     }
@@ -140,18 +146,33 @@ async fn install(app: &AppHandle) {
     if !u.begin(app, &["available"], "downloading") {
         return;
     }
-    u.update(app, |s| {
-        s.progress = None;
-        s.error.clear();
-    });
     let mut pending = u.pending.lock().await;
     let Some(update) = pending.as_ref() else {
         u.update(app, |s| s.phase = "idle");
         return;
     };
+    match download_and_install(app, update).await {
+        Ok(()) => {
+            *pending = None;
+            u.update(app, |s| s.phase = "ready");
+        }
+        Err(e) => u.update(app, |s| {
+            s.phase = "available";
+            s.error = e;
+        }),
+    }
+}
+
+/// Downloads, checks the signature and installs `update`, reporting whole-percent progress; runs after a restart.
+async fn download_and_install(app: &AppHandle, update: &Update) -> Result<(), String> {
+    let u = app.state::<Updater>();
+    u.update(app, |s| {
+        s.progress = None;
+        s.error.clear();
+    });
     let mut got = 0u64;
     let mut shown = None;
-    let result = update
+    update
         .download_and_install(
             |chunk, total| {
                 got += chunk as u64;
@@ -166,16 +187,69 @@ async fn install(app: &AppHandle) {
             },
             || u.update(app, |s| s.progress = Some(1.0)),
         )
-        .await;
-    match result {
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// CI's build of the newest main (.github/workflows/desktop-dev.yml): its own prerelease, never `latest`.
+const DEV_ENDPOINT: &str = "https://github.com/sensedrive/hollr/releases/download/dev/latest.json";
+
+#[derive(Clone, Serialize)]
+pub struct DevBuild {
+    version: String,
+    /// the commit it was built from
+    notes: Option<String>,
+}
+
+/// Settings › Über „Entwicklerversion suchen“: the newest build of main, when it is newer than this app.
+#[tauri::command]
+pub async fn updater_dev_check(app: AppHandle) -> Result<Option<DevBuild>, String> {
+    if tauri::is_dev() {
+        return Err("Nur in der installierten App.".into());
+    }
+    let url = tauri::Url::parse(DEV_ENDPOINT).map_err(|e| e.to_string())?;
+    let found = app
+        .updater_builder()
+        .endpoints(vec![url])
+        .and_then(|b| b.build())
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| e.to_string())?;
+    let build = found.as_ref().map(|f| DevBuild { version: f.version.clone(), notes: f.body.clone() });
+    *app.state::<Updater>().dev.lock().await = found;
+    Ok(build)
+}
+
+/// Installs the build `updater_dev_check` found – only ever on the user's click; runs after a restart.
+#[tauri::command]
+pub async fn updater_dev_install(app: AppHandle) -> Result<(), String> {
+    let u = app.state::<Updater>();
+    let dev = u.dev.lock().await;
+    let Some(update) = dev.as_ref() else {
+        return Err("Erst nach der Entwicklerversion suchen.".into());
+    };
+    // the regular check must not install over it meanwhile
+    let back = u.status.lock().unwrap().phase;
+    if !u.begin(&app, &["idle", "available"], "downloading") {
+        return Err("Gerade läuft schon ein Update.".into());
+    }
+    let version = update.version.clone();
+    match download_and_install(&app, update).await {
         Ok(()) => {
-            *pending = None;
-            u.update(app, |s| s.phase = "ready");
+            u.update(&app, |s| {
+                s.phase = "ready";
+                s.version = version;
+            });
+            Ok(())
         }
-        Err(e) => u.update(app, |s| {
-            s.phase = "available";
-            s.error = e.to_string();
-        }),
+        Err(e) => {
+            u.update(&app, |s| {
+                s.phase = back;
+                s.error = e.clone();
+            });
+            Err(e)
+        }
     }
 }
 

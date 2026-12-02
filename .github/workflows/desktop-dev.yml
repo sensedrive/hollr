@@ -1,0 +1,80 @@
+name: desktop-dev
+
+# Every push that touches the desktop app: svelte-check and its tests. On main it is then built for Apple Silicon as a
+# dev version (the next patch's prerelease, `0.62.7-dev.<run>`) and put on the `dev` prerelease with its own
+# latest.json. Hollr Desktop offers it under Settings › Über and installs it only on a click
+# (src-tauri/src/updater.rs); the next regular release supersedes it. Releases (v* tags) stay with desktop.yml.
+on:
+  push:
+    branches: ["**"]
+    paths: ["desktop/**", ".github/workflows/desktop-dev.yml"]
+  workflow_dispatch:
+
+# a newer push makes the running build moot
+concurrency:
+  group: desktop-dev-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.2 }
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+      - run: bun test
+
+  build:
+    if: github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: macos-26
+    permissions: { contents: write }
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.2 }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: aarch64-apple-darwin }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "desktop/src-tauri -> target"
+          key: aarch64-apple-darwin
+      - run: bun install --frozen-lockfile
+      - name: Dev version
+        run: |
+          IFS=. read -r MAJOR MINOR PATCH <<<"$(jq -r .version src-tauri/tauri.conf.json | sed 's/-.*//')"
+          V="$MAJOR.$MINOR.$((PATCH + 1))-dev.$GITHUB_RUN_NUMBER"
+          jq --arg v "$V" '.version = $v' src-tauri/tauri.conf.json > t.json && mv t.json src-tauri/tauri.conf.json
+          echo "Hollr Desktop $V"
+      # only the updater package (<app>.app.tar.gz + .sig): a dev version is installed from the app, not a DMG
+      - run: bun run tauri build --bundles app --target aarch64-apple-darwin --config '{"bundle":{"createUpdaterArtifacts":true}}'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Publish on the dev prerelease
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          V=$(jq -r .version src-tauri/tauri.conf.json)
+          u=$(find src-tauri/target/aarch64-apple-darwin/release/bundle/macos -type f -name "*.app.tar.gz" | head -1)
+          [ -n "$u" ] && [ -f "$u.sig" ] || { echo "no signed updater package built"; exit 1; }
+          mkdir -p ../dev
+          name="Hollr-Desktop-$V-mac-apple-silicon.app.tar.gz"
+          cp "$u" "../dev/$name"
+          jq -n --arg v "$V" --arg notes "$(git log -1 --format=%s) (${GITHUB_SHA:0:7})" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg sig "$(cat "$u.sig")" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/dev/$name" \
+            '{version: $v, notes: $notes, pub_date: $date, platforms: {"darwin-aarch64": {signature: $sig, url: $url}}}' > ../dev/latest.json
+          cat ../dev/latest.json
+          cd ..
+          # a prerelease is never "latest": regular updates, install.sh and the DMG links don't see it
+          gh release view dev >/dev/null 2>&1 || gh release create dev --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Hollr Desktop dev" --notes "Der neueste Stand von main, bei jedem Push gebaut. Hollr Desktop bietet ihn unter Einstellungen › Über an."
+          # the previous build's package goes, latest.json is replaced last so it never points at a missing file
+          gh release upload dev "dev/$name" --clobber
+          gh release upload dev dev/latest.json --clobber
+          for old in $(gh release view dev --json assets -q '.assets[].name' | grep '\.app\.tar\.gz$' | grep -vx "$name"); do
+            gh release delete-asset dev "$old" --yes
+          done

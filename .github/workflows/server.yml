@@ -2,7 +2,8 @@ name: server
 
 on:
   push:
-    branches: [main]
+    # every branch: a broken check shows up before the branch is merged
+    branches: ["**"]
     tags: ["v*"]
   pull_request:
 

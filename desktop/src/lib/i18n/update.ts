@@ -23,4 +23,9 @@ export default {
   "Hollr sucht beim Start und jede Stunde nach einer neuen Version. Automatisch: Sie wird im Hintergrund geladen und installiert und gilt ab dem nächsten Start – „Neu starten“ in der Seitenleiste wechselt sofort. Unter Linux (deb, rpm) fragt die Installation nach dem Admin-Passwort und startet deshalb erst auf Klick.":
     "Hollr checks for a new version at start and every hour. Automatically: it is downloaded and installed in the background and takes effect from the next start – “Restart” in the sidebar switches right away. On Linux (deb, rpm) installing asks for the admin password, so it only starts on a click.",
   "Updates gibt es nur in der installierten App, nicht im Entwicklungsmodus.": "Updates only come to the installed app, not in development mode.",
+  Entwicklerversion: "Development version",
+  "Neuester Stand von main": "Newest state of main",
+  "Keine neuere Entwicklerversion": "No newer development version",
+  "Jeder Push auf main baut Hollr für Apple Silicon. Installiert wird so ein Stand nur hier auf Klick, nie automatisch. Die nächste reguläre Version ist neuer und kommt dann wieder wie gewohnt.":
+    "Every push to main builds Hollr for Apple Silicon. Such a build is only installed here on a click, never automatically. The next regular version is newer and arrives as usual again.",
 };

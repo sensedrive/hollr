@@ -7,7 +7,7 @@
   import { relaunch } from "@tauri-apps/plugin-process";
   import { t } from "$lib/i18n";
   import { settings } from "$lib/settings.svelte";
-  import { checkForUpdate, installUpdate, updatesEnabled, updater } from "$lib/updater.svelte";
+  import { checkForUpdate, type DevBuild, findDevBuild, installDevBuild, installUpdate, updatesEnabled, updater } from "$lib/updater.svelte";
 
   const REPO = "https://github.com/sensedrive/hollr";
   let version = $state("");
@@ -34,6 +34,24 @@
           : t("Noch nicht geprüft");
     }
   });
+
+  // the newest build of main: undefined = not looked yet, null = none newer than this app
+  let dev = $state<DevBuild | null | undefined>(undefined);
+  let devBusy = $state(false);
+  let devError = $state("");
+  async function devStep(step: () => Promise<unknown>) {
+    devBusy = true;
+    devError = "";
+    try {
+      await step();
+    } catch (e) {
+      devError = String(e);
+    } finally {
+      devBusy = false;
+    }
+  }
+  const lookForDev = () => devStep(async () => (dev = await findDevBuild()));
+  const installDev = () => devStep(installDevBuild);
 </script>
 
 <div class="page">
@@ -77,6 +95,30 @@
       {/if}
     </div>
     <p class="foot">{t("Hollr sucht beim Start und jede Stunde nach einer neuen Version. Automatisch: Sie wird im Hintergrund geladen und installiert und gilt ab dem nächsten Start – „Neu starten“ in der Seitenleiste wechselt sofort. Unter Linux (deb, rpm) fragt die Installation nach dem Admin-Passwort und startet deshalb erst auf Klick.")}</p>
+    <div class="section">{t("Entwicklerversion")}</div>
+    <div class="rows">
+      <div class="row">
+        <span class="grow">
+          {#if dev}
+            <span class="mono">{dev.version}</span>{#if dev.notes}<span class="muted">{` · ${dev.notes}`}</span>{/if}
+          {:else if dev === null}
+            {t("Keine neuere Entwicklerversion")}
+          {:else}
+            {t("Neuester Stand von main")}
+          {/if}
+        </span>
+        {#if dev && updater.phase !== "ready"}
+          <button class="btn primary" disabled={devBusy || updater.phase !== "idle" && updater.phase !== "available"} onclick={installDev}>
+            {devBusy ? t("Wird installiert …") : t("Installieren")}
+          </button>
+        {/if}
+        <button class="btn" disabled={devBusy} onclick={lookForDev}>{t("Jetzt suchen")}</button>
+      </div>
+      {#if devError}
+        <div class="row small warn">{devError}</div>
+      {/if}
+    </div>
+    <p class="foot">{t("Jeder Push auf main baut Hollr für Apple Silicon. Installiert wird so ein Stand nur hier auf Klick, nie automatisch. Die nächste reguläre Version ist neuer und kommt dann wieder wie gewohnt.")}</p>
   {:else}
     <p class="foot">{t("Updates gibt es nur in der installierten App, nicht im Entwicklungsmodus.")}</p>
   {/if}
