@@ -41,6 +41,8 @@
   import { pendingTips, tour } from "$lib/tips.svelte";
   import { inbox, inboxEntries, markSeen, trackInbox } from "$lib/inbox.svelte";
   import { startMachines } from "$lib/machines.svelte";
+  import { startUpdater } from "$lib/updater.svelte";
+  import UpdatePill from "$lib/components/UpdatePill.svelte";
 
   const zoomBy = (d: number) => (settings.zoom = Math.round(Math.min(1.6, Math.max(0.7, settings.zoom + d)) * 100) / 100);
 
@@ -104,10 +106,12 @@
     // the same machines and own settings as the user's other devices (a newly paired server's feed coming up
     // syncs too)
     const stopMachines = startMachines();
+    const stopUpdater = startUpdater();
     return () => {
       clearInterval(timer);
       unlisten();
       stopMachines();
+      stopUpdater();
     };
   });
 
@@ -283,6 +287,7 @@
       <div class="list"><ChatList /></div>
     {/if}
     <div class="bottom">
+      <UpdatePill />
       <LivePill />
       <VoicePill />
       <button class="nav" class:active={nav.route.view === "settings"} onclick={() => go({ view: "settings" })}>

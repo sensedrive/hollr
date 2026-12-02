@@ -3,6 +3,9 @@ name: desktop
 # Hollr Desktop (Tauri): Linux packages for x64 and arm64 and macOS DMGs (Apple Silicon, Intel),
 # attached to the release of the tag. On macOS the app is "Hollr Desktop" (app.hollr.desktop), next to the
 # native Mac Catalyst app "Hollr" from mac.yml.
+# In-app updates (desktop/src/lib/updater.svelte.ts): every package is signed with the updater key
+# (secrets TAURI_SIGNING_PRIVATE_KEY / _PASSWORD; its public key is in tauri.conf.json), and the `updater` job
+# attaches latest.json – the apps read it from the newest release.
 on:
   push:
     tags: ["v*"]
@@ -16,8 +19,10 @@ jobs:
         include:
           - runner: ubuntu-22.04
             arch: x64
+            uarch: x86_64
           - runner: ubuntu-22.04-arm
             arch: arm64
+            uarch: aarch64
     runs-on: ${{ matrix.runner }}
     permissions: { contents: write }
     defaults: { run: { working-directory: desktop } }
@@ -42,17 +47,32 @@ jobs:
         run: |
           V="${GITHUB_REF_NAME#v}"
           jq --arg v "$V" '.version = $v' src-tauri/tauri.conf.json > t.json && mv t.json src-tauri/tauri.conf.json
-      - run: bun run tauri build --bundles deb,rpm,appimage
+      # createUpdaterArtifacts only here: local builds work without the signing key
+      - run: bun run tauri build --bundles deb,rpm,appimage --config '{"bundle":{"createUpdaterArtifacts":true}}'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Collect
         run: |
-          mkdir -p ../dist-desktop
+          mkdir -p ../dist-desktop ../updater
           # uniform names: Hollr-<version>-linux-<x64|arm64>.<deb|rpm|AppImage>
           V=$(jq -r .version src-tauri/tauri.conf.json)
           for ext in deb rpm AppImage; do
             f=$(find src-tauri/target/release/bundle -type f -name "*.$ext" | head -1)
-            [ -n "$f" ] && cp "$f" "../dist-desktop/Hollr-$V-linux-${{ matrix.arch }}.$ext"
+            [ -n "$f" ] || continue
+            name="Hollr-$V-linux-${{ matrix.arch }}.$ext"
+            cp "$f" "../dist-desktop/$name"
+            # the updater installs the same package it was installed with (linux-<arch>-<deb|rpm|appimage>)
+            [ -f "$f.sig" ] || { echo "::warning::no updater signature for $name"; continue; }
+            key="linux-${{ matrix.uarch }}-$(tr A-Z a-z <<<"$ext")"
+            jq -n --arg k "$key" --arg sig "$(cat "$f.sig")" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/$name" \
+              '{($k): {signature: $sig, url: $url}}' > "../updater/$key.json"
           done
-          ls -la ../dist-desktop
+          ls -la ../dist-desktop ../updater
+      - uses: actions/upload-artifact@v4
+        with:
+          name: updater-linux-${{ matrix.arch }}
+          path: updater/*
       - uses: actions/upload-artifact@v4
         with:
           name: hollr-linux-${{ matrix.arch }}
@@ -73,8 +93,10 @@ jobs:
         include:
           - target: aarch64-apple-darwin
             name: apple-silicon
+            uarch: aarch64
           - target: x86_64-apple-darwin
             name: intel
+            uarch: x86_64
     # one Apple Silicon runner builds both (Intel is cross-compiled)
     runs-on: macos-26
     permissions: { contents: write }
@@ -95,17 +117,31 @@ jobs:
         run: |
           V="${GITHUB_REF_NAME#v}"
           jq --arg v "$V" '.version = $v' src-tauri/tauri.conf.json > t.json && mv t.json src-tauri/tauri.conf.json
-      # ad-hoc signed (signingIdentity "-" in tauri.macos.conf.json), not notarized
-      - run: bun run tauri build --bundles dmg --target ${{ matrix.target }}
+      # ad-hoc signed (signingIdentity "-" in tauri.macos.conf.json), not notarized; `app` too: the updater package
+      # (<app>.app.tar.gz + .sig) comes from the app bundle
+      - run: bun run tauri build --bundles app,dmg --target ${{ matrix.target }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: Collect
         run: |
-          mkdir -p ../dist-desktop
+          mkdir -p ../dist-desktop ../updater
           # Hollr-Desktop-<version>-mac-<apple-silicon|intel>.dmg (the native app's DMGs are Hollr-<version>-mac-*.dmg)
           V=$(jq -r .version src-tauri/tauri.conf.json)
           f=$(find src-tauri/target/${{ matrix.target }}/release/bundle/dmg -type f -name "*.dmg" | head -1)
           [ -n "$f" ] || { echo "no DMG built"; exit 1; }
           cp "$f" "../dist-desktop/Hollr-Desktop-$V-mac-${{ matrix.name }}.dmg"
-          ls -la ../dist-desktop
+          u=$(find src-tauri/target/${{ matrix.target }}/release/bundle/macos -type f -name "*.app.tar.gz" | head -1)
+          [ -n "$u" ] && [ -f "$u.sig" ] || { echo "no signed updater package built"; exit 1; }
+          name="Hollr-Desktop-$V-mac-${{ matrix.name }}.app.tar.gz"
+          cp "$u" "../dist-desktop/$name"
+          jq -n --arg k "darwin-${{ matrix.uarch }}" --arg sig "$(cat "$u.sig")" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$V/$name" \
+            '{($k): {signature: $sig, url: $url}}' > "../updater/darwin-${{ matrix.uarch }}.json"
+          ls -la ../dist-desktop ../updater
+      - uses: actions/upload-artifact@v4
+        with:
+          name: updater-mac-${{ matrix.name }}
+          path: updater/*
       - uses: actions/upload-artifact@v4
         with:
           name: hollr-desktop-mac-${{ matrix.name }}
@@ -118,3 +154,22 @@ jobs:
           for i in $(seq 1 30); do gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && break; sleep 20; done
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
           gh release upload "$GITHUB_REF_NAME" dist-desktop/* --clobber
+
+  # latest.json for the in-app updater: every package built above with its signature. A platform whose build failed
+  # is left out – its apps stay on their version until the next release.
+  updater:
+    needs: [linux, mac]
+    if: ${{ !cancelled() && github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: "updater-*", path: updater, merge-multiple: true }
+      - name: Attach latest.json
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          jq -s --arg v "${GITHUB_REF_NAME#v}" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg notes "https://github.com/$GITHUB_REPOSITORY/releases/tag/$GITHUB_REF_NAME" \
+            '{version: $v, notes: $notes, pub_date: $date, platforms: add}' updater/*.json > latest.json
+          cat latest.json
+          gh release upload "$GITHUB_REF_NAME" latest.json --clobber -R "$GITHUB_REPOSITORY"

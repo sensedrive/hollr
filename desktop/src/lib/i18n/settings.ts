@@ -185,6 +185,8 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "Hollr aktualisiert sich selbst: beim Start und jede Stunde sucht die App nach einer neuen Version, lädt und installiert sie im Hintergrund – „Neu starten“ in der Seitenleiste wechselt sofort, sonst gilt sie ab dem nächsten Start. Einstellungen › Über: automatisch an/aus, jetzt suchen.":
+    "Hollr updates itself: at start and every hour the app checks for a new version, downloads and installs it in the background – “Restart” in the sidebar switches right away, otherwise it applies from the next start. Settings › About: automatic on/off, check now.",
   "Maschinen umbenennen: Rechtsklick auf den Server oben in der Seitenleiste oder unter Einstellungen › Server – der neue Name gilt auf allen deinen Geräten.":
     "Rename machines: right-click the server at the top of the sidebar or under Settings › Servers – the new name applies on all your devices.",
   "Bilder aus der Zwischenablage einfügen geht jetzt auch im Terminal: Hollr lädt sie auf den Server und tippt den Pfad ein (omp kann die Zwischenablage dieses Macs nicht lesen).":

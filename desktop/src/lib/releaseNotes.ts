@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 100,
+    version: "0.62.0",
+    date: "02.12.2026",
+    items: [
+      { icon: "⬇", text: "Hollr aktualisiert sich selbst: beim Start und jede Stunde sucht die App nach einer neuen Version, lädt und installiert sie im Hintergrund – „Neu starten“ in der Seitenleiste wechselt sofort, sonst gilt sie ab dem nächsten Start. Einstellungen › Über: automatisch an/aus, jetzt suchen." },
+    ],
+  },
+  {
     build: 99,
     version: "0.61.11",
     date: "02.12.2026",

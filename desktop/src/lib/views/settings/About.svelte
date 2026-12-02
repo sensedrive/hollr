@@ -1,10 +1,13 @@
 <script lang="ts">
   import Icon from "$lib/components/git/Icon.svelte";
-  // Settings → Über: version, source code, license.
+  // Settings → Über: version, updates, source code, license.
   import { onMount } from "svelte";
   import { getTauriVersion, getVersion } from "@tauri-apps/api/app";
   import { openUrl } from "@tauri-apps/plugin-opener";
+  import { relaunch } from "@tauri-apps/plugin-process";
   import { t } from "$lib/i18n";
+  import { settings } from "$lib/settings.svelte";
+  import { checkForUpdate, installUpdate, updatesEnabled, updater } from "$lib/updater.svelte";
 
   const REPO = "https://github.com/sensedrive/hollr";
   let version = $state("");
@@ -16,6 +19,21 @@
   });
 
   const open = (url: string) => openUrl(url).catch(() => window.open(url, "_blank"));
+
+  const updateStatus = $derived.by(() => {
+    switch (updater.phase) {
+      case "checking": return t("Sucht nach Updates …");
+      case "available": return t("Version {version} ist verfügbar", { version: updater.version });
+      case "downloading":
+        return updater.progress === 1 ? t("Version {version} wird installiert …", { version: updater.version })
+          : t("Version {version} wird geladen … {pct} %", { version: updater.version, pct: Math.round((updater.progress ?? 0) * 100) });
+      case "ready": return t("Version {version} ist installiert – nach dem Neustart aktiv", { version: updater.version });
+      default:
+        return updater.checkedAt
+          ? t("Hollr ist aktuell · geprüft {time}", { time: new Date(updater.checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })
+          : t("Noch nicht geprüft");
+    }
+  });
 </script>
 
 <div class="page">
@@ -37,6 +55,32 @@
     <div class="row"><span class="grow">{t("Lizenz")}</span><span class="muted">MIT</span></div>
   </div>
 
+  <div class="section">{t("Updates")}</div>
+  {#if updatesEnabled}
+    <div class="rows">
+      <label class="row">
+        <span class="grow">{t("Updates automatisch installieren")}</span>
+        <input type="checkbox" class="toggle" bind:checked={settings.autoUpdate} />
+      </label>
+      <div class="row">
+        <span class="grow">{updateStatus}</span>
+        {#if updater.phase === "ready"}
+          <button class="btn primary" onclick={() => relaunch()}>{t("Neu starten")}</button>
+        {:else if updater.phase === "available"}
+          <button class="btn primary" onclick={installUpdate}>{t("Installieren")}</button>
+        {:else}
+          <button class="btn" disabled={updater.phase !== "idle"} onclick={checkForUpdate}>{t("Jetzt suchen")}</button>
+        {/if}
+      </div>
+      {#if updater.error}
+        <div class="row small warn">{updater.error}</div>
+      {/if}
+    </div>
+    <p class="foot">{t("Hollr sucht beim Start und jede Stunde nach einer neuen Version. Automatisch: Sie wird im Hintergrund geladen und installiert und gilt ab dem nächsten Start – „Neu starten“ in der Seitenleiste wechselt sofort. Unter Linux (deb, rpm) fragt die Installation nach dem Admin-Passwort und startet deshalb erst auf Klick.")}</p>
+  {:else}
+    <p class="foot">{t("Updates gibt es nur in der installierten App, nicht im Entwicklungsmodus.")}</p>
+  {/if}
+
   <div class="section">{t("Quellcode")}</div>
   <div class="rows">
     <button class="row" onclick={() => open(REPO)}>
@@ -53,4 +97,5 @@
   .hero { display: grid; gap: 4px; padding: 18px; }
   .logo { font-size: 26px; font-weight: 700; letter-spacing: -.01em; }
   .foot { color: var(--dim); font-size: 12px; margin: 6px 4px 0; }
+  .warn { color: var(--orange); }
 </style>

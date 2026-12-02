@@ -37,6 +37,8 @@ export interface Settings {
   composerChips: boolean;
   /** plugins pinned to the sidebar's top navigation (server + plugin id; name as shown when pinned) */
   pinnedPlugins: { server: string; id: string; name: string }[];
+  /** new versions are downloaded and installed in the background (updater.svelte.ts); off: the sidebar offers them */
+  autoUpdate: boolean;
 }
 
 const defaults: Settings = {
@@ -59,6 +61,7 @@ const defaults: Settings = {
   chatOverview: true,
   composerChips: false,
   pinnedPlugins: [],
+  autoUpdate: true,
 };
 
 function load(): Settings {

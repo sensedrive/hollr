@@ -32,3 +32,6 @@ Then in the app: **Pair server** → paste the link from `hollr pair --link` (iP
 **Mac:** The DMGs are not notarized yet. Drag *Hollr* or *Hollr Desktop* to *Applications*, open it once, then allow it under
 *System Settings → Privacy & Security → Open Anyway*. Or run:
 `xattr -dr com.apple.quarantine /Applications/Hollr.app` (or `"/Applications/Hollr Desktop.app"`)
+
+**Hollr Desktop updates itself:** it checks for a new version every hour, installs it in the background and runs it after the next start
+(*Settings → About*). The `*.app.tar.gz` files and `latest.json` below are for that updater.

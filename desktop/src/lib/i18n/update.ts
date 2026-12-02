@@ -1,0 +1,26 @@
+// In-app updates (updater.svelte.ts): the sidebar pill and Settings › Über.
+export default {
+  "Neu starten, um sie zu nutzen": "Restart to use it",
+  "Wird installiert …": "Installing …",
+  "Wird geladen …": "Downloading …",
+  "Wird geladen … {pct} %": "Downloading … {pct} %",
+  "Installieren fehlgeschlagen": "Installation failed",
+  "Bereit zum Installieren": "Ready to install",
+  "Einstellungen › Über": "Settings › About",
+  "Hollr {version} ist installiert": "Hollr {version} is installed",
+  "Hollr {version}": "Hollr {version}",
+  "Installieren": "Install",
+  "Updates": "Updates",
+  "Sucht nach Updates …": "Checking for updates …",
+  "Version {version} ist verfügbar": "Version {version} is available",
+  "Version {version} wird installiert …": "Installing version {version} …",
+  "Version {version} wird geladen … {pct} %": "Downloading version {version} … {pct} %",
+  "Version {version} ist installiert – nach dem Neustart aktiv": "Version {version} is installed – active after a restart",
+  "Hollr ist aktuell · geprüft {time}": "Hollr is up to date · checked {time}",
+  "Noch nicht geprüft": "Not checked yet",
+  "Updates automatisch installieren": "Install updates automatically",
+  "Jetzt suchen": "Check now",
+  "Hollr sucht beim Start und jede Stunde nach einer neuen Version. Automatisch: Sie wird im Hintergrund geladen und installiert und gilt ab dem nächsten Start – „Neu starten“ in der Seitenleiste wechselt sofort. Unter Linux (deb, rpm) fragt die Installation nach dem Admin-Passwort und startet deshalb erst auf Klick.":
+    "Hollr checks for a new version at start and every hour. Automatically: it is downloaded and installed in the background and takes effect from the next start – “Restart” in the sidebar switches right away. On Linux (deb, rpm) installing asks for the admin password, so it only starts on a click.",
+  "Updates gibt es nur in der installierten App, nicht im Entwicklungsmodus.": "Updates only come to the installed app, not in development mode.",
+};
