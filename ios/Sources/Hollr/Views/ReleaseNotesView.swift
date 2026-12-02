@@ -10,6 +10,9 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 84, date: "02.12.2026", items: [
+            ("pencil", String(localized: "Maschinen umbenennen: Einstellungen › Server & Geräte, gedrückt halten oder wischen – der neue Name gilt auf allen deinen Geräten.")),
+        ]),
         ReleaseNote(build: 83, date: "01.12.2026", items: [
             ("magnifyingglass", String(localized: "Sandcastle: Das Board bleibt nicht mehr bei „Tickets laden …“ stehen, wenn auf dem Rechner ein Ordner wie Dokumente oder ein Cloud-Laufwerk nicht antwortet – die Projektsuche überspringt ihn und ist nach höchstens 20 Sekunden fertig.")),
         ]),

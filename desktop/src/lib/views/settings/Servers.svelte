@@ -1,8 +1,8 @@
 <script lang="ts">
   import Icon from "$lib/components/git/Icon.svelte";
   // Settings → Server & Geräte (iOS ServersView + the per-server links of SettingsView). Lists the user's machines
-  // this app isn't paired with yet too (greyed, machines.svelte.ts pairs them by itself); removing one removes it
-  // on all of the user's devices.
+  // this app isn't paired with yet too (greyed, machines.svelte.ts pairs them by itself); renaming or removing one
+  // does so on all of the user's devices.
   import * as api from "$lib/api";
   import type { Server } from "$lib/api";
   import { t } from "$lib/i18n";
@@ -10,8 +10,10 @@
   import { allPanes, app, dialogs, go, loadServers } from "$lib/store.svelte";
   import { errText } from "$lib/serverapi";
   import SetupCommands from "./SetupCommands.svelte";
+  import RenameServer from "$lib/components/RenameServer.svelte";
 
   let confirm = $state<Server | null>(null);
+  let renaming = $state<{ x: number; y: number; server: Server } | null>(null);
   let error = $state("");
   let busy = $state(false);
 
@@ -45,7 +47,8 @@
   {#if app.servers.length}
     <div class="rows">
       {#each app.servers as s (s.id)}
-        <div class="srv">
+        <div class="srv" role="group" aria-label={s.label}
+          oncontextmenu={(e) => { e.preventDefault(); renaming = { x: e.clientX, y: e.clientY, server: s }; }}>
           <div class="icon"><Icon name="▤" size={15} /></div>
           <div class="grow">
             <div class="name">{s.label}</div>
@@ -62,6 +65,7 @@
             {/if}
           </div>
           <div class="actions">
+            <button class="btn" onclick={(e) => (renaming = { x: e.clientX, y: e.clientY, server: s })}>{t("Umbenennen …")}</button>
             <button class="btn" onclick={() => go({ view: "serverinfo", server: s.id })}>{t("Server-Info")}</button>
             <button class="btn" onclick={() => go({ view: "tools", server: s.id })}>{t("Werkzeuge")}</button>
             <button class="btn danger" onclick={() => (confirm = s)}>{t("Entfernen")}</button>
@@ -102,6 +106,10 @@
   <div class="section">{t("Server einrichten")}</div>
   <div class="card"><SetupCommands /></div>
 </div>
+
+{#if renaming}
+  <RenameServer server={renaming.server} x={renaming.x} y={renaming.y} onClose={() => (renaming = null)} />
+{/if}
 
 <style>
   .srv { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; }

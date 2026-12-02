@@ -100,6 +100,16 @@ enum Machines {
         }
     }
 
+    /// Paired here and renamed on another device after this record last changed: the new label, with that device's
+    /// time (taking now instead would make the apps rename back and forth).
+    static func toRelabel(_ union: [Machine], servers: [Server]) -> [(server: Server, label: String, at: Double)] {
+        servers.compactMap { server in
+            guard let entry = union.first(where: { $0.fp == server.hostFingerprint }), !entry.isRemoved,
+                  entry.updatedAt > (server.updatedAt ?? 1), entry.label != server.label else { return nil }
+            return (server: server, label: entry.label, at: entry.updatedAt)
+        }
+    }
+
     /// Machines another app has that this one lacks (and didn't remove more recently).
     static func missing(_ union: [Machine], servers: [Server], tombstones: [Machine]) -> [Machine] {
         let paired = Set(servers.map(\.hostFingerprint))
@@ -245,9 +255,14 @@ final class MachinesSync {
             HollrLog.info("machines: \(entry.server.label) was removed on another device")
             store.remove(entry.server, at: entry.at)
         }
+        let renamed = Machines.toRelabel(union, servers: store.servers)
+        for entry in renamed {
+            HollrLog.info("machines: \(entry.server.label) was renamed to \(entry.label) on another device")
+            store.rename(entry.server, to: entry.label, at: entry.at)
+        }
         let live = docs.filter { doc in store.servers.contains { $0.id == doc.server.id } }
         let lacking = Machines.missing(union, servers: store.servers, tombstones: store.tombstones)
-        Diagnostics.shared.note("machines: union \(union.count) remove \(gone.count) missing \(lacking.count)")
+        Diagnostics.shared.note("machines: union \(union.count) remove \(gone.count) rename \(renamed.count) missing \(lacking.count)")
         await pairMissing(lacking, docs: live)
         await answerRequests(live)
     }

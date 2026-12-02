@@ -207,6 +207,9 @@ export const pair = (link: string, deviceName: string) => invoke<Server>("pair",
 export const pairCode = (code: string, deviceName: string) => invoke<Server>("pair_code", { code, deviceName });
 /** `removedAt`: removed on another device at that time (machines sync); without it the removal is now */
 export const removeServer = (id: string, removedAt?: number) => invoke<void>("remove_server", { id, removedAt: removedAt ?? null });
+/** `updatedAt`: renamed on another device at that time (machines sync); without it the rename is now */
+export const renameServer = (id: string, label: string, updatedAt?: number) =>
+  invoke<void>("rename_server", { id, label, updatedAt: updatedAt ?? null });
 export const tombstones = () => invoke<Tombstone[] | null>("tombstones");
 /** this app installation's id (null in the dev bridge, which has no such command) */
 export const installId = () => invoke<string | null>("install_id");

@@ -186,6 +186,16 @@ impl Hollr {
         Ok(())
     }
 
+    /// `updated_at`: when it was renamed – now when the user renames it here, the rename's own time when it was
+    /// renamed on another device (machines sync), so the devices don't rename it back and forth.
+    pub fn rename_server(&self, id: &str, label: &str, updated_at: u64) -> Result<()> {
+        let mut servers = self.servers();
+        let Some(s) = servers.iter_mut().find(|s| s.id == id) else { bail!("Server {id} nicht gefunden") };
+        s.label = label.to_string();
+        s.updated_at = updated_at;
+        self.save_servers(&servers)
+    }
+
     /// `removed_at`: when it was removed – now when the user removes it here, the removal's own time when it
     /// was removed on another device (machines sync). Leaves a tombstone so the removal spreads.
     pub async fn remove_server(&self, id: &str, removed_at: Option<u64>) -> Result<()> {

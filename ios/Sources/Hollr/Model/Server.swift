@@ -239,10 +239,22 @@ final class ServerStore {
         onChange?()
     }
 
-    func rename(_ server: Server, to label: String) {
+    /// The longest name a machine gets (the chips and badges stay readable).
+    static let labelLimit = 60
+
+    /// A machine name as the user typed it: trimmed, nil when empty or longer than `labelLimit`.
+    static func cleanLabel(_ text: String) -> String? {
+        let label = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return label.isEmpty || label.count > labelLimit ? nil : label
+    }
+
+    /// Renamed here – and, through the sync, in the user's other apps. `at`: when (the sync passes the time of a
+    /// rename it learned from another app, so the apps don't rename back and forth).
+    func rename(_ server: Server, to label: String, at: Double? = nil) {
         guard let i = servers.firstIndex(where: { $0.id == server.id }), servers[i].label != label else { return }
         servers[i].label = label
-        servers[i].updatedAt = Self.nowMs
+        servers[i].updatedAt = at ?? Self.nowMs
+        Diagnostics.shared.note("servers: renamed to \(label)")
         save()
         onChange?()
     }

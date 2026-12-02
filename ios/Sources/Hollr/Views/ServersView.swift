@@ -6,6 +6,7 @@ struct ServersView: View {
     @Environment(HerdrStore.self) private var herdr
     @Environment(MachinesSync.self) private var machines
     let onPair: () -> Void
+    @State private var renaming: Server?
 
     /// machines another app is paired with, not this one
     private var missing: [Machine] {
@@ -19,6 +20,11 @@ struct ServersView: View {
                 Section {
                     ForEach(store.servers) { server in
                         NavigationLink { ServerDetailView(server: server) } label: { ServerRow(server: server) }
+                            .contextMenu { Button { renaming = server } label: { Label("Umbenennen …", icon: .pencil) } }
+                            .swipeActions(edge: .leading) {
+                                Button { renaming = server } label: { Label("Umbenennen …", icon: .pencil) }
+                                    .tint(Theme.accent)
+                            }
                     }
                     // paired in another of your Hollr apps: paired here as soon as one of your machines reaches it
                     // (never next to its own paired row – the moment it gets paired here it leaves this list)
@@ -52,6 +58,34 @@ struct ServersView: View {
         .themedList()
         .navigationTitle("Server & Geräte")
         .onAppear { Diagnostics.shared.note("settings: servers (\(store.servers.count) paired, \(missing.count) missing)") }
+        .renameServer($renaming)
+    }
+}
+
+extension View {
+    /// "Server umbenennen" with a text field holding the current name; the new name reaches the user's other apps.
+    func renameServer(_ server: Binding<Server?>) -> some View { modifier(RenameServerAlert(server: server)) }
+}
+
+private struct RenameServerAlert: ViewModifier {
+    @Environment(ServerStore.self) private var store
+    @Binding var server: Server?
+    @State private var name = ""
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: server?.id) { name = server?.label ?? "" }
+            .alert("Server umbenennen", isPresented: Binding(get: { server != nil }, set: { if !$0 { server = nil } }),
+                   presenting: server) { server in
+                TextField(server.label, text: $name)
+                Button("Abbrechen", role: .cancel) {}
+                Button("Umbenennen") {
+                    if let label = ServerStore.cleanLabel(name) { store.rename(server, to: label) }
+                }
+                .disabled(ServerStore.cleanLabel(name) == nil)
+            } message: { _ in
+                Text("Der neue Name erscheint auf all deinen Geräten (höchstens \(ServerStore.labelLimit) Zeichen).")
+            }
     }
 }
 
@@ -164,6 +198,7 @@ struct ServerDetailView: View {
     @State private var tools: [ServerTool]?
     @State private var error: String?
     @State private var confirmRemove = false
+    @State private var renaming: Server?
     @State private var switching = false
     @State private var networkError: String?
 
@@ -183,7 +218,7 @@ struct ServerDetailView: View {
                     HStack(spacing: Gap.m) {
                         ServerIcon()
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(info?.host ?? server.label).font(Typo.lg).lineLimit(1)
+                            Text(info?.host ?? current.label).font(Typo.lg).lineLimit(1)
                             Text(info.map { "\($0.os) · Hollr \($0.hollr)" } ?? server.displayAddress)
                                 .font(Typo.monoXS).foregroundStyle(Theme.muted).lineLimit(1)
                         }
@@ -241,6 +276,10 @@ struct ServerDetailView: View {
                     LabeledContent {
                         Text(verbatim: server.displayAddress).font(Typo.monoSmall).foregroundStyle(Theme.muted).lineLimit(1)
                     } label: { Text("Adresse") }
+                    Button { renaming = current } label: {
+                        Label("Umbenennen …", icon: .pencil)
+                            .labelStyle(.titleAndIcon)
+                    }
                     Button(role: .destructive) { confirmRemove = true } label: {
                         Label("Server aus Hollr entfernen", icon: .trash)
                             .labelStyle(.titleAndIcon)
@@ -254,8 +293,9 @@ struct ServerDetailView: View {
         }
         .labelStyle(.settings)
         .themedList()
-        .navigationTitle(server.label)
-        .onAppear { Diagnostics.shared.note("settings: server \(server.label)") }
+        .navigationTitle(current.label)
+        .onAppear { Diagnostics.shared.note("settings: server \(current.label)") }
+        .renameServer($renaming)
         .refreshable { await load() }
         .task { await load() }
         .confirmationDialog(String(localized: "Server aus Hollr entfernen?"), isPresented: $confirmRemove, titleVisibility: .visible) {

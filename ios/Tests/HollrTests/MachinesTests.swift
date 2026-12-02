@@ -31,6 +31,19 @@ final class MachinesTests: XCTestCase {
         XCTAssertEqual(gone.first?.at, 10)
     }
 
+    func testARenameElsewhereTakesTheNewerLabelWithItsTime() {
+        let union = [machine("a", 10, label: "Studio"), machine("b", 10, label: "Alt"), machine("c", 10, label: "Neu"),
+                     machine("d", 10, removed: true, label: "Weg")]
+        // b: renamed here later; c: same time; d: removed
+        let servers = [server("a", 5), server("b", 20), server("c", 10), server("d", 5)]
+        let renamed = Machines.toRelabel(union, servers: servers)
+        XCTAssertEqual(renamed.map(\.server.hostFingerprint), ["a"])
+        XCTAssertEqual(renamed.first?.label, "Studio")
+        XCTAssertEqual(renamed.first?.at, 10) // the other device's time, not now: no renaming back and forth
+        // the same label: nothing to do
+        XCTAssertTrue(Machines.toRelabel([machine("a", 10, label: "a")], servers: [server("a", 5)]).isEmpty)
+    }
+
     func testMissingAreAliveUnpairedAndNotRemovedHereLater() {
         let union = [machine("a", 5), machine("b", 5), machine("c", 5, removed: true), machine("d", 5)]
         let tombstones = [machine("d", 7, removed: true)]

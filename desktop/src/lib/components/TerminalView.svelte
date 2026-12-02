@@ -9,6 +9,7 @@
   import { Unicode11Addon } from "@xterm/addon-unicode11";
   import "@xterm/xterm/css/xterm.css";
   import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+  import { attach, pastedFiles } from "../attach";
   import { t } from "../i18n";
   import { gate } from "../api";
   import type { JumpNote } from "../jumpNotes.svelte";
@@ -34,6 +35,9 @@
   let host: HTMLDivElement | undefined = $state();
   let phase = $state<TermPhase>({ kind: "connecting" });
   let focused = $state(false);
+  /** a pasted file that could not be uploaded */
+  let pasteError = $state("");
+  let uploading = $state(0);
   let term: Terminal | undefined;
   // the app's palette, also when it changes later (system light/dark, Settings › Design). omp draws with its dark
   // theme's own 24-bit colours (the pane is the same one herdr shows in your terminal): on a light background xterm
@@ -242,6 +246,32 @@
       };
       el.addEventListener("mousemove", keepSelection, { capture: true });
 
+      // A pasted image or file (a screenshot, a file from the Finder): the program runs on the server and can't
+      // read this Mac's clipboard (omp's own Ctrl+V looks at the server's) – uploaded, its path typed in instead,
+      // like the composer does. Text pastes go on to xterm as before.
+      const pasteFiles = (e: ClipboardEvent) => {
+        const files = pastedFiles(e.clipboardData);
+        if (!files.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void (async () => {
+          const paths: string[] = [];
+          for (const file of files) {
+            uploading++;
+            try {
+              paths.push(await attach(target.server, file));
+            } catch (err) {
+              pasteError = t("Hochladen fehlgeschlagen: {e}", { e: err instanceof Error ? err.message : String(err) });
+              setTimeout(() => (pasteError = ""), 8000);
+            } finally {
+              uploading--;
+            }
+          }
+          if (paths.length) s.type(`${paths.join(" ")} `);
+        })();
+      };
+      el.addEventListener("paste", pasteFiles, { capture: true });
+
       // Selecting past the top/bottom edge: herdr's attach has no scrollback in xterm, so Hollr takes the
       // drag over from xterm, scrolls the pane with the mouse wheel and collects the text (scrollSelection.ts).
       type Drag = { row: number; col: number; at: { row: number; col: number }; speed: number; sel?: ScrollSelection; timer?: ReturnType<typeof setInterval> };
@@ -369,6 +399,7 @@
         el.removeEventListener("mousedown", forceSelect, { capture: true });
         el.removeEventListener("mouseup", copyOnSelect);
         el.removeEventListener("mousemove", keepSelection, { capture: true });
+        el.removeEventListener("paste", pasteFiles, { capture: true });
         stopDrag();
         parsed.dispose();
         scrolled.dispose();
@@ -575,6 +606,11 @@
     {/if}
     {#if copied}
       {#key copied}<div class="toast" role="status"><Icon name="✓" size={15} /> {t("Auswahl kopiert")}</div>{/key}
+    {/if}
+    {#if uploading}
+      <div class="pill" role="status"><span class="spin"></span> {t("Lädt hoch …")}</div>
+    {:else if pasteError}
+      <div class="pill" role="alert">{pasteError}</div>
     {/if}
     {#if phase.kind === "connecting"}
       <div class="center"><span class="spin"></span>{t("Verbinde …")}</div>

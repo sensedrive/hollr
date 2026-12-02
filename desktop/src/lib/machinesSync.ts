@@ -91,6 +91,26 @@ export function toRemove(all: Map<string, Machine>, servers: LocalServer[]): { s
   });
 }
 
+/** Renamed on another device later than this record was made → the label here too, at that time (with now the
+ *  devices would rename it back and forth). */
+export function toRelabel(all: Map<string, Machine>, servers: LocalServer[]): { server: LocalServer; label: string; at: number }[] {
+  return servers.flatMap((server) => {
+    const m = all.get(server.hostFingerprint);
+    return m && !m.removed && m.updatedAt > server.updatedAt && m.label !== server.label
+      ? [{ server, label: m.label, at: m.updatedAt }]
+      : [];
+  });
+}
+
+/** the longest machine name */
+export const LABEL_MAX = 60;
+
+/** A name the user typed, trimmed; null when empty or longer than LABEL_MAX. */
+export function cleanLabel(raw: string): string | null {
+  const label = raw.trim();
+  return label && label.length <= LABEL_MAX ? label : null;
+}
+
 /** Machines of the user this app isn't paired with – unless it removed them itself later. */
 export function missing(all: Map<string, Machine>, servers: LocalServer[], tombstones: Machine[]): Machine[] {
   const paired = new Set(servers.map((s) => s.hostFingerprint));

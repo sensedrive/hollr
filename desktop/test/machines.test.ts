@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  entryOf, missing, needsMerge, newerPrefs, toAnswer, toRemove, union, type LocalServer, type Machine,
+  cleanLabel, entryOf, missing, needsMerge, newerPrefs, toAnswer, toRelabel, toRemove, union, type LocalServer, type Machine,
 } from "../src/lib/machinesSync";
 
 const m = (fp: string, updatedAt: number, extra: Partial<Machine> = {}): Machine => ({
@@ -37,6 +37,22 @@ describe("what to do here", () => {
     expect(missing(all, [server("a", 1)], stones).map((x) => x.fp)).toEqual(["b"]);
     // paired again elsewhere after the removal here: missing again
     expect(missing(union([[m("c", 8)]]), [], stones).map((x) => x.fp)).toEqual(["c"]);
+  });
+
+  test("relabel: renamed elsewhere later than changed here, at that time – not older, equal or removed", () => {
+    const all = union([[
+      m("a", 9, { label: "Neu" }), m("b", 5, { label: "Alt" }), m("c", 5, { label: "Gleich" }),
+      m("d", 9, { label: "Weg", removed: true }), m("e", 9),
+    ]]);
+    const servers = [server("a", 1), server("b", 7), server("c", 5), server("d", 1), server("e", 1)];
+    expect(toRelabel(all, servers)).toEqual([{ server: servers[0]!, label: "Neu", at: 9 }]);
+  });
+
+  test("cleanLabel: trimmed, not empty, at most 60 characters", () => {
+    expect(cleanLabel("  workr ")).toBe("workr");
+    expect(cleanLabel("   ")).toBe(null);
+    expect(cleanLabel("x".repeat(60))).toBe("x".repeat(60));
+    expect(cleanLabel("x".repeat(61))).toBe(null);
   });
 
   test("entryOf: a paired server as a machine entry", () => {

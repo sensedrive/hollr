@@ -48,6 +48,22 @@ function base64(blob: Blob): Promise<string> {
   });
 }
 
+/**
+ * The files of a paste: copied files (Finder) and pasted images (a screenshot, an image copied in a browser) –
+ * WebKit offers the latter only as an item, not always in `files`. Pasted images get a name ("bild-<time>.png").
+ */
+export function pastedFiles(data: DataTransfer | null | undefined): File[] {
+  if (!data) return [];
+  const files = data.files.length
+    ? [...data.files]
+    : [...data.items].flatMap((item) => (item.kind === "file" ? [item.getAsFile()].filter((f): f is File => !!f) : []));
+  return files.map((file) => {
+    if (file.name) return file;
+    const ext = file.type.split("/")[1]?.replace("jpeg", "jpg") || "bin";
+    return new File([file], `bild-${Date.now()}.${ext}`, { type: file.type });
+  });
+}
+
 /** Uploads one file; returns its absolute path on the server. */
 export async function attach(server: string, file: File): Promise<string> {
   const { name, blob } = await shrink(file);

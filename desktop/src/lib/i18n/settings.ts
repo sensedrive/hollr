@@ -185,6 +185,10 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "Maschinen umbenennen: Rechtsklick auf den Server oben in der Seitenleiste oder unter Einstellungen › Server – der neue Name gilt auf allen deinen Geräten.":
+    "Rename machines: right-click the server at the top of the sidebar or under Settings › Servers – the new name applies on all your devices.",
+  "Bilder aus der Zwischenablage einfügen geht jetzt auch im Terminal: Hollr lädt sie auf den Server und tippt den Pfad ein (omp kann die Zwischenablage dieses Macs nicht lesen).":
+    "Pasting images from the clipboard now works in the terminal too: Hollr uploads them to the server and types the path (omp can't read this Mac's clipboard).",
   "Live-Gespräch mit Bluetooth-Kopfhörern: Das Mikrofon hört jetzt auch durchgehend zu – vorher startete es neu, sobald der Kopfhörer auf Telefonie umschaltete, und blieb stumm.":
     "Live conversation with Bluetooth headphones: the microphone now keeps listening – before, it restarted as soon as the headphones switched to their call mode and stayed silent.",
   "Live-Gespräch mit Bluetooth-Kopfhörern: Das Mikrofon startet wieder (vorher „avfaudio error -10875“).":

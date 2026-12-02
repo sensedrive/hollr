@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 99,
+    version: "0.61.11",
+    date: "02.12.2026",
+    items: [
+      { icon: "✏️", text: "Maschinen umbenennen: Rechtsklick auf den Server oben in der Seitenleiste oder unter Einstellungen › Server – der neue Name gilt auf allen deinen Geräten." },
+      { icon: "📋", text: "Bilder aus der Zwischenablage einfügen geht jetzt auch im Terminal: Hollr lädt sie auf den Server und tippt den Pfad ein (omp kann die Zwischenablage dieses Macs nicht lesen)." },
+    ],
+  },
+  {
     build: 98,
     version: "0.61.10",
     date: "01.12.2026",

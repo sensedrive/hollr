@@ -2,6 +2,7 @@
 // machine list (`hollr gate machines`); this loop writes what this app knows there, reads the union back and acts
 // on it (machinesSync.ts has the rules):
 // - a machine removed on another device later than it was paired here is removed here too;
+// - a machine renamed on another device later than it was last changed here gets that name here too;
 // - a machine this app lacks gets paired through an invite: this app asks (`request`) on every server it reaches,
 //   another device paired with that machine asks it for a one-time link and leaves it here (`invite`), this app
 //   `take`s it and pairs quietly – no dialog, no navigation;
@@ -13,9 +14,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import * as api from "./api";
 import { dictation, takeVocabulary } from "./dictation.svelte";
+import { t } from "./i18n";
 import {
-  answerKey, entryOf, missing, needsMerge, newerPrefs, REQUEST_EVERY, toAnswer, toRemove, union, type Machine,
-  type MachinesDoc, type Prefs,
+  answerKey, cleanLabel, entryOf, LABEL_MAX, missing, needsMerge, newerPrefs, REQUEST_EVERY, toAnswer, toRelabel, toRemove,
+  union, type Machine, type MachinesDoc, type Prefs,
 } from "./machinesSync";
 import { snippets } from "./snippets.svelte";
 import { loadServers } from "./store.svelte";
@@ -110,6 +112,17 @@ async function run() {
   }
   const kept = changed ? await api.servers() : servers;
 
+  // 3b. renamed elsewhere after it was last changed here: that name, at that time
+  for (const { server, label, at } of toRelabel(all, kept)) {
+    try {
+      await api.renameServer(server.id, label, at);
+      log(`${server.label} heißt auf einem anderen Gerät jetzt ${label} – hier auch`);
+      changed = true;
+    } catch (e) {
+      log(`${server.label} umbenennen: ${message(e)}`);
+    }
+  }
+
   // 4. machines this app lacks: an invite left for it → pair quietly; none → ask again (at most every 2 minutes)
   const lacking = missing(all, kept, stones);
   if (lacking.length) {
@@ -173,6 +186,16 @@ async function run() {
 function takePrefs(p: Prefs) {
   if (p.snippets && p.snippets.updatedAt > snippets.updatedAt) snippets.take(p.snippets.value, p.snippets.updatedAt);
   if (p.vocabulary && p.vocabulary.updatedAt > dictation.vocabularyUpdatedAt) takeVocabulary(p.vocabulary.value, p.vocabulary.updatedAt);
+}
+
+/** The user renames a machine here: now, on all devices (the next sync writes it – right away). Rejects with the
+ *  reason (worded) when the name is empty or too long. */
+export async function renameServer(id: string, raw: string): Promise<void> {
+  const label = cleanLabel(raw);
+  if (!label) throw new Error(raw.trim() ? t("Höchstens {n} Zeichen", { n: LABEL_MAX }) : t("Name fehlt"));
+  await api.renameServer(id, label);
+  await loadServers();
+  void syncMachines();
 }
 
 /** Starts the loop (once, from the shell); returns the stop. */

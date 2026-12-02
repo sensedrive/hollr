@@ -10,7 +10,7 @@
   import { t } from "../i18n";
   import { pushRecall } from "../drafts";
   import { applyMention, insertAt, mentionAt } from "../assist";
-  import { attach } from "../attach";
+  import { attach, pastedFiles } from "../attach";
   import { files as findFiles } from "../git";
   import { gate } from "../api";
   import { snippets } from "../snippets.svelte";
@@ -212,7 +212,7 @@
   }
 
   function onPaste(e: ClipboardEvent) {
-    const list = [...(e.clipboardData?.files ?? [])];
+    const list = pastedFiles(e.clipboardData);
     if (!list.length || !server) return;
     e.preventDefault();
     upload(list);

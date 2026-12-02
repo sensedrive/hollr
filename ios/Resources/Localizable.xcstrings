@@ -4219,6 +4219,16 @@
         }
       }
     },
+    "Maschinen umbenennen: Einstellungen › Server & Geräte, gedrückt halten oder wischen – der neue Name gilt auf allen deinen Geräten.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename machines: Settings › Servers & devices, press and hold or swipe – the new name applies on all your devices."
+          }
+        }
+      }
+    },
     "Sandcastle: Das Board bleibt nicht mehr bei „Tickets laden …“ stehen, wenn auf dem Rechner ein Ordner wie Dokumente oder ein Cloud-Laufwerk nicht antwortet – die Projektsuche überspringt ihn und ist nach höchstens 20 Sekunden fertig.": {
       "localizations": {
         "en": {
@@ -11235,6 +11245,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "The connection to the language model dropped."
+          }
+        }
+      }
+    },
+    "Umbenennen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename …"
+          }
+        }
+      }
+    },
+    "Server umbenennen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename server"
+          }
+        }
+      }
+    },
+    "Der neue Name erscheint auf all deinen Geräten (höchstens %lld Zeichen).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The new name appears on all your devices (at most %lld characters)."
           }
         }
       }

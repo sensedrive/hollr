@@ -2,7 +2,7 @@
   // The server switcher at the top of the sidebar (the spaces below it belong to the chosen server): one chip per
   // paired server with its connection, how many sessions need you there and a running live call. A click returns to
   // the session last opened on that server (else the one that needs you most, else Server-Info); ⌘⌥1…9 does the
-  // same, right-click has Server-Info, Werkzeuge and a new session there, ＋ pairs another server. Chips can be
+  // same, right-click has Server-Info, Werkzeuge, a new session there and Umbenennen, ＋ pairs another server. Chips can be
   // dragged into another order (kept per computer; ⌘⌥ follows it).
   import { untrack } from "svelte";
   import { t } from "$lib/i18n";
@@ -12,6 +12,8 @@
   import ContextMenu from "$lib/views/dashboard/ContextMenu.svelte";
   import type { MenuItem } from "$lib/views/dashboard/util";
   import LiveMark from "./LiveMark.svelte";
+  import RenameServer from "./RenameServer.svelte";
+  import type { Server } from "$lib/api";
   import Icon from "./git/Icon.svelte";
   import { currentServer } from "$lib/currentServer.svelte";
   import { sortable } from "$lib/sortable";
@@ -52,14 +54,17 @@
   }
 
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
-  function tabMenu(e: MouseEvent, id: string) {
+  let renaming = $state<{ x: number; y: number; server: Server } | null>(null);
+  function tabMenu(e: MouseEvent, s: Server) {
     e.preventDefault();
+    const id = s.id;
     menu = {
       x: e.clientX, y: e.clientY,
       items: [
         { label: t("Server-Info"), icon: "ⓘ", action: () => go({ view: "serverinfo", server: id }) },
         { label: t("Werkzeuge"), icon: "⚒", action: () => go({ view: "tools", server: id }) },
         { label: t("Neue Sitzung hier"), icon: "＋", action: () => (dialogs.newSession = { server: id }) },
+        { sep: true, label: t("Umbenennen …"), icon: "✎", action: () => (renaming = { x: e.clientX, y: e.clientY, server: s }) },
       ],
     };
   }
@@ -78,7 +83,7 @@
         {@const n = counts[s.id] ?? 0}
         <button class="tab" class:on role="tab" aria-selected={on} data-sort-id={s.id}
           title="{s.label}{err ? ` · ⚠ ${err}` : ''}{i < 9 ? ` · ${mod}${i + 1}` : ''}"
-          onclick={() => open(s.id)} oncontextmenu={(e) => tabMenu(e, s.id)}>
+          onclick={() => open(s.id)} oncontextmenu={(e) => tabMenu(e, s)}>
           <span class="conn" class:bad={!!err}></span>
           <span class="name ellipsis">{s.label}</span>
           <LiveMark server={s.id} />
@@ -92,6 +97,9 @@
 
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => (menu = null)} />
+{/if}
+{#if renaming}
+  <RenameServer server={renaming.server} x={renaming.x} y={renaming.y} onClose={() => (renaming = null)} />
 {/if}
 
 <style>
