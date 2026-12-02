@@ -3,11 +3,10 @@
  * previous answers and only then catches up with the network (no blocking spinner after the first paint).
  */
 import { api, apiKeepalive } from "./api";
-import type { BoardData, Issue, JiraBoardData, Project, QueueState, Server, Status } from "./types";
+import type { BoardData, JiraBoardData, Project, QueueState, Server, Status } from "./types";
 
-export type View = "board" | "runs" | "versions";
-/** What „Board“ shows: JIRA tickets (default) or the GitHub issues of the Werkbank. */
-export type Mode = "tickets" | "werkbank";
+/** Laufplan (default), the JIRA tickets, the lul-workr versions, and the run logs (reached from Story-Details). */
+export type View = "plan" | "tickets" | "versions" | "runs";
 
 /** What the Läufe view shows on the right: a ticket's or a run's log. */
 export interface LogSelection {
@@ -24,11 +23,8 @@ export const state = {
   /** projects of the plugin's own machine (/api/projects), the first source for the select */
   localProjects: [] as Project[],
   slug: "",
-  view: "board" as View,
+  view: "plan" as View,
   board: null as BoardData | null,
-  /** closed issues loaded with „Ältere laden“ (kept across board polls) */
-  olderClosed: [] as Issue[],
-  closedOlder: 0,
   statuses: new Map<string, Status>(),
   statusErrors: new Map<string, string>(),
   /** server id → queue file of the selected repo on that machine */
@@ -37,9 +33,8 @@ export const state = {
   selection: null as LogSelection | null,
   /** grill shown on the right of „Läufe“ instead of a log (machine + grill id); exclusive with `selection` */
   grillSel: null as { server: string; id: string } | null,
-  /** server whose start form the Läufe view should bring into view */
-  startFor: null as string | null,
-  mode: "tickets" as Mode,
+  /** machines whose gate answered „Unbekannte Operation“ for `advance` (older hollr) */
+  oldGates: new Set<string>(),
   /** JIRA tickets of the selected project with their GitHub family and drift */
   jira: null as JiraBoardData | null,
   /** no JIRA access stored on this machine (409 jira-missing) */
@@ -89,8 +84,6 @@ export const hooks = {
   /** the reload button: every source now */
   refresh: () => {},
   show: (_view: View) => {},
-  /** switches Tickets | Werkbank (and to „Board“) */
-  showMode: (_mode: Mode) => {},
   reloadJira: async (): Promise<void> => {},
   /** Tickets view + the ticket's details */
   openTicket: (_key: string) => {},
@@ -136,8 +129,8 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) flushPrefs();
 });
 
-// v3: tickets carry released.later and PRs a docs flag – older copies would break the first render
-const PREFIX = "sc.v3.";
+// v4: queue files carry run tracks – an older copy would show every machine as „hollr veraltet“ until it answers
+const PREFIX = "sc.v4.";
 
 export function cacheGet<T>(key: string): T | null {
   try {
@@ -160,7 +153,8 @@ export function cacheSet(key: string, value: unknown): void {
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-export function toast(message: string, kind: "error" | "info" = "error"): void {
+/** A short message at the bottom; `action` adds a button („Rückgängig“) and keeps it 8 s. */
+export function toast(message: string, kind: "error" | "info" = "error", action?: { label: string; run: () => unknown }): void {
   let el = document.getElementById("toast");
   if (!el) {
     el = document.createElement("div");
@@ -168,10 +162,21 @@ export function toast(message: string, kind: "error" | "info" = "error"): void {
     el.setAttribute("role", "status");
     document.body.append(el);
   }
-  el.textContent = message;
-  el.className = `show ${kind}`;
+  const box = el;
+  box.textContent = message;
+  if (action) {
+    const btn = document.createElement("button");
+    btn.className = "toast-act";
+    btn.textContent = action.label;
+    btn.addEventListener("click", () => {
+      box.classList.remove("show");
+      action.run();
+    });
+    box.append(btn);
+  }
+  box.className = `show ${kind}${action ? " has-act" : ""}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el?.classList.remove("show"), kind === "error" ? 7000 : 4000);
+  toastTimer = setTimeout(() => box.classList.remove("show"), action ? 8000 : kind === "error" ? 7000 : 4000);
 }
 
 export const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));

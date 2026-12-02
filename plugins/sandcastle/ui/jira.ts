@@ -1,6 +1,4 @@
 /** The shareable JIRA link for the team: the keys of all visible tickets as JQL, in board order. */
-import type { Token } from "./filter";
-
 export interface JiraConfig {
   baseUrl: string | null;
   projectKey: string | null;
@@ -27,6 +25,3 @@ export function jiraLink(cfg: JiraConfig, keys: (string | null | undefined)[]): 
   return { url, keys: unique };
 }
 
-/** Filter tokens that only exist on GitHub – named in the toast so nobody expects JIRA to filter by them. */
-export const githubOnly = (tokens: Token[]) =>
-  tokens.filter((t) => t.kind === "label" || t.kind === "nolabel" || t.kind === "assignee");

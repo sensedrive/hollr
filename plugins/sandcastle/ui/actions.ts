@@ -1,32 +1,46 @@
 /**
  * Changes, all optimistic: the board shows the result at once, the network catches up; a failure rolls the local
- * state back and says why. GitHub (labels, open/closed) goes to this plugin's /api, queue order and ticket flags to
- * the machine's gate (`queue-set`), JIRA (status, labels, drift) to /api/jira/* and /api/drift/apply.
+ * state back and says why. GitHub (labels, open/closed) goes to this plugin's /api, the Laufplan (each machine's
+ * queue file: tracks, flags, settings) to the machine's gate (`queue-set`, `advance`, `track-stop`), JIRA (status,
+ * labels, drift) to /api/jira/* and /api/drift/apply. Only the user's own action puts a story into a track.
  */
 import { api, sc } from "./api";
 import { derive } from "./derive";
-import { doubles, homeLane, isBusy, placeBefore, unionOrder } from "./model";
-import { errorText, hooks, laneServers, serverLabel, state, toast } from "./state";
+import {
+  applyPatch,
+  dropIndex,
+  findStory,
+  flagsPatch,
+  insertStory,
+  linkNext,
+  type MachineWrite,
+  moveBetween,
+  nextTrackId,
+  type PlanMachine,
+  type PlanTrack,
+  removeStory,
+  type TrackChange,
+  tracksPatch,
+  unlink,
+} from "./plan";
+import { currentProject, errorText, hooks, projectOn, state, toast } from "./state";
 import { openChildren } from "./tickets";
-import type { Column, Issue, JiraTicket, QueueState, TicketFlags } from "./types";
+import type { AdvanceResult, Column, Issue, JiraTicket, QueueState, RunConfig, TicketFlags } from "./types";
 
 interface Snapshot {
   issues: Issue[] | undefined;
-  older: Issue[];
   queues: Map<string, QueueState>;
   tickets: JiraTicket[] | undefined;
 }
 
 const snapshot = (): Snapshot => ({
   issues: state.board?.issues.map((i) => ({ ...i, labels: [...i.labels] })),
-  older: state.olderClosed,
-  queues: new Map([...state.queues].map(([k, v]) => [k, { order: [...v.order], tickets: { ...v.tickets } }])),
+  queues: new Map([...state.queues].map(([k, v]) => [k, { ...v, order: [...v.order], tickets: { ...v.tickets } }])),
   tickets: state.jira?.tickets.map((t) => ({ ...t, labels: [...t.labels] })),
 });
 
 function restore(s: Snapshot): void {
   if (state.board && s.issues) state.board.issues = s.issues;
-  state.olderClosed = s.older;
   state.queues = s.queues;
   if (state.jira && s.tickets) state.jira.tickets = s.tickets;
 }
@@ -47,7 +61,6 @@ export function putIssue(issue: Issue): void {
   const i = state.board.issues.findIndex((x) => x.number === issue.number);
   if (i >= 0) state.board.issues[i] = issue;
   else state.board.issues.unshift(issue);
-  state.olderClosed = state.olderClosed.filter((x) => x.number !== issue.number);
 }
 
 /** The label/state rules of src/board.ts movePlan, applied locally. */
@@ -78,37 +91,12 @@ function applyMove(issue: Issue, to: Column): void {
   issue.updatedAt = new Date().toISOString();
 }
 
-function setOrder(server: string, order: number[]): void {
-  const q = state.queues.get(server) ?? { order: [], tickets: {} };
-  state.queues.set(server, { ...q, order });
-}
-
 const unknownOp = (err: unknown) => errorText(err).includes("Unbekannte Operation");
 
-/** `queue-add` on the machine; a hollr from before that op gets the same through read + `queue-set`. */
-async function laneAdd(server: string, slug: string, add: number[]): Promise<QueueState> {
-  try {
-    return await sc.queueAdd(server, slug, add);
-  } catch (err) {
-    if (!unknownOp(err)) throw err;
-    return sc.queueSet(server, slug, { order: unionOrder((await sc.queue(server, slug)).order, add) });
-  }
-}
-
-/** `queue-remove` on the machine; a hollr from before that op gets the same through read + `queue-set`. */
-async function laneRemove(server: string, slug: string, remove: number[]): Promise<QueueState> {
-  try {
-    return await sc.queueRemove(server, slug, remove);
-  } catch (err) {
-    if (!unknownOp(err)) throw err;
-    return sc.queueSet(server, slug, { order: (await sc.queue(server, slug)).order.filter((n) => !remove.includes(n)) });
-  }
-}
-
 /** Runs a queue file write and keeps its answer; failures name the machine. */
-async function laneWrite(server: string, slug: string, write: () => Promise<QueueState>): Promise<void> {
+async function machineWrite(server: string, slug: string, write: () => Promise<QueueState>): Promise<void> {
   const q = await write().catch((err) => {
-    throw new Error(`Warteschlange auf ${serverLabel(server)}: ${errorText(err)}`);
+    throw new Error(`Laufplan auf ${state.servers.find((s) => s.id === server)?.label ?? server}: ${errorText(err)}`);
   });
   if (slug === state.slug) state.queues.set(server, q);
 }
@@ -135,82 +123,18 @@ async function optimistic(apply: () => void, remote: () => Promise<void>): Promi
   }
 }
 
-/**
- * Moves a ticket to a column; `lane` = the machine for the Sandcastle column, `before` = position in its queue.
- * Between lanes only while queued – the board checks that before calling. Into the queue the lane's file comes
- * before the label (a board that sees the label finds the ticket in a lane and doesn't adopt it into its first
- * lane), out of it the label first; the target file before the source file, so a failure never leaves it in none.
- */
-export function moveTicket(n: number, to: Column, lane: string | null = null, before: number | null = null): Promise<boolean> {
-  const d = derive();
-  const issue = d.issues.get(n);
-  if (!issue || !d.project) return Promise.resolve(false);
-  const from = d.laneOf.get(n) ?? null;
-  const wasQueued = issue.labels.includes(d.project.labels.queue) && issue.state === "open";
-  const columnChanges = !(to === "queue" && wasQueued);
+/** Labels by hand (GitHub only – a label never puts an issue into a track). */
+export function editLabels(n: number, add: string[], remove: string[]): Promise<boolean> {
+  const issue = derive().issues.get(n);
+  if (!issue) return Promise.resolve(false);
   const slug = state.slug;
-  // the old lane loses it (if its file names it), the target lane gets it at the drop position
-  const source = from && from !== lane && state.queues.get(from)?.order.includes(n) ? from : null;
-  // write the visible (effective) order so the file states exactly what the lane shows
-  const target = to === "queue" && lane ? placeBefore(d.lanes.find((l) => l.server.id === lane)?.order ?? [], n, before) : null;
-  const relabel = async () => {
-    if (!columnChanges) return;
-    const { issue: fresh } = await api<{ issue: Issue }>("/api/move", { slug, n, to });
-    putIssue(fresh);
-  };
-  return optimistic(
-    () => {
-      if (columnChanges) applyMove(issue, to);
-      if (lane && target) setOrder(lane, target);
-      if (source) setOrder(source, (state.queues.get(source)?.order ?? []).filter((x) => x !== n));
-    },
-    async () => {
-      if (lane && target) await laneWrite(lane, slug, () => sc.queueSet(lane, slug, { order: target }));
-      else await relabel();
-      if (source) await laneWrite(source, slug, () => laneRemove(source, slug, [n]));
-      if (target) await relabel();
-    },
-  );
-}
-
-/** Test flags of one ticket on one machine's queue file. */
-export function setFlags(server: string, n: number, flags: TicketFlags): Promise<boolean> {
-  const slug = state.slug;
-  const tickets = { ...(state.queues.get(server)?.tickets ?? {}), [String(n)]: flags };
-  return optimistic(
-    () => {
-      const q = state.queues.get(server) ?? { order: [], tickets: {} };
-      state.queues.set(server, { ...q, tickets });
-    },
-    async () => {
-      const q = await sc.queueSet(server, slug, { tickets });
-      if (slug === state.slug) state.queues.set(server, q);
-    },
-  );
-}
-
-/**
- * Labels by hand. The queue label keeps the machines' files in step: added, the ticket goes to the end of the first
- * online lane's file (file before label) unless a lane names it already; removed, it leaves its lane (label first).
- */
-export async function editLabels(n: number, add: string[], remove: string[]): Promise<boolean> {
-  const d = derive();
-  const issue = d.issues.get(n);
-  if (!issue || !d.project) return false;
-  const slug = state.slug;
-  const queueLabel = d.project.labels.queue;
-  const named = laneServers().some((s) => state.queues.get(s.id)?.order.includes(n));
-  const home = add.includes(queueLabel) && !named ? homeLane(laneServers())?.id : undefined;
-  const server = remove.includes(queueLabel) ? d.laneOf.get(n) : undefined;
   return optimistic(
     () => {
       issue.labels = [...issue.labels.filter((l) => !remove.includes(l)), ...add.filter((l) => !issue.labels.includes(l))];
     },
     async () => {
-      if (home) await laneWrite(home, slug, () => laneAdd(home, slug, [n]));
       const { issue: fresh } = await api<{ issue: Issue }>("/api/labels", { slug, n, add, remove });
       putIssue(fresh);
-      if (server && state.queues.get(server)?.order.includes(n)) await laneWrite(server, slug, () => laneRemove(server, slug, [n]));
     },
   );
 }
@@ -235,126 +159,6 @@ export function transitionTicket(key: string, to: string): Promise<boolean> {
   );
 }
 
-/**
- * Queues every open child of a ticket on one machine (story and grill ticket are never built): they get the queue
- * label and go to the end of that machine's queue in child order; children waiting on another machine move over,
- * children another machine is already working on stay there. Files first (target, then the old lanes), labels last
- * – as in `moveTicket`.
- */
-export function queueChildren(key: string, server: string): Promise<boolean> {
-  const t = ticketOf(key);
-  const d = derive();
-  if (!t || !d.project) return Promise.resolve(false);
-  const queueLabel = d.project.labels.queue;
-  const children = openChildren(t)
-    .map((n) => d.issues.get(n))
-    .filter((i): i is Issue => !!i && i.state === "open");
-  const movable = children.filter((i) => {
-    const from = d.laneOf.get(i.number);
-    const phase = d.runs.get(i.number)?.issue.phase;
-    return !from || from === server || !phase || phase === "queued";
-  });
-  if (!movable.length) {
-    toast(children.length ? `${key}: alle Kinder laufen schon auf einem anderen Rechner.` : `${key} hat keine offenen Kinder auf GitHub – erst grillen.`, "info");
-    return Promise.resolve(false);
-  }
-  const slug = state.slug;
-  const ns = movable.map((i) => i.number);
-  const sources = new Map<string, number[]>();
-  for (const n of ns) {
-    const from = d.laneOf.get(n);
-    if (from && from !== server && state.queues.get(from)?.order.includes(n)) sources.set(from, [...(sources.get(from) ?? []), n]);
-  }
-  let target = d.lanes.find((l) => l.server.id === server)?.order ?? [];
-  for (const n of ns) if (!target.includes(n)) target = placeBefore(target, n, null);
-  const relabel = movable.filter((i) => !i.labels.includes(queueLabel));
-  return optimistic(
-    () => {
-      for (const i of relabel) applyMove(i, "queue");
-      setOrder(server, target);
-      for (const [s, gone] of sources) setOrder(s, (state.queues.get(s)?.order ?? []).filter((x) => !gone.includes(x)));
-    },
-    async () => {
-      await laneWrite(server, slug, () => sc.queueSet(server, slug, { order: target }));
-      await Promise.all([...sources].map(([s, gone]) => laneWrite(s, slug, () => laneRemove(s, slug, gone))));
-      for (const i of relabel) {
-        const { issue: fresh } = await api<{ issue: Issue }>("/api/move", { slug, n: i.number, to: "queue" });
-        putIssue(fresh);
-      }
-    },
-  );
-}
-
-/** Writes one machine's queue order as the dock shows it (whole tickets moved up or down). */
-export function setLaneOrder(server: string, order: number[]): Promise<boolean> {
-  const slug = state.slug;
-  return optimistic(
-    () => setOrder(server, order),
-    async () => {
-      const q = await sc.queueSet(server, slug, { order });
-      if (slug === state.slug) state.queues.set(server, q);
-    },
-  );
-}
-
-let adopting = false;
-/** after a failed adoption: no new try before (a broken gate would otherwise be asked every second) */
-let adoptRetryAt = 0;
-
-/**
- * Gives queued tickets named in no machine's queue file a lane: appends them to the first online lane's file
- * (`derive().adopt`), as the board already shows them – only then does that machine's loop run them. The files
- * are read again right before (another board may have placed them since the last poll) and after (a board on
- * another plugin host, with another first lane, may have adopted them at the same moment: `doubles`).
- */
-export async function adoptLanes(): Promise<void> {
-  if (adopting || busy || Date.now() < adoptRetryAt || !derive().adopt) return;
-  const slug = state.slug;
-  const online = laneServers().filter((s) => s.online);
-  const readAll = (servers: typeof online) => Promise.all(servers.map(async (s) => ({ server: s.id, q: await sc.queue(s.id, slug) })));
-  adopting = true;
-  busy++;
-  try {
-    for (const { server, q } of await readAll(online)) if (slug === state.slug) state.queues.set(server, q);
-    const plan = slug === state.slug ? derive().adopt : null;
-    if (!plan) return;
-    await laneWrite(plan.server, slug, () => laneAdd(plan.server, slug, plan.add));
-    const files = await readAll(online);
-    const host = (id: string) => state.statuses.get(id)?.machine.host ?? id;
-    const extra = doubles(
-      plan.add,
-      files.map(({ server, q }) => ({ server, host: host(server), order: q.order })),
-    );
-    for (const [server, ns] of extra) await laneWrite(server, slug, () => laneRemove(server, slug, ns));
-  } catch (err) {
-    adoptRetryAt = Date.now() + 60_000;
-    toast(errorText(err));
-  } finally {
-    adopting = false;
-    busy--;
-    hooks.render();
-  }
-}
-
-/** „Aus dem Lauf nehmen“: the ticket's waiting issues lose the queue label, then leave the machine's queue. */
-export function takeOutOfLane(server: string, ns: number[]): Promise<boolean> {
-  const d = derive();
-  const issues = ns.map((n) => d.issues.get(n)).filter((i): i is Issue => !!i);
-  const slug = state.slug;
-  return optimistic(
-    () => {
-      for (const i of issues) applyMove(i, "backlog");
-      setOrder(server, (state.queues.get(server)?.order ?? []).filter((n) => !ns.includes(n)));
-    },
-    async () => {
-      for (const i of issues) {
-        const { issue: fresh } = await api<{ issue: Issue }>("/api/move", { slug, n: i.number, to: "backlog" });
-        putIssue(fresh);
-      }
-      await laneWrite(server, slug, () => laneRemove(server, slug, ns));
-    },
-  );
-}
 
 /** Labels on the JIRA ticket; the server takes a label written here off the ticket's GitHub issues. */
 export function editTicketLabels(key: string, add: string[], remove: string[]): Promise<boolean> {
@@ -397,5 +201,232 @@ export async function applyTicketDrift(key: string): Promise<boolean> {
   }
 }
 
-/** Whether any open child of the ticket is being built right now (the card is not moved between lanes then). */
-export const ticketBusy = (t: JiraTicket) => openChildren(t).some((n) => isBusy(derive().runs.get(n)?.issue.phase));
+// ---- Laufplan
+
+/**
+ * Queue files of one or two machines (target first: a failure in between leaves a story on both, never on none) and
+ * the queue label of the issues: into the plan the files come before the label, out of it the label first.
+ */
+function planWrite(writes: MachineWrite[], labelIn: Issue[] = [], labelOut: Issue[] = []): Promise<boolean> {
+  const slug = state.slug;
+  const move = async (i: Issue, to: Column) => putIssue((await api<{ issue: Issue }>("/api/move", { slug, n: i.number, to })).issue);
+  return optimistic(
+    () => {
+      for (const w of writes) state.queues.set(w.server, applyPatch(state.queues.get(w.server), w.patch));
+      for (const i of labelIn) applyMove(i, "queue");
+      for (const i of labelOut) applyMove(i, "backlog");
+    },
+    async () => {
+      for (const i of labelOut) await move(i, "backlog");
+      for (const w of writes) await machineWrite(w.server, slug, () => sc.queueSet(w.server, slug, w.patch));
+      for (const i of labelIn) await move(i, "queue");
+    },
+  );
+}
+
+function find(server: string, track: string): { machine: PlanMachine; track: PlanTrack } | null {
+  const machine = derive().plan.find((m) => m.server.id === server);
+  const t = machine?.tracks.find((x) => x.id === track);
+  return machine && t ? { machine, track: t } : null;
+}
+
+/** Writes one machine's tracks with some of them changed. */
+const writeTracks = (m: PlanMachine, changes: Record<string, TrackChange>, opts?: { drop?: string; add?: string }) =>
+  planWrite([{ server: m.server.id, patch: { tracks: tracksPatch(m, changes, opts) } }]);
+
+/** Why nothing can be planned on the machine now, null when it can. */
+function blocked(m: PlanMachine): string | null {
+  const project = currentProject()?.name ?? "Das Projekt";
+  if (m.state === "setup") return `Erst ${project} auf ${m.server.label} einrichten.`;
+  if (m.old) return `hollr auf ${m.server.label} aktualisieren – erst dann lassen sich dort Spuren planen.`;
+  return null;
+}
+
+/** The settings a start uses: the machine's own (queue file), else the project's defaults. */
+export function runConfigOf(server: string): RunConfig {
+  const p = projectOn(server) ?? currentProject();
+  return state.queues.get(server)?.config ?? { agent: p?.defaults.agent ?? "", parallel: p?.defaults.parallel ?? 1, test: "none", split: "batch" };
+}
+
+/**
+ * Starts the track's next segment (`advance`). A hollr from before that op starts nothing: its tracks say „hollr
+ * aktualisieren“ from then on. Null when the call failed (the toast says why).
+ */
+export async function advanceTrack(server: string, track: string, force = false): Promise<AdvanceResult | null> {
+  const slug = state.slug;
+  const label = state.servers.find((s) => s.id === server)?.label ?? server;
+  busy++;
+  try {
+    const r = await sc.advance(server, slug, track, force);
+    if (!r.started && r.reason && r.reason !== "leer")
+      toast(r.reason === "busy" ? `Auf dieser Spur von ${label} läuft schon ein Lauf.` : `${label}: ${r.reason}`, "info");
+    return r;
+  } catch (err) {
+    if (unknownOp(err)) {
+      state.oldGates.add(server);
+      toast(`hollr auf ${label} aktualisieren – diese Version startet keine Spuren.`);
+    } else toast(`${label}: ${errorText(err)}`);
+    return null;
+  } finally {
+    busy--;
+    await Promise.all([hooks.reloadStatus(), hooks.reloadQueues()]);
+  }
+}
+
+/** A story dropped on a free track starts right away; „Rückgängig“ (8 s) stops it and puts it back to „Bereit“. */
+async function startNow(server: string, track: string, key: string): Promise<void> {
+  const r = await advanceTrack(server, track);
+  if (!r?.started) return;
+  const label = state.servers.find((s) => s.id === server)?.label ?? server;
+  toast(`${key} startet auf ${label}`, "info", { label: "Rückgängig", run: () => undoStart(server, track, key) });
+}
+
+async function undoStart(server: string, track: string, key: string): Promise<void> {
+  try {
+    await sc.trackStop(server, state.slug, track);
+  } catch (err) {
+    toast(errorText(err));
+    return;
+  }
+  await hooks.reloadStatus();
+  const hit = find(server, track);
+  if (!hit) return;
+  // the stopped run's segment is waiting again (no live run): take the story out
+  await removeFromPlan(server, track, key);
+}
+
+/**
+ * A story onto a track before story `before` (null: the end): its open children not planned yet as their own
+ * segment, with the queue label. On a free track it starts at once.
+ */
+export async function planStory(key: string, server: string, track: string, before: string | null = null): Promise<boolean> {
+  const d = derive();
+  const hit = find(server, track);
+  const t = ticketOf(key);
+  if (!hit || !d.project) return false;
+  const why = blocked(hit.machine);
+  if (why) {
+    toast(why, "info");
+    return false;
+  }
+  const ns = t ? openChildren(t).filter((n) => !d.trackOf.has(n)) : [];
+  if (!ns.length) {
+    toast(t?.family.children.length ? `${key} ist schon eingeplant.` : `${key} hat keine offenen Kinder auf GitHub – erst grillen.`, "info");
+    return false;
+  }
+  const free = hit.track.state === "free";
+  const segs = insertStory(hit.track.segments, { key, ns, title: t?.summary ?? key }, dropIndex(hit.track.segments, before));
+  const queue = d.project.labels.queue;
+  const relabel = ns.map((n) => d.issues.get(n)).filter((i): i is Issue => !!i && !i.labels.includes(queue));
+  if (!(await planWrite([{ server, patch: { tracks: tracksPatch(hit.machine, { [track]: { segments: segs } }) } }], relabel))) return false;
+  if (free) await startNow(server, track, key);
+  return true;
+}
+
+export interface TrackRef {
+  server: string;
+  track: string;
+}
+
+/** A waiting story to another place on its track or onto any other track (its test flags move along). */
+export async function moveStoryTo(key: string, from: TrackRef, to: TrackRef, before: string | null): Promise<boolean> {
+  const source = find(from.server, from.track);
+  const target = find(to.server, to.track);
+  if (!source || !target) return false;
+  const why = blocked(target.machine);
+  if (why) {
+    toast(why, "info");
+    return false;
+  }
+  const writes = moveBetween({ machine: source.machine, track: from.track }, { machine: target.machine, track: to.track }, key, before);
+  if (!writes) return false;
+  const free = (to.server !== from.server || to.track !== from.track) && target.track.state === "free";
+  const ok = await planWrite(writes);
+  if (ok && free) await startNow(to.server, to.track, key);
+  return ok;
+}
+
+/** „＋ Weitere Spur“: a new empty track on the machine; its id. */
+export async function addTrack(server: string): Promise<string | null> {
+  const m = derive().plan.find((x) => x.server.id === server);
+  if (!m) return null;
+  const why = blocked(m);
+  if (why) {
+    toast(why, "info");
+    return null;
+  }
+  const id = nextTrackId(m);
+  return (await writeTracks(m, {}, { add: id })) ? id : null;
+}
+
+/** „Auf andere Spur › Neue Spur auf …“: a new track on that machine with the story in it. */
+export async function moveToNewTrack(key: string, from: TrackRef, server: string): Promise<boolean> {
+  const id = await addTrack(server);
+  return id !== null && moveStoryTo(key, from, { server, track: id }, null);
+}
+
+/** „Spur entfernen“: an empty, idle extra track goes away. */
+export function removeTrack(server: string, track: string): Promise<boolean> {
+  const hit = find(server, track);
+  if (!hit || hit.track.segments.length || hit.track.run) return Promise.resolve(false);
+  return writeTracks(hit.machine, {}, { drop: track });
+}
+
+/** „Mit nächster verbinden“: one run, one PR. */
+export function linkStory(server: string, track: string, key: string): Promise<boolean> {
+  const hit = find(server, track);
+  const segs = hit && linkNext(hit.track.segments, key);
+  return hit && segs ? writeTracks(hit.machine, { [track]: { segments: segs } }) : Promise.resolve(false);
+}
+
+/** „Trennen“: every story of the group its own run again. */
+export function unlinkGroup(server: string, track: string, index: number): Promise<boolean> {
+  const hit = find(server, track);
+  const segs = hit && unlink(hit.track.segments, index);
+  return hit && segs ? writeTracks(hit.machine, { [track]: { segments: segs } }) : Promise.resolve(false);
+}
+
+/** „Aus dem Plan nehmen“: the story's waiting issues lose the queue label and leave the track (flags too). */
+export function removeFromPlan(server: string, track: string, key: string): Promise<boolean> {
+  const d = derive();
+  const hit = find(server, track);
+  const story = hit && findStory(hit.track.segments, key)?.story;
+  if (!hit || !story) return Promise.resolve(false);
+  const issues = story.ns.map((n) => d.issues.get(n)).filter((i): i is Issue => !!i);
+  const tickets = Object.fromEntries(story.ns.filter((n) => hit.machine.queue?.tickets[String(n)]).map((n) => [String(n), null]));
+  const patch = { tracks: tracksPatch(hit.machine, { [track]: { segments: removeStory(hit.track.segments, key) } }), ...(Object.keys(tickets).length ? { tickets } : {}) };
+  return planWrite([{ server, patch }], [], issues);
+}
+
+/** Testserver / Testnotiz / Video of a story (every issue of it on that machine). */
+export function setStoryFlags(server: string, ns: number[], flags: TicketFlags): Promise<boolean> {
+  return planWrite([{ server, patch: { tickets: flagsPatch(ns, flags) } }]);
+}
+
+/** „Anhalten“ (false) / „Doch weiter“ (true): whether the track starts its next segment when the run ends. */
+export function setAuto(server: string, track: string, auto: boolean): Promise<boolean> {
+  const hit = find(server, track);
+  return hit ? writeTracks(hit.machine, { [track]: { auto } }) : Promise.resolve(false);
+}
+
+/** „▷ Fortsetzen“: on again, the halt cleared, and the next segment started now (also after a failed run). */
+export async function resume(server: string, track: string): Promise<void> {
+  const hit = find(server, track);
+  if (hit && (await writeTracks(hit.machine, { [track]: { auto: true, halt: null } }))) await advanceTrack(server, track, true);
+}
+
+/** „Lauf stoppen“: Ctrl-C into the track's run. */
+export async function stopTrack(server: string, track: string): Promise<void> {
+  try {
+    await sc.trackStop(server, state.slug, track);
+    toast("Lauf gestoppt", "info");
+  } catch (err) {
+    toast(errorText(err));
+  }
+  await hooks.reloadStatus();
+}
+
+/** The machine's run settings for this project („So baut …“), from its next start on. */
+export function saveConfig(server: string, config: RunConfig): Promise<boolean> {
+  return planWrite([{ server, patch: { config } }]);
+}

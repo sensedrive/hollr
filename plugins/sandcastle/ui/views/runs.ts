@@ -1,6 +1,6 @@
 /**
- * Läufe (design v23). Left per machine one status block („Läuft seit … · project · Schritt: …“, „Wartet auf dich …“
- * or „Frei – Lauf starten“, which opens „Neuer Lauf“), the live run's tickets with phase pills and „Frühere Läufe“
+ * Läufe (design v23), reached from Story-Details „Logs“ with „‹ Laufplan“ back. Left per machine one status block
+ * („Läuft seit … · project · Schritt: …“, „Wartet auf dich …“ or „Frei“, which leads to the Laufplan), the live run's tickets with phase pills and „Frühere Läufe“
  * folded; the grills of all machines in their own folded section. Right the selected run: the waiting banner, title,
  * „Was passiert gerade“ – a plain sentence and the timeline Start → … → Bericht with the current step highlighted –
  * and its log folded below (implementer · reviewer of a ticket, planner · merger of the run), following the tail live.
@@ -15,16 +15,8 @@ import { ICON } from "../icons";
 import { since } from "../model";
 import { errorText, hooks, projectOn, serverLabel, state, toast } from "../state";
 import { blindRun, clearText, currentStation, finishedCount, loopPosition, PHASE_PILL, type Station, stepText, timeline } from "../timeline";
-import type { Grill, LogFile, Run, RunStatus, Server } from "../types";
+import type { Grill, LogFile, Run, Server } from "../types";
 import { familyOf, grillBar, grillLog, grillPill, grillReason } from "./grilling";
-import { newRunModal } from "./newrun";
-
-export const STATUS_TEXT: Record<RunStatus, string> = {
-  running: "läuft",
-  waiting: "wartet auf dich",
-  "loop-ended": "Schleife fertig – Prüfungen/PR",
-  ended: "beendet",
-};
 
 const ERROR_LINE = /\b(error|errors|fail(?:ed|ure|s)?|fehler|fehlgeschlagen|exception|panic|traceback|denied|fatal)\b|✗|✖|ERR!|exit code [1-9]|\b137\b/i;
 const MAX_TEXT = 2_000_000;
@@ -72,8 +64,11 @@ let lastSel = "null";
 /** what pre shows as plain text, so following can append instead of rewriting */
 let plain: { path: string; len: number } | null = null;
 
+/** the view with its „‹ Laufplan“ bar */
+let outer: HTMLElement | null = null;
+
 export function runsView(): HTMLElement {
-  if (root) return root;
+  if (outer) return outer;
   machinesEl = h("ul", { class: "rt-machines", "aria-label": "Maschinen und Läufe" });
   grillsEl = h("div", { class: "rt-grills-host" });
   tree = h("nav", { class: "tree", "aria-label": "Läufe je Maschine" }, machinesEl, grillsEl);
@@ -124,7 +119,8 @@ export function runsView(): HTMLElement {
   grillPane = h("div", { class: "grill-log", hidden: true });
   pane = h("section", { class: "logpane" }, runPane, grillPane, emptyPane);
   root = h("div", { class: "runs" }, tree, pane);
-  return root;
+  outer = h("div", { class: "runs-wrap" }, h("div", { class: "runs-bar" }, h("button", { class: "btn small ghost", onclick: () => hooks.show("plan") }, "‹ Laufplan"), h("b", {}, "Läufe und Logs")), root);
+  return outer;
 }
 
 // ---- small pieces
@@ -320,7 +316,7 @@ function freeBlock(s: Server): HTMLElement {
     { class: "rt-block", "data-status": "free" },
     h("p", { class: "rt-free" }, h("span", { class: "rt-dot", "aria-hidden": "true" }), "Frei – hier läuft gerade nichts"),
     projectOn(s.id)
-      ? h("button", { class: "rt-action", onclick: () => newRunModal(s.id) }, icon(ICON.play, "rt-icon"), "Lauf starten")
+      ? h("button", { class: "rt-action", onclick: () => hooks.show("plan") }, icon(ICON.play, "rt-icon"), "Im Laufplan einplanen")
       : h("p", { class: "muted small" }, "Dieses Projekt ist hier nicht ausgecheckt."),
   );
 }
@@ -738,7 +734,6 @@ function renderEmpty(): void {
   const sig = JSON.stringify([anyRun, free.map((s) => [s.id, s.label]), !!state.selection]);
   if (sig === emptySig) return;
   emptySig = sig;
-  const first = free[0];
   fill(
     emptyPane,
     icon(ICON.server, "runs-empty-icon"),
@@ -748,15 +743,14 @@ function renderEmpty(): void {
       { class: "muted" },
       anyRun
         ? "Wähle links einen Lauf, um zu sehen, was gerade passiert."
-        : `Reihe im Board Tickets in Sandcastle ein und starte danach einen Lauf${free.length ? ` auf ${free.map((s) => s.label).join(", ").replace(/, ([^,]*)$/, " oder $1")}` : ""}.`,
+        : `Zieh im Laufplan eine Story auf eine Maschine${free.length ? ` – frei sind ${free.map((s) => s.label).join(", ").replace(/, ([^,]*)$/, " und $1")}` : ""}.`,
     ),
     anyRun
       ? null
       : h(
           "div",
           { class: "btn-row" },
-          first ? h("button", { class: "btn primary", onclick: () => newRunModal(first.id) }, `Lauf auf ${first.label} starten`) : null,
-          h("button", { class: "btn", onclick: () => hooks.show("board") }, "Zum Board"),
+          h("button", { class: "btn primary", onclick: () => hooks.show("plan") }, "Zum Laufplan"),
         ),
   );
 }
@@ -797,12 +791,6 @@ export function renderRuns(): void {
   );
   reconcile(machinesEl, servers.length ? servers.map(machineEl) : [h("p", { class: "muted pad" }, "Rechner werden gesucht …")]);
   renderGrills();
-  // „Lauf starten“ from a lane of the board: the dialog, no form here any more
-  if (state.startFor) {
-    const server = state.startFor;
-    state.startFor = null;
-    newRunModal(server);
-  }
   // a new selection (e.g. a building card tapped on the board) opens the detail full screen on phones; a ticket
   // unfolds its log, a run keeps it folded
   const selKey = JSON.stringify(state.selection);

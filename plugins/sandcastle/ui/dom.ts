@@ -68,3 +68,7 @@ export async function copyText(text: string): Promise<boolean> {
     return ok;
   }
 }
+
+/** The phone layout (≤ 699 px, like the rest of the plugin). */
+export const narrowQuery = matchMedia("(max-width: 699px)");
+export const isNarrow = () => narrowQuery.matches;

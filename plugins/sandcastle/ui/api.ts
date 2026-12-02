@@ -5,10 +5,12 @@
  */
 import { reconnectPolicy } from "./reconnect";
 import type {
+  AdvanceResult,
   Grill,
   GrillMode,
   LogChunk,
   Project,
+  QueuePatch,
   QueueState,
   RunConfig,
   RunPreview,
@@ -18,7 +20,6 @@ import type {
   SetupFilePath,
   SetupJob,
   Status,
-  TicketFlags,
   ToolState,
 } from "./types";
 
@@ -263,22 +264,17 @@ export const sc = {
   log: (server: string, path: string, offset?: number) =>
     gate<LogChunk>(server, offset === undefined ? { op: "log", path } : { op: "log", path, offset }),
   queue: (server: string, slug: string) => gate<QueueState>(server, { op: "queue", slug }),
-  /** `tickets`: flags per issue; null removes an issue's flags */
-  queueSet: (server: string, slug: string, patch: { order?: number[]; tickets?: Record<string, TicketFlags | null> }) =>
-    gate<QueueState>(server, { op: "queue-set", slug, ...patch }),
-  /** appends the numbers the machine's order lacks, on the stored file (merges with other boards' writes) */
-  queueAdd: (server: string, slug: string, add: number[]) => gate<QueueState>(server, { op: "queue-add", slug, add }),
-  /** takes numbers out of the machine's order, on the stored file */
-  queueRemove: (server: string, slug: string, remove: number[]) => gate<QueueState>(server, { op: "queue-remove", slug, remove }),
-  /** `tickets`: issue numbers put at the front of the queue before the run starts */
-  start: (server: string, slug: string, config: RunConfig, tickets: number[] = []) =>
-    gate<{ pane: string | null }>(server, tickets.length ? { op: "start", slug, config, tickets } : { op: "start", slug, config }, 60_000),
+  /** each given field replaces the stored one; `tickets` merges (null removes an issue's flags) */
+  queueSet: (server: string, slug: string, patch: QueuePatch) => gate<QueueState>(server, { op: "queue-set", slug, ...patch }),
+  /** starts the track's next segment (`force`: also after a failed run); an older hollr answers „Unbekannte Operation“ */
+  advance: (server: string, slug: string, track: string, force = false) =>
+    gate<AdvanceResult>(server, force ? { op: "advance", slug, track, force: true } : { op: "advance", slug, track }, 60_000),
+  /** Ctrl-C into the track's run, its lock ends „gestoppt“ */
+  trackStop: (server: string, slug: string, track: string) => gate(server, { op: "track-stop", slug, track }),
   /** the exact skill line `start` would send with the same arguments – starts and writes nothing */
   preview: (server: string, slug: string, config: RunConfig, tickets: number[] = []) =>
     gate<RunPreview>(server, tickets.length ? { op: "preview", slug, config, tickets } : { op: "preview", slug, config }, 60_000),
   release: (server: string) => gate(server, { op: "release" }),
-  /** Ctrl-C into the run's session, then frees the lock */
-  stop: (server: string) => gate(server, { op: "stop" }),
   /** `note`: why the main checkout stayed behind its upstream (the grill reads the old state) */
   grillStart: (server: string, slug: string, g: { n: number; key: string | null; mode: GrillMode; advisor: string | null }) =>
     gate<{ grill: Grill; note?: string }>(server, { op: "grill-start", slug, ...g }, 120_000),

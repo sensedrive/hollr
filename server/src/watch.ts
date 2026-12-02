@@ -6,7 +6,7 @@
 import { existsSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import { execHerdr, Herdr, type TreeWorkspace } from "./herdr";
+import { type Agent, execHerdr, Herdr, type TreeWorkspace } from "./herdr";
 import { log } from "./log";
 import { hostKeyFingerprint } from "./pairing";
 import { describeProgress, planActivity, START_AFTER_MS, type Track, UPDATE_EVERY_MS } from "./activity";
@@ -14,6 +14,7 @@ import { type Notice, pushConfig, pushDevices, sendActivity, sendNotice } from "
 import { usageLimits } from "./spaces";
 import { paneTimeline } from "./claudelog";
 import { prune, UsageRecorder } from "./usagehistory";
+import { autopilot } from "./sandcastle";
 
 interface Seen {
   status: string;
@@ -28,6 +29,8 @@ const POLL_MS = 2000;
 const MIN_WORK_MS = 5000;
 /** idle must hold this long (omp flips to idle between some steps) */
 const CONFIRM_MS = 3500;
+/** how often the Sandcastle autopilot looks for a lane to move on */
+const AUTOPILOT_MS = 30_000;
 
 const isIdle = (s: string) => s === "idle" || s === "done";
 
@@ -160,6 +163,27 @@ function labels(
   return { tab: pane, workspace: "", agent: "Agent" };
 }
 
+/**
+ * Sandcastle autopilot: starts the next segment of tracks with „weiter“ (`auto`) whose run has ended – at most one
+ * start per step. In the background – a start takes a while and must not hold up notifications; never throws.
+ */
+function stepAutopilot(agents: Agent[], busy: { on: boolean }) {
+  if (busy.on) return;
+  busy.on = true;
+  autopilot({ agents })
+    .then((done) => {
+      for (const { slug, track, result } of done)
+        if (result.started)
+          log("watch", `autopilot ${slug} Spur ${track}: gestartet (${result.pane})`);
+        else if (result.reason !== "busy" && result.reason !== "leer")
+          log("watch", `autopilot ${slug} Spur ${track}: angehalten – ${result.reason}`);
+    })
+    .catch((err) => log("watch", `autopilot failed: ${err instanceof Error ? err.message : err}`))
+    .finally(() => {
+      busy.on = false;
+    });
+}
+
 export async function runWatch(): Promise<number> {
   const herdr = new Herdr();
   const seen = new Map<string, Seen>();
@@ -173,6 +197,8 @@ export async function runWatch(): Promise<number> {
   const recorder = new UsageRecorder();
   const tracks = new Map<string, Track & { readAt: number }>();
   let nextLimits = 0;
+  let nextAutopilot = 0;
+  const autopiloting = { on: false };
   prune();
   let stopping = false;
   for (const sig of ["SIGTERM", "SIGINT"] as const)
@@ -188,6 +214,10 @@ export async function runWatch(): Promise<number> {
         usageLimits()
           .then((u) => recorder.recordLimits(u.limits))
           .catch(() => {});
+      }
+      if (Date.now() >= nextAutopilot) {
+        nextAutopilot = Date.now() + AUTOPILOT_MS;
+        stepAutopilot(agents, autopiloting);
       }
       const events = diffStates(seen, agents, Date.now());
       if (events.length && pushConfig() && pushDevices().length) {

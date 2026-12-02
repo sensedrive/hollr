@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkSummary, copyRows, nextStep, queueMove, sizeText, switchBlocked, switchTargets } from "./machine";
+import { checkSummary, copyRows, nextStep, sizeText, switchTargets } from "./machine";
 import type { CheckItem, Run, Server, SetupCheck, SetupFileInfo, Status } from "./types";
 
 const server = (id: string, online = true): Server => ({ id, label: id, self: id === "mac", online });
@@ -22,22 +22,6 @@ describe("switch targets", () => {
     ]);
   });
 
-  test("the source can't switch while it runs or with an empty queue", () => {
-    expect(switchBlocked(running, 6)).toContain("Lauf");
-    expect(switchBlocked({ ...idle, lock: { project: "ilims" } as Status["lock"] }, 6)).toContain("Lauf");
-    expect(switchBlocked(idle, 0)).toBe("Die Warteschlange ist leer – es gibt nichts umzuziehen.");
-    expect(switchBlocked(undefined, 2)).toBeNull();
-  });
-});
-
-describe("queue move", () => {
-  test("appended in source order behind the target's lane; flags move along, the source empties", () => {
-    const flags = { deploy: true, testnote: false, video: false };
-    const m = queueMove([354, 352, 355], { order: [352, 354, 355, 9], tickets: { "352": flags } }, [700, 355]);
-    expect(m.target).toEqual({ order: [700, 355, 354, 352], tickets: { "352": flags } });
-    expect(m.source).toEqual({ order: [9], tickets: { "352": null } });
-    expect(queueMove([1, 2], undefined, []).source).toEqual({ order: [], tickets: {} });
-  });
 });
 
 describe("setup steps", () => {

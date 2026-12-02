@@ -3,8 +3,8 @@
  * mouse (pointer events, 5 px threshold) and touch (long press 350 ms, moving 8 px before that scrolls instead).
  * Cards carry `data-card="<n>"`, targets `data-column="<key>"`, a target's card list `data-list`.
  * A drop calls `onDrop(id, key, before)` with the card ids (`data-card`); `before` is the drop position in ordered
- * targets (null = end / unordered).
- * Esc or letting go outside a target cancels; the click after a drag is swallowed (cf. desktop/src/lib/sortable.ts).
+ * targets (null = end / unordered). A touch long press let go without moving calls `onHold(id)` instead (the card's
+ * menu). Esc or letting go outside a target cancels; the click after a drag is swallowed (cf. desktop/src/lib/sortable.ts).
  */
 
 export interface DragOptions {
@@ -14,6 +14,10 @@ export interface DragOptions {
   ordered(key: string): boolean;
   /** what scrolls sideways near the screen edges (default: root) */
   scroller?: HTMLElement;
+  /** text on the position line („wird Nr. 2“) */
+  lineLabel?(key: string, before: string | null): string;
+  /** touch: long press released in place */
+  onHold?(id: string): void;
 }
 
 interface Active {
@@ -43,17 +47,20 @@ export function enableDrag(root: HTMLElement, opts: DragOptions): () => void {
 
   const columnOf = (el: Element | null) => el?.closest<HTMLElement>("[data-column]") ?? null;
 
-  function start(card: HTMLElement, x: number, y: number) {
+  /** `touch`: the card hangs smaller below the finger, so what it is held over (a phone's track card) stays visible */
+  function start(card: HTMLElement, x: number, y: number, touch = false) {
     const from = columnOf(card)?.dataset.column;
     if (!from) return;
     const rect = card.getBoundingClientRect();
     const clone = card.cloneNode(true) as HTMLElement;
     clone.classList.add("drag-clone");
-    clone.style.width = `${rect.width}px`;
+    clone.style.width = `${touch ? Math.min(rect.width, 260) : rect.width}px`;
     document.body.append(clone);
     card.classList.add("drag-source");
     document.body.classList.add("is-dragging");
-    active = { id: card.dataset.card ?? "", card, clone, from, dx: x - rect.left, dy: y - rect.top, x, y, target: null, before: null, frame: 0 };
+    const dx = touch ? Math.min(x - rect.left, 40) : x - rect.left;
+    const dy = touch ? -18 : y - rect.top;
+    active = { id: card.dataset.card ?? "", card, clone, from, dx, dy, x, y, target: null, before: null, frame: 0 };
     move(x, y);
     active.frame = requestAnimationFrame(autoscroll);
   }
@@ -80,8 +87,11 @@ export function enableDrag(root: HTMLElement, opts: DragOptions): () => void {
         return r.top + r.height / 2 > y;
       });
       active.before = next?.dataset.card ?? null;
-      if (next) list.insertBefore(line, next);
-      else list.append(line);
+      line.dataset.label = opts.lineLabel?.(col.dataset.column, active.before) ?? "";
+      // cards can sit deeper than the list (a track's numbered rows, linked groups): the line goes before the row
+      let row: HTMLElement | null = next ?? null;
+      while (row && row.parentElement !== list) row = row.parentElement;
+      list.insertBefore(line, row);
     }
   }
 
@@ -168,7 +178,7 @@ export function enableDrag(root: HTMLElement, opts: DragOptions): () => void {
     let ly = sy;
     const timer = setTimeout(() => {
       navigator.vibrate?.(10);
-      start(card, lx, ly);
+      start(card, lx, ly, true);
     }, 350);
     const onMove = (ev: TouchEvent) => {
       const p = ev.touches[0];
@@ -184,7 +194,10 @@ export function enableDrag(root: HTMLElement, opts: DragOptions): () => void {
       cleanup();
       if (active) {
         ev.preventDefault();
-        end(ev.type === "touchend");
+        const held = !!opts.onHold && Math.hypot(lx - sx, ly - sy) < 8;
+        const id = active.id;
+        end(ev.type === "touchend" && !held);
+        if (held && ev.type === "touchend") opts.onHold?.(id);
       }
     };
     function cleanup() {

@@ -1,0 +1,255 @@
+import { describe, expect, test } from "bun:test";
+import {
+  applyPatch,
+  dropIndex,
+  fileSegments,
+  linkNext,
+  moveBetween,
+  moveStory,
+  nextKey,
+  nextTrackId,
+  type PlanInput,
+  type PlanMachine,
+  planMachines,
+  plannedIssues,
+  readyLists,
+  removeStory,
+  storyPlaces,
+  trackName,
+  tracksPatch,
+  unlink,
+} from "./plan";
+import type { Issue, JiraTicket, QueueState, Run, Server, Status, Track } from "./types";
+
+const server = (id: string, online = true): Server => ({ id, label: id, self: id === "workr", online });
+const issue = (n: number, state: "open" | "closed" = "open", parent: number | null = null): Pick<Issue, "number" | "state" | "title" | "parent" | "jira"> => ({
+  number: n,
+  state,
+  title: `Issue ${n}`,
+  parent,
+  jira: null,
+});
+const ticket = (key: string, children: number[], extra: Partial<JiraTicket> = {}) =>
+  ({
+    key,
+    summary: `Story ${key}`,
+    status: "Selected",
+    category: "new",
+    family: { children: children.map((n) => ({ n, title: "", state: n === 411 ? "closed" : "open", labels: [] })) },
+    ...extra,
+  }) as JiraTicket;
+
+const tickets = [ticket("T-412", [411, 421, 422]), ticket("T-413", [431, 432]), ticket("T-414", [441]), ticket("T-419", [451]), ticket("T-421", [461, 462])];
+const issues = new Map([411, 421, 422, 431, 432, 441, 451, 461, 462, 999].map((n) => [n, issue(n, n === 411 ? "closed" : "open", n === 999 ? 900 : null)]));
+issues.set(900, { ...issue(900), title: "Story ohne Ticket" });
+
+const ri = (n: number, phase: Run["issues"][number]["phase"]) => ({ n, title: null, phase, reason: null, logs: [], flags: null });
+const run = (list: Run["issues"], track: string | null, status: Run["status"] = "running"): Run =>
+  ({ id: `r${track}`, slug: "o/r", project: "tendr", status, startedAt: "2026-12-02T10:00:00Z", endedAt: null, source: "hollr", issues: list, ...(track ? { track: { slug: "o/r", id: track } } : {}) }) as Run;
+const statusOf = (runs: Run[]): Status => ({ machine: { host: "h" }, runs, lock: null, tracks: [] });
+const track = (id: string, segments: number[][], extra: Partial<Track> = {}): Track => ({ id, segments, auto: true, halt: null, ran: null, ...extra });
+const q = (tracks: Track[], extra: Partial<QueueState> = {}): QueueState => ({ order: [], tickets: {}, config: null, tracks, ...extra });
+
+function input(over: Partial<PlanInput> = {}): PlanInput {
+  return {
+    slug: "o/r",
+    servers: [server("workr"), server("mac"), server("build", false), server("new")],
+    checkout: (id) => id !== "new",
+    known: () => true,
+    statuses: new Map(),
+    queues: new Map(),
+    issues,
+    tickets,
+    ...over,
+  };
+}
+
+const keys = (m: PlanMachine | undefined, i = 0) => m?.tracks[i]?.segments.map((s) => s.stories.map((x) => x.key));
+
+describe("planMachines", () => {
+  const machines = planMachines(
+    input({
+      statuses: new Map([["workr", statusOf([run([ri(421, "building"), ri(422, "queued")], "1"), run([ri(451, "building")], "2")])]]),
+      queues: new Map([["workr", q([track("1", [[421, 422], [431, 432, 441]]), track("2", [[451], [461, 462]])])]]),
+    }),
+  );
+  const w = machines[0];
+
+  test("two tracks on one machine, each with its own running segment, then the waiting ones", () => {
+    expect(w?.tracks.map((t) => [t.id, t.state])).toEqual([
+      ["1", "running"],
+      ["2", "running"],
+    ]);
+    expect(keys(w, 0)).toEqual([["T-412"], ["T-413", "T-414"]]);
+    expect(keys(w, 1)).toEqual([["T-419"], ["T-421"]]);
+    expect(w?.tracks[0]?.segments.map((s) => s.started)).toEqual([true, false]);
+    expect(w?.tracks[0]?.segments[0]?.stories[0]).toMatchObject({ children: [411, 421, 422], merged: 1, locked: true, phase: "building" });
+    expect(trackName(w as PlanMachine, w?.tracks[1] as PlanMachine["tracks"][number])).toBe("workr · Spur 2");
+  });
+
+  test("states of the other machines: an implicit free track, offline, setup", () => {
+    expect(machines.map((m) => [m.server.id, m.state, m.tracks.map((t) => [t.id, t.state, t.stored])])).toEqual([
+      ["workr", "ok", [["1", "running", true], ["2", "running", true]]],
+      ["mac", "ok", [["1", "free", false]]],
+      ["build", "offline", [["1", "offline", false]]],
+      ["new", "setup", [["1", "setup", false]]],
+    ]);
+  });
+
+  test("paused and halted tracks with waiting stories; an older gate is old", () => {
+    const [m] = planMachines(input({ queues: new Map([["workr", q([track("1", [[451]], { auto: false }), track("2", [[441]], { halt: { reason: "abgebrochen", at: "x" } })])]]) }));
+    expect(m?.tracks.map((t) => t.state)).toEqual(["paused", "halted"]);
+    const [o] = planMachines(input({ queues: new Map([["workr", { order: [451], tickets: {} }]]) }));
+    expect([o?.old, o?.tracks[0]?.state, keys(o)]).toEqual([true, "old", [["T-419"]]]);
+  });
+
+  test("a legacy order shows as track 1 with one segment per story; it is written once something changes", () => {
+    const [m] = planMachines(input({ queues: new Map([["workr", q([], { order: [431, 441, 432, 451] })]]) }));
+    expect(keys(m)).toEqual([["T-413"], ["T-414"], ["T-419"]]);
+    expect(m?.tracks[0]?.stored).toBe(false);
+    expect(tracksPatch(m as PlanMachine, {})).toEqual([{ id: "1", segments: [[431, 432], [441], [451]], auto: false }]);
+  });
+
+  test("a queue-labelled issue named in no file is on no track: its story stays in Bereit", () => {
+    const ms = planMachines(input({ queues: new Map([["workr", q([track("1", [[451]])])]]) }));
+    const planned = plannedIssues(ms);
+    expect([...planned]).toEqual([451]);
+    // 461/462 carry the queue label on GitHub, but no queue file names them
+    expect(readyLists(tickets, (n) => planned.has(n), "Selected").ready.map((s) => s.key)).toEqual(["T-412", "T-413", "T-414", "T-421"]);
+  });
+
+  test("issues without ticket group under their story issue; closed numbers in the file drop out; a number shows once", () => {
+    const [m, mac] = planMachines(input({ queues: new Map([["workr", q([track("1", [[999, 411]])])], ["mac", q([track("1", [[999]])])]]) }));
+    expect(m?.tracks[0]?.segments[0]?.stories.map((s) => [s.key, s.title, s.ns])).toEqual([["#900", "Story ohne Ticket", [999]]]);
+    expect(mac?.tracks[0]?.segments).toEqual([]);
+  });
+
+  test("a run without track (hand-started, older hollr) shows on the first track as its own started segment", () => {
+    const [m] = planMachines(input({ statuses: new Map([["workr", statusOf([run([ri(451, "building")], null)])]]), queues: new Map([["workr", q([track("1", [[441]])])]]) }));
+    expect(m?.tracks[0]?.segments.map((s) => [s.source, s.started, s.stories.map((x) => x.key)])).toEqual([
+      ["run", true, ["T-419"]],
+      ["file", false, ["T-414"]],
+    ]);
+    expect(fileSegments(m?.tracks[0]?.segments ?? [])).toEqual([[441]]);
+  });
+});
+
+describe("edits", () => {
+  const machines = planMachines(
+    input({
+      statuses: new Map([["workr", statusOf([run([ri(421, "building"), ri(422, "queued")], "1")])]]),
+      queues: new Map([
+        ["workr", q([track("1", [[421, 422, 777], [431, 432, 441], [451]]), track("2", [])], { tickets: { "441": { deploy: true, testnote: false, video: false } } })],
+        ["mac", q([])],
+      ]),
+    }),
+  );
+  const w = machines[0] as PlanMachine;
+  const mac = machines[1] as PlanMachine;
+  const segs = w.tracks[0]?.segments ?? [];
+
+  test("a started segment is written back as stored; nothing goes above it", () => {
+    expect(fileSegments(segs)).toEqual([[421, 422, 777], [431, 432, 441], [451]]);
+    expect(dropIndex(segs, "T-412")).toBe(1);
+    expect(moveStory(segs, "T-412", null)).toBeNull();
+  });
+
+  test("moving a story out of a linked group makes it its own segment at the drop place", () => {
+    const moved = moveStory(segs, "T-419", "T-413");
+    expect(moved && fileSegments(moved)).toEqual([[421, 422, 777], [451], [431, 432, 441]]);
+    const out = moveStory(segs, "T-414", null);
+    expect(out && fileSegments(out)).toEqual([[421, 422, 777], [431, 432], [451], [441]]);
+    expect(moveStory(segs, "T-419", null)).toBeNull();
+  });
+
+  test("link with the next and split again", () => {
+    expect(nextKey(segs, "T-414")).toBe("T-419");
+    expect(nextKey(segs, "T-413")).toBeNull();
+    const linked = linkNext(segs, "T-414");
+    expect(linked && fileSegments(linked)).toEqual([[421, 422, 777], [431, 432, 441, 451]]);
+    const split = unlink(segs, 1);
+    expect(split && fileSegments(split)).toEqual([[421, 422, 777], [431, 432], [441], [451]]);
+    expect(unlink(segs, 0)).toBeNull();
+  });
+
+  test("taking a story out drops its segment when it was alone", () => {
+    expect(fileSegments(removeStory(segs, "T-419"))).toEqual([[421, 422, 777], [431, 432, 441]]);
+  });
+
+  test("to another track of the same machine: one write with both tracks", () => {
+    expect(moveBetween({ machine: w, track: "1" }, { machine: w, track: "2" }, "T-419", null)).toEqual([
+      {
+        server: "workr",
+        patch: {
+          tracks: [
+            { id: "1", segments: [[421, 422, 777], [431, 432, 441]], auto: true },
+            { id: "2", segments: [[451]], auto: true },
+          ],
+        },
+      },
+    ]);
+  });
+
+  test("within one track given two copies of the machine (each derive() makes its own): a reorder, nothing lost", () => {
+    const copy = { ...w, tracks: w.tracks.map((t) => ({ ...t })) };
+    expect(moveBetween({ machine: w, track: "1" }, { machine: copy, track: "1" }, "T-419", "T-413")).toEqual([
+      { server: "workr", patch: { tracks: [{ id: "1", segments: [[421, 422, 777], [451], [431, 432, 441]], auto: true }, { id: "2", segments: [], auto: true }] } },
+    ]);
+  });
+
+  test("to another machine: target first with the story's flags, then the source without them", () => {
+    expect(moveBetween({ machine: w, track: "1" }, { machine: mac, track: "1" }, "T-414", null)).toEqual([
+      { server: "mac", patch: { tracks: [{ id: "1", segments: [[441]], auto: true }], tickets: { "441": { deploy: true, testnote: false, video: false } } } },
+      {
+        server: "workr",
+        patch: {
+          tracks: [
+            { id: "1", segments: [[421, 422, 777], [431, 432], [451]], auto: true },
+            { id: "2", segments: [], auto: true },
+          ],
+          tickets: { "441": null },
+        },
+      },
+    ]);
+  });
+
+  test("a new track gets the next id; dropping one leaves the others", () => {
+    expect(nextTrackId(w)).toBe("3");
+    expect(tracksPatch(w, {}, { add: "3" }).map((t) => t.id)).toEqual(["1", "2", "3"]);
+    expect(tracksPatch(w, {}, { drop: "2" }).map((t) => t.id)).toEqual(["1"]);
+    expect(tracksPatch(w, { "1": { auto: false, halt: null } })[0]).toEqual({ id: "1", segments: [[421, 422, 777], [431, 432, 441], [451]], auto: false, halt: null });
+  });
+
+  test("places: the number of the story's segment on its track", () => {
+    expect([...storyPlaces(machines)].map(([k, p]) => [k, p.track.server.id, p.track.id, p.pos, p.started])).toEqual([
+      ["T-412", "workr", "1", 1, true],
+      ["T-413", "workr", "1", 2, false],
+      ["T-414", "workr", "1", 2, false],
+      ["T-419", "workr", "1", 3, false],
+    ]);
+  });
+});
+
+test("applyPatch: tracks replace (halt/ran kept unless given), ticket flags merge, null removes", () => {
+  const before = q([track("1", [[1]], { halt: { reason: "x", at: "t" }, ran: { at: "t", order: [1], pane: null } })], { tickets: { "1": { deploy: true, testnote: true, video: false } } });
+  expect(applyPatch(before, { tracks: [{ id: "1", segments: [[], [3]], auto: false }], tickets: { "1": null, "3": { deploy: true, testnote: false, video: false } } })).toEqual({
+    order: [],
+    config: null,
+    tickets: { "3": { deploy: true, testnote: false, video: false } },
+    tracks: [{ id: "1", segments: [[3]], auto: false, halt: { reason: "x", at: "t" }, ran: { at: "t", order: [1], pane: null } }],
+  });
+  expect(applyPatch(before, { tracks: [{ id: "1", segments: [[1]], auto: true, halt: null }] }).tracks?.[0]?.halt).toBeNull();
+});
+
+test("readyLists: grilled tickets on no track; grill-only and empty selected ones folded apart", () => {
+  const all = [
+    ticket("T-1", [1, 2]),
+    ticket("T-2", [3]),
+    ticket("T-3", [], { family: { grill: { n: 9, title: "", state: "open", labels: [] }, children: [] } }),
+    ticket("T-4", []),
+    ticket("T-5", [], { status: "Backlog" }),
+    ticket("T-6", [5], { category: "done" }),
+  ];
+  const r = readyLists(all, (n) => n === 3, "Selected");
+  expect([r.ready.map((s) => [s.key, s.ns]), r.grill.map((s) => s.key), r.noStory.map((s) => s.key)]).toEqual([[["T-1", [1, 2]]], ["T-3"], ["T-4"]]);
+});

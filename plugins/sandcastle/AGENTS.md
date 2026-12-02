@@ -1,33 +1,50 @@
 # Sandcastle plugin
 
-- Design source of truth: magicfink project `sandcastle-board` (https://magicfink.finksmart.de/p/sandcastle-board).
-  Every visible UI change goes there first (design request, `mode: "change"`), then into `ui/` to match the rendered frames.
+- Design source of truth: Recto project `/Users/martin/projects/hollr-design`, pages `pages/sandcastle-neu.html`,
+  `pages/sandcastle-neu-2.html` and `pages/sandcastle-neu-iphone.html` (the HTML is authoritative; Hollr tokens map to
+  the plugin's variables: `--color-surface` = `--bg`, `--color-sidebar` = `--side`, `--color-surface-raised` = `--card`,
+  `--color-field` = `--raised`, `--color-ink*` = `--fg`/`--muted`/`--dim`, `--color-brand` = `--accent`).
+  Every visible change to the Laufplan goes into these pages first, then into `ui/` to match the frames.
   Logic without a visual effect may be built in parallel.
-- A change request to a screen that already exists attaches a screenshot of it with real data (`attachments` of
-  `submit_design_request`): magicfink designs with tidy fixtures otherwise, and long titles, volume and repeated keys
-  only show up after the build.
-- Design ledger below: every state of the design is listed with its build status. A design request adds its new states
-  as „offen“ right away; building one sets it to „gebaut“. Nothing designed stays invisible as „probably done“.
-- Data contracts: server gate `sandcastle` (`server/src/sandcastle.ts`) for per-machine runs/queues/logs; this plugin's server does GitHub only.
+- The views „Tickets“ and „Versionen“ keep their earlier design (magicfink `sandcastle-board`, built through v39);
+  they are not redrawn in Recto.
+- Recto ledger below: every frame of the Laufplan (Mac and iPhone) with its build status. A new frame is listed as
+  „offen“ right away; building it sets it to „gebaut“. Nothing drawn stays invisible as „probably done“.
+- Data contracts: server gate `sandcastle` (`server/src/sandcastle.ts`) for per-machine runs, run tracks („Spuren“,
+  queue files with `tracks`), logs and setup; this plugin's server does GitHub and JIRA only. Only the user's own
+  action (drag, „Einplanen auf ▾“, the story menu) puts a story into a track – nothing is planned automatically.
 
-## Design ledger (`sandcastle-board`)
+## Recto ledger (Laufplan)
 
-| Screen | States | Status |
+Decided deviations from the drawings, valid for every frame: no „weiter“ toggle – a track's `auto` is it (running:
+„⏸ Anhalten“; running and halting: „⏸ hält danach an“ + „Doch weiter“; stopped with stories waiting: „▷ Fortsetzen“;
+a free track has no footer and a drop starts at once). Stories are linked per pair through the story menu („Mit
+nächster verbinden“) and split with „Trennen“ on the group; the settings have no „Verbundene Stories“ field. „Nach
+dem PR“ offers the choices in rising order „Nichts · Testserver · Testnotiz · Video“ and locks the three test choices
+(dashed) when the project has no test server on that machine.
+
+| Page | Frame | Status |
 | --- | --- | --- |
-| board (Werkbank) | normal, ziehen, laden, fehler, details, details-601, details-logs, neues-issue, kein-lauf, eingereiht, filter, menue, mehrere-laeufe, lanes-zu, grill-start, grill-laeuft, hell, werkbank | gebaut |
-| board (Tickets) | tickets, tickets-typ, tickets-drift, tickets-live, tickets-live-details, tickets-teilweise-live-details, jira-fehlt, filter-logik | gebaut |
-| board (Tickets, Lauf-Leiste) | tickets-leiste, tickets-leiste-zu, tickets-leiste-ziehen, tickets-lauf | gebaut („+ Neues Ticket“ offen: kein JIRA-Anlegen) |
-| board (Neuer Lauf, v23) | tickets-neuer-lauf – alle Parameter (Batch/einzeln, Agent/Modell, Parallelität 1–6, Ziel-Branch, Testserver-Karten, Befehlsvorschau) | gebaut (Abweichungen: die Vorschau zeigt die echte Skill-Zeile vom Gate `preview` – `/skill:… warteschlange` bzw. Story-Nummern, Flags `--kein-testserver`/`--no-testnote`/`--testnote`/`--screencast`, `--ziel-branch` statt der Design-Flags; Batch/einzeln und „Feste Liste“ nur für eine Schleife ohne Warteschlangen-Modus mit mehr als einer Story) |
-| board (Neuer Lauf ohne Testserver / ohne Commit-Haken, v37) | tickets-neuer-lauf-ohne-testserver (Desktop + mobil), tickets-neuer-lauf-ohne-haken – Gate `projects[].testServer {ok, reason}`: Grund als Info-Hinweis unter Gruppe 5, die drei Testserver-Karten gestrichelt und gesperrt („nicht wählbar – kein Testserver für <Projekt>“), „Kein Testserver“ gewählt, auch gegen eine gemerkte Wahl; `commitHooks: false`: Info-Hinweis „Keine Commit-Haken“ im Fuß, die Skill-Zeile trägt `--ohne-haken` | gebaut (Abweichungen: beide Fakten gelten für den gewählten Rechner und werden beim Rechnerwechsel neu gesetzt; ein älteres hollr ohne die Felder zeigt den Dialog wie v23; die Vorschau zeigt die echte Skill-Zeile statt der Design-Fixture) |
-| board (Einreihen, v22) | tickets-einreihen, tickets-einreihen-ohne-story, tickets-einreihen-kein-lauf, tickets-einreihen-fertig; „▷ Lauf starten“ in der Leiste | gebaut (Abweichung: „Grillen“ nur, wenn das Ticket ein offenes Grill-Issue hat; Story ohne offene Kinder: „Keine offenen Kinder – nichts mehr zu bauen“) |
-| laeufe (v23) | default, laeuft, wartet, start, leer, grills, hell – Statusblock je Rechner, „Was passiert gerade“-Zeitleiste | gebaut (Abweichungen: offline Rechner stehen ausgegraut am Ende; ohne Ablauf-Log zeigt die Zeitleiste Unbekanntes gestrichelt „ohne Angabe“ – nie einen geratenen Schritt – und darunter „Zuletzt vom Agenten“ aus dessen Sitzungslog (nicht im Design); die Wartezeile nennt die Station, nicht die konkrete Frage) |
-| board (Lauf-Panel + Lauf-Leiste, v24) | tickets-lauf, tickets-lauf-merge; Komponenten run-details / run-dock mit Zustand ohne-log – Runde mit Planer → Kinder bauen → Merge im Kopf, Fortschritt in Kindern, je Story x/y gemergt mit Segmentbalken und aufklappbaren Kind-Zeilen, Chips „TENDR-1071 · 3/9 · 2 in Arbeit“ | gebaut (Abweichungen: Kinder einer Story sind ihre Issues in der Lane des Rechners; Pull Request ohne „Entwurf/offen“ (der Status kennt ihn nicht); Schloss und Pfeile hängen an der Phase der Story – im Lauf ohne Ablauf-Log bleiben Stories daher verschiebbar und die Chips durchgezogen statt gestrichelt; ohne Runde zeigt der Kopf „jetzt: …“ bzw. „Runde unbekannt“, nach der Schleife „Schleife fertig · jetzt: Prüfungen/PR/…“ ohne Rundenleiste; ab Durchgang 2 „· Durchgang N“ hinter der Runde) |
-| board mobil (Lauf-Leiste + Lauf-Panel, v25) | screen:board:mobile tickets-leiste-zu, tickets-leiste, tickets-lauf, tickets-lauf-merge, ohne-Log – Leiste als Blatt mit wischbaren Story-Chips, Panel als Vollbild-Blatt | gebaut (Abweichungen: Umbruch bei ≤ 699 px wie der Rest des Plugins statt 767 px; Hollr-Kopf und Tab-Leiste kommen von der App, nicht vom Plugin; Agent und Gestartet stehen als eigene Zeilen wie im Design, der Pull Request ohne „Entwurf“ wie in v24) |
-| board (Rollen sichtbar, v26) | tickets-lauf, tickets-lauf-merge (Desktop + mobil) – „jetzt: Implementer an #3605 · Code-Review an #3604“, Story/Chip „🔨 #3605 · 🔍 #3604“, laufende Kinder „seit …“ | gebaut (Abweichungen: „seit …“ kommt aus `active[].since` im Ablauf-Log (Server `flows.ts`, Zeitpunkt von `role.started`) – ein älteres hollr ohne das Feld zeigt die Rolle ohne Dauer; Runde ohne Rolle in der Bauphase: „jetzt: Kinder warten“; ohne Ablauf-Log, aber mit Phasen: „jetzt: Implementer an #N“ ohne Rundennummer) |
-| board (Lauf-Panel Feinschliff, v27) | tickets-lauf, tickets-lauf-merge, tickets-lauf-ohne-log (Desktop + mobil) – Kind-Titel ohne Story-Schlüssel, ein Pill-System (Farbe + Icon) für Kinder, Rollen und Story-Status, Kind-Zeilen im Raster Nummer · Titel · Status, Log als Icon-Knopf, „nicht verschiebbar“ am Schloss, blockierte Kinder gedimmt | gebaut (Abweichungen: Lauf-Leiste unverändert (v27 betrifft nur das Panel); die Story-Zeile „wartet auf Merge“ ist cyan wie das Kind, „im Merge“ grün wie im Design; ein Titel, der nur aus dem Schlüssel besteht, bleibt stehen; Kind ohne Ticket (`#N`-Story) behält seinen Titel) |
-| board (Rollen-Pill in Kind-Zeilen, v28) | tickets-lauf, tickets-lauf-merge (Desktop + mobil) – die laufende Rolle eines Kindes („🔨 Implementer“, „🔍 Code-Review“) ist auf der getönten Zeile eine sichtbare Pill derselben Form und Höhe wie „wartet“ / „#3592“ (kräftigere Tönung) | gebaut |
-| board (Freitext-Blocker + Kartentitel ohne Schlüssel, v29/v30) | werkbank-blockiert (Desktop + mobil), tickets-lauf-blockiert, Board · Werkbank · #3611 blockiert; v30 aus der Sichtprüfung: „wartet auf #N“ als dieselbe neutrale Pill (Kette) wie „blockiert“ (Schloss), Story-Schlüssel in der Seitenleiste nur in der JIRA-Zeile | gebaut (Abweichungen: „Blockiert von“ folgt der Regel der Schleife (queue.mts `blockerEntries`: Platzhalter „keine/none/n/a/—“ fallen weg, Eintrag ohne #N blockiert, gemischte Einträge zählen über ihre #N) statt der Fixture-Regel des Designs; „Im Lauf“ in der Seitenleiste zeigt „blockiert“ statt „wartet“; die übrigen 12 Sichturteil-Befunde von rev_mwvuti2n betreffen ältere Teile (Spaltenbreite, Lane-Status, Kommentarleiste …) und bleiben offen) |
-| board + laeufe (Grill-Stand, v32) | tickets-grill-fertig, tickets-grill-unbekannt, details-grill-fertig, details-grill-unbekannt, details-grill-wartet-grund, laeufe grills-log / grills-fertig / grills-unbekannt – Vorrang GitHub (Story + ≥ 1 Kind = „gegrillt ✓“) › Ablauf-Log („Schritt 4/7 · Spec/ADR-PR“, Pausengrund als eigene Zeile) › „Stand unbekannt“ (Balken gestrichelt, Schritt 2 aus dem geschlossenen Grill-Issue) | gebaut (Abweichungen: STATUS.md wird nicht mehr gelesen, Grills kommen aus grills.json, Grill-Panes und Skill-Flows des Ablauf-Logs (Server `grills.ts`/`flows.ts`); „gegrillt ✓“ ohne bekannte Sitzung nur auf Ticket-Karten, nicht im JIRA-Status Done und nicht in der Werkbank; der Pausengrund steht nur, solange der Grill wartet (die idle-Zeile mit Grund aus dem Design gibt es nicht); fertig gegrillt ohne „Sitzung öffnen“; der laufende Schritt einer ruhenden Sitzung heißt „pausiert“) |
-| board (Maschine wechseln, v33/v34) | tickets-lauf-maschine, tickets-lauf-maschine-einrichten, tickets-lauf-maschine-pruefung, tickets-lauf-maschine-fehler, tickets-lauf-maschine-fertig (Desktop + mobil) – „Maschine wechseln“ im Lauf-Panel, Dialog „Warteschlange umziehen“ mit Zielrechnern (hat das Projekt / nicht eingerichtet / Lauf läuft / offline), Einrichten Klonen → Dateien (Bestätigung, Geheimnis-Schlüssel, überschreiben) → Abhängigkeiten → Prüfung → Verschieben, Fehler im Schritt, Fertig-Meldung | gebaut (Abweichungen: offline Rechner ohne „zuletzt gesehen“ (unbekannt); die Prüfliste zeigt die Gate-Einträge einzeln – Projekt geklont, Node und Paketmanager getrennt, je Env-Datei eine Zeile; Pfade anderer Rechner absolut, `/Users/<x>` als `~`; Gate-Ops `setup-*` in `server/src/sandcastlesetup.ts`) |
-| versionen (v36) | default, pilot, update, bereich, aktualisiert, laden, fehler (Desktop + mobil) – dritter Tab „Versionen“: Matrix Projekte × Rechner (passt / Update verfügbar / Bereich nicht erfüllt / Schleife abgezweigt / nicht ausgecheckt / Rechner offline / keine Antwort), je Rechner installierte lul-workr-Version, „neu: x“ und „Aktualisieren“, je abgezweigtem Projekt „Umstellen: lul-workr project migrate“ | gebaut (Abweichungen: Daten aus Gate `sandcastle` (`projects[].lulWorkr`, `status.machine.lulWorkr`) und Gate `tools` (neueste Version, `run lul-workr`, wie die Werkzeuge; Manifest-Allowlist um `tools` erweitert); nach Ende der Aktualisierung fragt die Ansicht Projekte und Status des Rechners selbst neu ab (offene Frage des Designs) und meldet Erfolg/Fehler als Toast; Projekt ohne Schleife und ohne Bereich: „ohne Bereich“ (gestrichelt), Rechner mit älterem hollr: „unbekannt“; im Kopf fehlen Projekt-Auswahl, Tickets/Werkbank und Wächter, Titel „Sandcastle Board“ bleibt „Sandcastle“; Umbruch bei ≤ 699 px; leere Liste ohne `lul-workr project init`-Hinweis, das Kommando gibt es nicht) |
-| board (ganzer Lauf, ganze Story, v39) | tickets-lauf (Runde 6, #263/#268 im Code-Review, 4 Stories fertig) Desktop + mobil; run-details / run-dock – je Story Zählung und Balken über alle Kinder der JIRA-Familie („2/3 gemergt“), alle Stories des Laufs in Reihenfolge, fertige gedimmt „✓ fertig in diesem Lauf · 2/2 gemergt“, Kopf „Stories in Reihenfolge (6) · 4 fertig“, Rundenbox „Diese Runde: 0/2 Kindern gemergt · #263, #268“ und „Lauf: 10 von 12 Kindern gemergt“, Chips story-weit und fertige als „✓ fertig“ | gebaut (Abweichungen: Reihenfolge der Stories = erste Nummer jeder Story in den Issues des Laufs, danach die wartenden der Lane; „Diese Runde“ zählt Kinder mit Implementer, Code-Review oder „wartet auf Merge“ – fehlgeschlagene einer Runde kennt der Status nicht; „schon vor dem Lauf fertig“ gibt es nicht als Story-Zustand, nur als Tooltip am gemergten Kind; nach dem Lauf-Ende zeigt die Rundenbox „Schleife fertig“ ohne Rundenzähler) |
+| sandcastle-neu | Konzept | – (explanation, not a screen) |
+| sandcastle-neu | Laufplan | gebaut |
+| sandcastle-neu | Reihenfolge ändern | gebaut (Abweichung: the drop position is a line „wird Nr. N“; the locked running card says why in its tooltip instead of a bubble) |
+| sandcastle-neu | Auf Maschine ziehen | gebaut (Abweichung: no extra „hier als Nr. N“ placeholder; the free track's drop zone lights up) |
+| sandcastle-neu | Sofort gestartet | gebaut („Rückgängig“ in the toast for 8 s: stops the track's run and takes the story back to „Bereit“) |
+| sandcastle-neu | Lauf einstellen | gebaut (Abweichungen above; agent chips = the project's agent harnesses, „Modell“ = its agents of that harness; „Befehl anzeigen“ shows the gate's `preview`) |
+| sandcastle-neu | Zwei Spuren | gebaut |
+| sandcastle-neu | Neue Spur | gebaut |
+| sandcastle-neu-2 | Story-Details | gebaut (Abweichung: a waiting or planned story shows its children and „Ticket öffnen“ / „Aus dem Plan nehmen“ instead of the run box) |
+| sandcastle-neu-2 | Maschinen-Zustände | gebaut (Abweichungen: „belegt“ is gone – tracks run at the same time, another project's run blocks none; offline without „seit …“ (unknown); an older hollr shows „hollr auf … aktualisieren“ and starts nothing) |
+| sandcastle-neu-2 | Erster Start | gebaut (Abweichung: step 3 „Anhalten, wann du willst“ instead of „„weiter“ anlassen“) |
+| sandcastle-neu-2 | Angehalten | gebaut |
+| sandcastle-neu-2 | Story-Menü | gebaut („Auf andere Spur ›“ lists every track of every machine plus „Neue Spur auf …“) |
+| sandcastle-neu-iphone | Laufplan | gebaut |
+| sandcastle-neu-iphone | Bereit | gebaut |
+| sandcastle-neu-iphone | Auf Maschine ziehen | gebaut (Abweichung: no „Loslassen: … startet sofort“ banner; the track card under the finger lights up) |
+| sandcastle-neu-iphone | Reihenfolge ändern | gebaut |
+| sandcastle-neu-iphone | Wartet auf dich | gebaut |
+| sandcastle-neu-iphone | Maschine einstellen | gebaut |
+| sandcastle-neu-iphone | Story-Details | gebaut |
+| sandcastle-neu-iphone | Angehalten | gebaut |
+| sandcastle-neu-iphone | Story-Menü | gebaut (long press without moving opens it; long press and move drags) |
+| sandcastle-neu-iphone | Zwei Spuren | gebaut |

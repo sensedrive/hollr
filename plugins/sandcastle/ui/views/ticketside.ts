@@ -1,24 +1,21 @@
 /**
  * Ticket details in the shared side panel: JIRA status with its transitions, product labels (written to JIRA),
- * assignee, epic, description, comments; „Bau“ (story, children with run phase and machine – a link into the
- * Werkbank – and the grill of the ticket) and „Abgleich“ (drift, „Angleichen“). Text and comments load once per
+ * assignee, epic, description, comments; „Sandcastle“ (where the Laufplan has it: „Einplanen auf ▾ <Spur>“ /
+ * „Aus dem Plan nehmen“), „Bau“ (story, children with run phase and machine, the grill of the ticket) and „Abgleich“ (drift, „Angleichen“). Text and comments load once per
  * opening; the live blocks follow every poll and rebuild only when what they show changed.
  */
-import { applyTicketDrift, editTicketLabels, setLaneOrder, takeOutOfLane, transitionTicket } from "../actions";
+import { applyTicketDrift, editTicketLabels, planStory, removeFromPlan, transitionTicket } from "../actions";
 import { api } from "../api";
 import { derive, type Derived } from "../derive";
-import { toFront } from "../dock";
 import { fill, fmtDate, h, html, icon } from "../dom";
 import { ICON } from "../icons";
 import { PHASE_TEXT } from "../model";
-import { errorText, hooks, laneServers, serverLabel, state, toast } from "../state";
+import { allTracks, storyPlaces, trackLabel, trackName } from "../plan";
+import { errorText, hooks, serverLabel, state, toast } from "../state";
 import { actionable, applyHint, buildLine, driftText, INFO_KINDS, jiraLabel, liveState, memberPhase, openChildren, ticketFacets, typeIcon } from "../tickets";
 import type { Comment, FamilyMember, JiraIssueDetail, JiraTicket } from "../types";
 import { grillBlock, grillBlockSig } from "./grilling";
-import { newRunModal } from "./newrun";
-import { laneChipsOf, ticketPlaces } from "./rundock";
 import { claimPanel, closeSidebar, commentList, extLink, externalLinks, openIssue, prListEl } from "./sidebar";
-import { enqueue } from "./tickets";
 
 let shown: string | null = null;
 let detail: JiraIssueDetail | null = null;
@@ -27,7 +24,7 @@ let live: HTMLElement | null = null;
 let liveSig = "";
 let grillHost: HTMLElement | null = null;
 let grillSig = "";
-/** „In Lauf einreihen ▾“ open, and the section's last notice – kept across poll rebuilds of the live blocks */
+/** „Einplanen auf ▾“ open, and the section's last notice – kept across poll rebuilds of the live blocks */
 let sandMenu = false;
 let sandNotice = "";
 
@@ -147,9 +144,9 @@ export function renderTicketLive(): void {
     grillSig = gSig;
     fill(grillHost, g ? grillBlock(d, g.n, startable) : null);
   }
-  const fam = [t.family.story, ...t.family.children].filter((m): m is FamilyMember => !!m).map((m) => [m.n, m.state, d.runs.get(m.n)?.issue.phase, d.laneOf.get(m.n)]);
+  const fam = [t.family.story, ...t.family.children].filter((m): m is FamilyMember => !!m).map((m) => [m.n, m.state, d.runs.get(m.n)?.issue.phase, d.trackOf.get(m.n)?.server.id]);
   const sand = sandFacts(t, d);
-  const sig = JSON.stringify([t, detail?.transitions, fam, d.lanes.map((l) => l.server.id), state.jira?.fetchedAt, facetLabels().length, sand, sandMenu, sandNotice]);
+  const sig = JSON.stringify([t, detail?.transitions, fam, state.jira?.fetchedAt, facetLabels().length, sand, sandMenu, sandNotice]);
   if (sig === liveSig) return;
   liveSig = sig;
   const title = panel.querySelector(".side-title");
@@ -161,29 +158,36 @@ interface SandFacts {
   /** open children on GitHub: something to build */
   grilled: boolean;
   story: boolean;
-  machines: { id: string; name: string; status: string; offline: boolean }[];
-  queued: { server: string; label: string; pos: number; live: boolean; front: number[] | null; children: number[]; waiting: boolean } | null;
+  /** every track it can be planned on */
+  tracks: { server: string; track: string; name: string; status: string; disabled: boolean }[];
+  planned: { server: string; track: string; name: string; pos: number; started: boolean } | null;
 }
 
-/** What the „Sandcastle“ section shows: where the ticket waits, or the machines it can be queued on. */
+/** What the „Sandcastle“ section shows: where the Laufplan has the ticket, or the tracks it can be planned on. */
 function sandFacts(t: JiraTicket, d: Derived): SandFacts {
-  const places = ticketPlaces(d);
-  const counts = new Map<string, number>();
-  for (const p of places.values()) counts.set(p.server, (counts.get(p.server) ?? 0) + 1);
-  const lanes = laneServers();
-  const machines = [...lanes, ...state.servers.filter((s) => !s.online && !lanes.includes(s))].map((s) => {
-    if (!s.online) return { id: s.id, name: s.label, status: "offline", offline: true };
-    const running = d.lanes.find((l) => l.server.id === s.id)?.runs.some((r) => r.status !== "ended");
-    return { id: s.id, name: s.label, status: `${running ? "läuft" : "kein Lauf"} · ${counts.get(s.id) ?? 0} wartend`, offline: false };
+  const place = storyPlaces(d.plan).get(t.key);
+  const nameOf = (server: string, track: string) => {
+    const m = d.plan.find((x) => x.server.id === server);
+    const tr = m?.tracks.find((x) => x.id === track);
+    return m && tr ? trackName(m, tr) : serverLabel(server);
+  };
+  const tracks = allTracks(d.plan).map((tr) => {
+    const m = d.plan.find((x) => x.server.id === tr.server.id);
+    const waiting = tr.segments.filter((s) => !s.started).length;
+    return {
+      server: tr.server.id,
+      track: tr.id,
+      name: nameOf(tr.server.id, tr.id),
+      status: tr.state === "free" ? "frei – startet sofort" : `${trackLabel(tr)}${waiting ? ` · ${waiting} wartend` : ""}`,
+      disabled: tr.state === "setup" || !!m?.old,
+    };
   });
-  const place = places.get(t.key);
-  let queued: SandFacts["queued"] = null;
-  if (place) {
-    const chips = laneChipsOf(d, place.server);
-    const chip = chips.find((c) => c.key === t.key);
-    queued = { server: place.server, label: place.label, pos: place.pos, live: place.live, front: toFront(chips, t.key), children: chip?.children ?? [], waiting: chip?.phase === "queued" };
-  }
-  return { grilled: openChildren(t).length > 0, story: !!t.family.story, machines, queued };
+  return {
+    grilled: openChildren(t).length > 0,
+    story: !!t.family.story,
+    tracks,
+    planned: place ? { server: place.track.server.id, track: place.track.id, name: nameOf(place.track.server.id, place.track.id), pos: place.pos, started: place.started } : null,
+  };
 }
 
 function sandBlock(t: JiraTicket, f: SandFacts): HTMLElement {
@@ -192,21 +196,23 @@ function sandBlock(t: JiraTicket, f: SandFacts): HTMLElement {
     renderTicketLive();
   };
   const notice = h("p", { class: "muted small sand-notice", role: "status" }, sandNotice);
-  const q = f.queued;
+  const q = f.planned;
   if (q) {
     return h(
       "section",
       { class: "side-sand" },
       h("h3", {}, "Sandcastle"),
-      h("p", { class: "sand-where" }, "In Lauf auf ", h("b", {}, q.label), ` · Platz ${q.pos}`),
+      h("p", { class: "sand-where" }, q.started ? "Läuft auf " : "Eingeplant auf ", h("b", {}, q.name), ` · Nr. ${q.pos}`),
       h(
         "div",
         { class: "btn-row" },
-        h("button", { class: "btn", disabled: !q.front, onclick: async () => q.front && (await setLaneOrder(q.server, q.front)) && say("Das Ticket steht jetzt vorn in der Warteschlange.") }, "↑ nach vorne"),
-        h("button", { class: "btn", disabled: !q.waiting, onclick: async () => (await takeOutOfLane(q.server, q.children)) && say("Das Ticket ist nicht mehr im Lauf.") }, "Aus dem Lauf nehmen"),
+        h("button", { class: "btn", onclick: () => hooks.show("plan") }, "Im Laufplan zeigen"),
+        h(
+          "button",
+          { class: "btn", disabled: q.started, onclick: async () => (await removeFromPlan(q.server, q.track, t.key)) && say("Das Ticket ist nicht mehr im Plan.") },
+          "Aus dem Plan nehmen",
+        ),
       ),
-      q.live ? null : h("p", { class: "muted small" }, `Auf ${q.label} läuft noch kein Lauf – das Ticket wartet auf den Start.`),
-      q.live ? null : h("div", { class: "btn-row" }, h("button", { class: "btn", onclick: () => newRunModal(q.server) }, "▷ Lauf jetzt starten")),
       notice,
     );
   }
@@ -223,7 +229,7 @@ function sandBlock(t: JiraTicket, f: SandFacts): HTMLElement {
         renderTicketLive();
       },
     },
-    sandMenu ? "In Lauf einreihen ▴" : "In Lauf einreihen ▾",
+    sandMenu ? "Einplanen auf ▴" : "Einplanen auf ▾",
   );
   return h(
     "section",
@@ -243,7 +249,7 @@ function sandBlock(t: JiraTicket, f: SandFacts): HTMLElement {
           "ul",
           {
             class: "sand-menu",
-            "aria-label": "Rechner wählen",
+            "aria-label": "Spur wählen",
             onkeydown: (e: Event) => {
               if ((e as KeyboardEvent).key !== "Escape") return;
               e.stopPropagation();
@@ -251,7 +257,7 @@ function sandBlock(t: JiraTicket, f: SandFacts): HTMLElement {
               renderTicketLive();
             },
           },
-          ...f.machines.map((m) =>
+          ...f.tracks.map((m) =>
             h(
               "li",
               {},
@@ -259,11 +265,11 @@ function sandBlock(t: JiraTicket, f: SandFacts): HTMLElement {
                 "button",
                 {
                   class: "sand-item",
-                  disabled: m.offline,
+                  disabled: m.disabled,
                   onclick: async () => {
                     sandMenu = false;
                     renderTicketLive();
-                    if ((await enqueue(t.key, m.id)) !== null) say(`Eingereiht am Ende der Warteschlange von ${m.name}.`);
+                    if (await planStory(t.key, m.server, m.track)) say(`Eingeplant am Ende von ${m.name}.`);
                   },
                 },
                 h("span", { class: "sand-item-name" }, m.name),
@@ -271,7 +277,7 @@ function sandBlock(t: JiraTicket, f: SandFacts): HTMLElement {
               ),
             ),
           ),
-          f.machines.length ? null : h("li", { class: "muted small" }, "Kein Rechner hat dieses Projekt ausgecheckt."),
+          f.tracks.length ? null : h("li", { class: "muted small" }, "Kein Rechner hat dieses Projekt ausgecheckt."),
         )
       : null,
     notice,
@@ -347,22 +353,16 @@ function labelsBlock(t: JiraTicket): HTMLElement {
   );
 }
 
-/** A GitHub issue of the family in the Werkbank. */
-function toWerkbank(n: number): void {
-  hooks.showMode("werkbank");
-  openIssue(n);
-}
-
 function memberRow(d: Derived, m: FamilyMember, role: string | null): HTMLElement {
   const tr = d.runs.get(m.n);
-  const lane = d.laneOf.get(m.n);
+  const lane = d.trackOf.get(m.n)?.server.id;
   const phase = tr?.issue.phase;
   const where = tr && tr.run.status !== "ended" ? serverLabel(tr.server) : lane ? serverLabel(lane) : "";
   const seg = memberPhase(m, phase);
   const text = m.state === "closed" ? (role ? "geschlossen" : "gemergt") : phase ? PHASE_TEXT[phase] : lane ? "wartet" : "offen";
   return h(
     "button",
-    { class: "fam-row", title: "In der Werkbank öffnen", onclick: () => toWerkbank(m.n) },
+    { class: "fam-row", title: "Issue öffnen", onclick: () => openIssue(m.n) },
     h("span", { class: "num" }, `#${m.n}`),
     h("span", { class: "t" }, role ? h("span", { class: "fam-role" }, role) : null, m.title),
     h("span", { class: `fam-state seg-${seg}` }, where ? `${text} · ${where}` : text),

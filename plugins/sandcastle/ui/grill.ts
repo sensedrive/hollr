@@ -15,7 +15,6 @@ export const GRILL_STEP_LABELS = ["Ticket gelesen", "Grill", "JIRA-Kommentar", "
 /** A grill that still has a session working, waiting or paused on it – the board must not start another one. */
 export const isLiveGrill = (g: Pick<Grill, "status">) => g.status === "running" || g.status === "waiting" || g.status === "idle";
 /** What counts against the two-per-machine limit of the auto-grill queue. */
-export const isBusyGrill = (g: Pick<Grill, "status">) => g.status === "running" || g.status === "waiting";
 
 export const GRILL_STATUS_TEXT: Record<GrillStatus, string> = {
   running: "wird gegrillt",
@@ -198,34 +197,6 @@ export function dropOpen(hash: string): string {
 
 /** JIRA project of a key: `TENDR-1071` → `TENDR`. */
 export const keyProject = (key: string) => key.replace(/-\d+$/, "");
-
-// ---- auto-grill queue
-
-export interface QueuedGrill {
-  server: string;
-  slug: string;
-  n: number;
-  key: string | null;
-  advisor: string | null;
-}
-
-export const MAX_GRILLS_PER_MACHINE = 2;
-
-/**
- * Which queued grills may start now: per machine, as many as the limit leaves next to its busy grills and the
- * starts already in flight; queue order is kept per machine.
- */
-export function nextGrills(queue: QueuedGrill[], busy: Map<string, number>, max = MAX_GRILLS_PER_MACHINE): QueuedGrill[] {
-  const used = new Map(busy);
-  const out: QueuedGrill[] = [];
-  for (const q of queue) {
-    const n = used.get(q.server) ?? 0;
-    if (n >= max) continue;
-    used.set(q.server, n + 1);
-    out.push(q);
-  }
-  return out;
-}
 
 /** Advisor choices: the project's agent models first, then recently used ones; no duplicates, valid ids only. */
 export function advisorOptions(agents: { label: string; model: string }[], recent: string[]): { value: string; label: string }[] {

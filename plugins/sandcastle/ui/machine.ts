@@ -2,7 +2,7 @@
  * „Maschine wechseln“, the pure parts: which machines can take a lane's queue, what the two queue files say after
  * the move, and which step of the setup on a machine without the project comes next.
  */
-import type { CheckItem, QueueState, Server, SetupCheck, SetupFileInfo, Status, TicketFlags } from "./types";
+import type { CheckItem, Server, SetupCheck, SetupFileInfo, Status } from "./types";
 
 /** ready: has the project · setup: online without it · busy: a run is live there · offline */
 export type TargetKind = "ready" | "setup" | "busy" | "offline";
@@ -19,13 +19,6 @@ export function runningOn(status: Status | undefined): string | null {
   const live = status?.runs.find((r) => r.status !== "ended");
   if (live) return `Lauf läuft (${live.project})`;
   if (status?.lock) return `Lauf läuft (${String(status.lock.project ?? "?")})`;
-  return null;
-}
-
-/** Why the source can't hand its queue over, null when it can. */
-export function switchBlocked(status: Status | undefined, queued: number): string | null {
-  if (runningOn(status)) return "Hier läuft ein Lauf – umziehen geht erst nach dem Lauf.";
-  if (!queued) return "Die Warteschlange ist leer – es gibt nichts umzuziehen.";
   return null;
 }
 
@@ -47,32 +40,6 @@ export function switchTargets(
       return { server, kind: hasProject(server.id) ? "ready" : "setup", reason: null };
     })
     .sort((a, b) => RANK[a.kind] - RANK[b.kind] || a.server.label.localeCompare(b.server.label, "de"));
-}
-
-export interface QueueMove {
-  /** the target's new queue file: its own lane first, then the moved tickets in their order */
-  target: { order: number[]; tickets: Record<string, TicketFlags> };
-  /** the source's: without the moved tickets, their flags removed */
-  source: { order: number[]; tickets: Record<string, null> };
-}
-
-/** `moving`: the source lane in order; `targetLane`: what the target's lane shows now. */
-export function queueMove(moving: readonly number[], source: QueueState | undefined, targetLane: readonly number[]): QueueMove {
-  const have = new Set(targetLane);
-  const gone = new Set(moving);
-  const tickets: Record<string, TicketFlags> = {};
-  const cleared: Record<string, null> = {};
-  for (const n of moving) {
-    const flags = source?.tickets[String(n)];
-    if (flags) {
-      tickets[String(n)] = flags;
-      cleared[String(n)] = null;
-    }
-  }
-  return {
-    target: { order: [...targetLane, ...moving.filter((n) => !have.has(n))], tickets },
-    source: { order: (source?.order ?? []).filter((n) => !gone.has(n)), tickets: cleared },
-  };
 }
 
 export type SetupStep = "clone" | "files" | "install" | "check";

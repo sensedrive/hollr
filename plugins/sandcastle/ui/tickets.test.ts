@@ -10,13 +10,11 @@ import {
   guardItemText,
   guardSummary,
   initials,
-  issueTickets,
   liveState,
   openChildren,
   prText,
   statusColumn,
   ticketColumns,
-  ticketLane,
 } from "./tickets";
 import type { JiraStatus, JiraTicket, PullRequest, PullState } from "./types";
 
@@ -84,15 +82,6 @@ describe("lanes", () => {
   });
   test("open children only, story and grill excluded", () => {
     expect(openChildren(t)).toEqual([12, 13]);
-  });
-  test("lane of the first queued child, best position in that lane", () => {
-    const laneOf = new Map([
-      [13, "m1"],
-      [12, "m1"],
-    ]);
-    expect(ticketLane(t, laneOf, () => [7, 13, 12])).toEqual({ server: "m1", pos: 1 });
-    expect(ticketLane(t, new Map(), () => [])).toBeNull();
-    expect(ticketLane({ ...t, category: "done" }, laneOf, () => [12])).toBeNull();
   });
 });
 
@@ -199,17 +188,6 @@ describe("card facts", () => {
     );
     expect(driftText({ kind: "done-not-in-main" })).toBe("In JIRA Done, aber nicht in main – kein gemergter PR");
     expect(driftText({ kind: "no-key", issue: 3170 })).toBe("GitHub #3170 ohne JIRA-Schlüssel");
-  });
-  test("GitHub issue → ticket, its labels and the drift on that issue", () => {
-    const t = ticket("A-1", {
-      labels: ["kunde"],
-      family: { story: member(10), children: [member(11, "open", ["kunde"])] },
-      drift: [{ kind: "label-on-gh", issue: 11, label: "kunde", inJira: true }, { kind: "state-behind", expected: "X", actual: "Y" }],
-    });
-    const map = issueTickets({ tickets: [t], unlinked: [{ ...member(20), drift: [{ kind: "no-key", issue: 20 }] }] });
-    expect(map.get(10)).toEqual({ key: "A-1", labels: ["kunde"], drift: [] });
-    expect(map.get(11)?.drift.map((d) => d.kind)).toEqual(["label-on-gh"]);
-    expect(map.get(20)).toEqual({ key: null, labels: [], drift: [{ kind: "no-key", issue: 20 }] });
   });
 });
 

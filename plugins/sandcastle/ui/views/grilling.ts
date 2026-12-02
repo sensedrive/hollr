@@ -1,27 +1,16 @@
 /**
- * Grill pieces shared by board, details panel and Läufe: the „Grillen“ block (start or live state), card badges,
- * card-menu entries, the „Alle auto-grillen“ dialog and the steps of one grill. What a grill shows is `grillView`
- * (artifacts, then Ablauf-Log, else „Stand unbekannt“).
+ * Grill pieces shared by the ticket details, ticket cards and Läufe: the „Grillen“ block (start or live state), card
+ * badges and the steps of one grill. What a grill shows is `grillView` (artifacts, then Ablauf-Log, else „Stand
+ * unbekannt“).
  */
 import { hasHost, openSession } from "../api";
 import type { Derived } from "../derive";
 import { fill, fmtDate, h } from "../dom";
-import {
-  advisorOptions,
-  GRILL_STATUS_TEXT,
-  GRILL_STEP_COUNT,
-  GRILL_STEP_LABELS,
-  type GrillView,
-  grillView,
-  isLiveGrill,
-  MAX_GRILLS_PER_MACHINE,
-  modeText,
-} from "../grill";
-import { dequeueGrill, enqueueAutoGrills, isStarting, queuedGrill, startGrill } from "../grillqueue";
-import { currentProject, laneServers, prefGet, prefSet, serverLabel, state } from "../state";
-import type { Family, Grill, Issue, Server } from "../types";
-import type { CardInfo } from "./cards";
-import type { MenuItem } from "./menu";
+import { advisorOptions, GRILL_STATUS_TEXT, GRILL_STEP_COUNT, GRILL_STEP_LABELS, type GrillView, grillView, isLiveGrill, modeText } from "../grill";
+import { isStarting, startGrill } from "../grillqueue";
+import { currentProject, laneServers, prefGet, serverLabel, state } from "../state";
+import type { Family, Grill, Server } from "../types";
+import type { CardGrill } from "./ticketcard";
 
 const CUSTOM = "__custom__";
 
@@ -72,11 +61,9 @@ function sessionButton(server: string, g: Grill, primary: boolean, small = false
 
 /**
  * Card badge of grill issue n. `artifactsOnly`: a ticket finished by its artifacts shows „gegrillt ✓“ even when no
- * machine knows its grill (the Werkbank shows it only next to a known grill).
+ * machine knows its grill.
  */
-export function cardGrill(d: Derived, n: number, artifactsOnly = false): CardInfo["grill"] {
-  const q = queuedGrill(n);
-  if (q) return { badge: "wartet auf Start", tone: "queued", where: `Auto-Grillen auf ${serverLabel(q.entry.server)} · Platz ${q.place}` };
+export function cardGrill(d: Derived, n: number, artifactsOnly = false): CardGrill | undefined {
   if (isStarting(n)) return { badge: "startet …", tone: "running", where: "Grill startet …" };
   const tg = d.grills.get(n);
   if (!tg && !artifactsOnly) return undefined;
@@ -86,36 +73,18 @@ export function cardGrill(d: Derived, n: number, artifactsOnly = false): CardInf
   return { badge: v.badge, tone: v.tone, where, reason: v.status === "waiting" ? v.reason : null };
 }
 
-/** „Grillen auf <M>“ / „Auto-Grillen auf <M>“ for a ticket in „Zu grillen“ without a live grill. */
-export function grillMenuItems(d: Derived, n: number): MenuItem[] {
-  const tg = d.grills.get(n);
-  if ((tg && isLiveGrill(tg.grill)) || queuedGrill(n)) return [];
-  const busy = isStarting(n);
-  const advisor = prefGet<string>("grillAdvisor") || null;
-  const online = laneServers().filter((s) => s.online);
-  return [
-    ...online.map((s) => ({ label: `Grillen auf ${s.label}`, disabled: busy, run: () => startGrill(s.id, n, "interactive", null) })),
-    ...online.map((s) => ({
-      label: `Auto-Grillen auf ${s.label}${advisor ? ` · Advisor ${advisor}` : ""}`,
-      disabled: busy,
-      run: () => startGrill(s.id, n, "auto", advisor),
-    })),
-  ];
-}
-
 // ---- details panel block
 
 /** What the block shows; the panel rebuilds it only when this changes (choices live in `form`). `startable`: offer the start part. */
 export function grillBlockSig(d: Derived, n: number, startable: boolean): string {
   const tg = d.grills.get(n);
-  return JSON.stringify([startable, tg, d.families.get(n), queuedGrill(n), isStarting(n), laneServers().map((s) => [s.id, s.online]), advisorChoices(), hasHost()]);
+  return JSON.stringify([startable, tg, d.families.get(n), isStarting(n), laneServers().map((s) => [s.id, s.online]), advisorChoices(), hasHost()]);
 }
 
 export function grillBlock(d: Derived, n: number, startable: boolean): HTMLElement | null {
   const tg = d.grills.get(n);
   const live = tg && isLiveGrill(tg.grill) ? tg : null;
-  const queued = queuedGrill(n);
-  if (!startable && !tg && !queued) return null;
+  if (!startable && !tg) return null;
   const waiting = live?.grill.status === "waiting";
   const el = h(
     "section",
@@ -125,14 +94,6 @@ export function grillBlock(d: Derived, n: number, startable: boolean): HTMLEleme
   const view = tg ? grillView(tg.grill, d.families.get(n)) : null;
   if (tg && view && (live || !startable || view.status === "done")) {
     el.append(...grillFacts(tg.server, tg.grill, view));
-    return el;
-  }
-  if (queued) {
-    el.append(
-      h("p", { class: "grill-hint" }, `Wartet auf Start: Auto-Grillen auf ${serverLabel(queued.entry.server)}, Platz ${queued.place}${queued.entry.advisor ? ` · Advisor ${queued.entry.advisor}` : ""}.`),
-      h("p", { class: "grill-hint" }, "Die Warteschlange läuft in dieser Seite – wird sie geschlossen, starten die übrigen nicht."),
-      h("div", { class: "btn-row" }, h("button", { class: "btn", onclick: () => dequeueGrill(n) }, "Aus der Warteschlange nehmen")),
-    );
     return el;
   }
   if (tg && view) el.append(h("p", { class: "grill-hint" }, `Letzter Grill auf ${serverLabel(tg.server)}: ${GRILL_STATUS_TEXT[view.status]} · ${view.text}`));
@@ -253,76 +214,6 @@ function startPart(n: number): HTMLElement[] {
       ),
     ),
   ];
-}
-
-// ---- „Alle auto-grillen“
-
-/** Tickets the action would queue: shown in the column, open, no live grill, not queued yet. */
-export function autoGrillCandidates(d: Derived, shown: Issue[]): Issue[] {
-  return shown.filter((i) => {
-    const tg = d.grills.get(i.number);
-    return i.state === "open" && !(tg && isLiveGrill(tg.grill)) && !queuedGrill(i.number) && !isStarting(i.number);
-  });
-}
-
-export function openGrillAllDialog(tickets: Issue[]): void {
-  if (!tickets.length) return;
-  const list = laneServers();
-  const chosen = defaultServer(list);
-  const machine = h(
-    "select",
-    { id: "grill-all-machine" },
-    ...list.map((s) => h("option", { value: s.id, disabled: !s.online }, s.online ? s.label : `${s.label} (offline)`)),
-  );
-  if (chosen) machine.value = chosen;
-  const count = tickets.length;
-  const close = () => {
-    overlay.remove();
-    document.removeEventListener("keydown", onKey);
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") close();
-  };
-  const confirm = h("button", { class: "btn primary", type: "submit", disabled: !chosen }, count === 1 ? "Auto-Grillen" : `${count} auto-grillen`);
-  const overlay = h(
-    "div",
-    { class: "overlay sheet", onclick: (e: Event) => e.target === overlay && close() },
-    h(
-      "form",
-      {
-        class: "modal grill-all",
-        role: "dialog",
-        "aria-modal": "true",
-        "aria-labelledby": "grill-all-heading",
-        onsubmit: (e: Event) => {
-          e.preventDefault();
-          if (!machine.value) return;
-          close();
-          form.server = machine.value;
-          prefSet("grillServer", machine.value);
-          enqueueAutoGrills(machine.value, tickets.map((t) => t.number), form.advisor || null);
-        },
-      },
-      h(
-        "div",
-        { class: "modal-head" },
-        h("h2", { id: "grill-all-heading" }, count === 1 ? "1 Ticket auto-grillen?" : `${count} Tickets auto-grillen?`),
-        h("button", { class: "btn ghost", type: "button", "aria-label": "Schließen", onclick: close }, "✕"),
-      ),
-      h("p", { class: "grill-all-text" }, "Der Agent entscheidet ohne Rückfrage; der nächste Mensch kommt erst bei der Abnahme."),
-      h("ul", { class: "grill-all-tickets", "aria-label": "Betroffene Tickets" }, ...tickets.map((t) => h("li", {}, h("span", { class: "nr" }, `#${t.number}`), t.title))),
-      h("div", { class: "grill-all-fields" }, h("div", { class: "grill-field" }, h("label", { class: "grill-label", for: "grill-all-machine" }, "Rechner"), machine), advisorField("grill-all-advisor")),
-      h(
-        "p",
-        { class: "grill-hint" },
-        `Höchstens ${MAX_GRILLS_PER_MACHINE} gleichzeitig je Rechner – die übrigen Tickets starten nacheinander, solange diese Seite offen ist.`,
-      ),
-      h("div", { class: "btn-row end" }, h("button", { class: "btn", type: "button", onclick: close }, "Abbrechen"), confirm),
-    ),
-  );
-  document.addEventListener("keydown", onKey);
-  document.body.append(overlay);
-  machine.focus();
 }
 
 // ---- Läufe: the steps of one grill

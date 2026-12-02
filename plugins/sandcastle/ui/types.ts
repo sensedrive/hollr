@@ -121,6 +121,8 @@ export interface Run {
   flow?: Flow | null;
   /** what the run's agent last said and is doing (its session log); absent on older hollr */
   agent?: { say: string | null; doing: string | null; at: string | null } | null;
+  /** the board track this run belongs to (its track lock); absent for loop and hand-started runs */
+  track?: { slug: string; id: string };
 }
 
 export type FlowRole = "planner" | "implementer" | "reviewer" | "merger";
@@ -216,11 +218,50 @@ export interface Status {
   lock: RunRecord | null;
   /** missing on machines with an older hollr */
   grills?: Grill[];
+  /** active and recent track locks; missing with an older hollr */
+  tracks?: { slug: string; id: string; lock: RunRecord | null }[];
 }
 
+/** A run track („Spur“) of one repo on one machine: segments in order, `segments[0]` is running or next. */
+export interface Track {
+  /** "1", "2", … unique in the file */
+  id: string;
+  /** each segment = one run = one PR (child issue numbers) */
+  segments: number[][];
+  /** continue with the next segment after a run ends */
+  auto: boolean;
+  /** why the autopilot stopped this track (failed or aborted run) */
+  halt: { reason: string; at: string } | null;
+  /** the segment the last advance started */
+  ran: { at: string; order: number[]; pane: string | null } | null;
+}
+
+/**
+ * A machine's queue file of one repo. `order` is legacy (old boards, queue mode) – the UI never writes it; `config`
+ * and `tracks` are missing with an older hollr.
+ */
 export interface QueueState {
   order: number[];
   tickets: Record<string, TicketFlags>;
+  /** this machine's run settings for the repo (all its tracks); null = project defaults */
+  config?: RunConfig | null;
+  tracks?: Track[];
+}
+
+/** What `queue-set` replaces (`tickets` merges: null removes an issue's flags; a track keeps its stored halt/ran unless given). */
+export interface QueuePatch {
+  tickets?: Record<string, TicketFlags | null>;
+  config?: RunConfig | null;
+  tracks?: TrackPatch[];
+}
+
+export type TrackPatch = Pick<Track, "id" | "segments" | "auto"> & Partial<Pick<Track, "halt">>;
+
+/** `advance`: whether the track started its next segment; `reason` when not („busy“, „leer“, why it halted). */
+export interface AdvanceResult {
+  started: boolean;
+  pane?: string | null;
+  reason?: string;
 }
 
 /** Where a project's loop comes from (server `LulWorkrFacts`, lul-workr-init `engine/src/project.ts`). */

@@ -1,27 +1,16 @@
 /**
- * „Maschine wechseln“ (Lauf-Panel, magicfink sandcastle-board v33/v34): a machine's queue moves to the end of another
- * machine's queue and stays empty here; the user starts the run there. A machine without the project is set up
- * first – clone, the untracked local files (after the user confirmed the list), dependencies, a checklist – then
- * its project list is re-read, its lane appears and the queue moves. File contents only pass through this page
- * (source gate → target gate) and are never kept, cached or logged.
+ * „Liste umziehen“ / „Einrichten“ (Laufplan): a machine's waiting tracks move to another machine as new tracks there
+ * and only what runs stays here. A machine without the project is set up first – clone, the untracked local files
+ * (after the user confirmed the list), dependencies, a checklist – then its project list is re-read and its tracks
+ * appear (and the list moves, if there is one). File contents only pass through this page (source gate → target
+ * gate) and are never kept, cached or logged.
  */
 import { sc } from "../api";
 import { derive } from "../derive";
 import { fill, h, icon } from "../dom";
 import { ICON } from "../icons";
-import {
-  checkSummary,
-  copyRows,
-  nextStep,
-  queueMove,
-  runningOn,
-  SETUP_STEPS,
-  type SetupStep,
-  type SwitchTarget,
-  sizeText,
-  stepDone,
-  switchTargets,
-} from "../machine";
+import { checkSummary, copyRows, nextStep, SETUP_STEPS, type SetupStep, type SwitchTarget, sizeText, stepDone, switchTargets } from "../machine";
+import { planMove } from "../plan";
 import { errorText, hooks, projectOn, serverLabel, state } from "../state";
 import type { CheckItem, SetupCheck, SetupFileInfo, SetupFilePath, SetupJob } from "../types";
 
@@ -48,8 +37,11 @@ function jobLog(job: SetupJob | null, label: string): HTMLElement | null {
   return h("details", { class: "ms-log", open: job.running || (job.exit ?? 0) !== 0 }, h("summary", {}, label), h("pre", {}, job.log));
 }
 
-/** `tickets`: the lane's tickets as the panel counts them; `openPanel`: shows another machine's run panel. */
-export function machineSwitchModal(source: string, opts: { tickets: number; openPanel: (server: string) => void }): void {
+/**
+ * `stories`: what waits on the source's tracks; `target`: set up this machine right away (a setup track's „Einrichten“);
+ * `onDone`: shows the target in the Laufplan.
+ */
+export function machineSwitchModal(source: string, opts: { stories: number; target?: string; onDone: (server: string) => void }): void {
   const slug = state.slug;
   const project = derive().project;
   const projectName = project?.name ?? slug;
@@ -113,23 +105,26 @@ export function machineSwitchModal(source: string, opts: { tickets: number; open
   // ---- the queue move (both paths end here)
 
   async function moveQueue(to: string): Promise<void> {
-    await hooks.reloadStatus();
-    const busyHere = runningOn(state.statuses.get(source));
-    const busyThere = runningOn(state.statuses.get(to));
-    if (busyHere) throw new Error(`Auf ${label(source)} läuft gerade ein Lauf – erst danach umziehen.`);
-    if (busyThere) throw new Error(`Auf ${label(to)} läuft gerade ein Lauf – erst danach umziehen.`);
-    const d = derive();
-    const moving = d.lanes.find((l) => l.server.id === source)?.order ?? [];
-    if (!moving.length) throw new Error("Die Warteschlange ist leer – es gibt nichts umzuziehen.");
-    const targetLane = d.lanes.find((l) => l.server.id === to)?.order ?? (await sc.queue(to, slug)).order;
-    const m = queueMove(moving, state.queues.get(source), targetLane);
-    // the target first: a failure in between leaves the tickets on both, never on none
-    const there = await sc.queueSet(to, slug, m.target);
-    if (slug === state.slug) state.queues.set(to, there);
-    const here = await sc.queueSet(source, slug, m.source);
-    if (slug === state.slug) state.queues.set(source, here);
-    moved = opts.tickets;
     target = to;
+    if (!opts.stories) {
+      // set up only: nothing waits on the source
+      moved = 0;
+      mode = "done";
+      hooks.render();
+      return;
+    }
+    await hooks.reloadQueues();
+    const plan = derive().plan;
+    const from = plan.find((m) => m.server.id === source);
+    const there = plan.find((m) => m.server.id === to);
+    const m = from && there && planMove(from, there);
+    if (!m) throw new Error("Auf den Spuren wartet nichts – es gibt nichts umzuziehen.");
+    // the target first: a failure in between leaves the stories on both, never on none
+    const q1 = await sc.queueSet(to, slug, m.target);
+    if (slug === state.slug) state.queues.set(to, q1);
+    const q2 = await sc.queueSet(source, slug, m.source);
+    if (slug === state.slug) state.queues.set(source, q2);
+    moved = m.stories;
     mode = "done";
     hooks.render();
   }
@@ -228,9 +223,10 @@ export function machineSwitchModal(source: string, opts: { tickets: number; open
   // ---- views
 
   const ticketsText = (to: string | null) => {
-    const n = opts.tickets;
-    const where = to ? `der Warteschlange von ${label(to)}` : "der Warteschlange des Zielrechners";
-    return `${n} ${n === 1 ? "Ticket" : "Tickets"} von ${label(source)} ${n === 1 ? "wechselt" : "wechseln"} ans Ende ${where}. Hier bleibt sie leer.`;
+    const n = opts.stories;
+    if (!n) return `Danach kann ${to ? label(to) : "der Rechner"} Stories von ${projectName} bauen.`;
+    const where = to ? label(to) : "den Zielrechner";
+    return `${n} ${n === 1 ? "Story" : "Stories"} von ${label(source)} ${n === 1 ? "wechselt" : "wechseln"} als eigene Spuren auf ${where}. Was hier läuft, bleibt.`;
   };
 
   function targetRow(t: SwitchTarget): HTMLElement {
@@ -495,8 +491,12 @@ export function machineSwitchModal(source: string, opts: { tickets: number; open
         "div",
         { class: "ms-done", role: "status" },
         icon(ICON.check, "ms-done-ico"),
-        h("p", { class: "ms-done-title" }, `${moved} ${moved === 1 ? "Ticket" : "Tickets"} jetzt auf ${label(to)} – dort „Lauf starten“.`),
-        h("p", { class: "ms-done-text" }, `Die Warteschlange auf ${label(source)} ist leer. Der Lauf startet nicht von selbst.`),
+        h(
+          "p",
+          { class: "ms-done-title" },
+          moved ? `${moved} ${moved === 1 ? "Story" : "Stories"} jetzt auf ${label(to)}.` : `${projectName} ist auf ${label(to)} eingerichtet.`,
+        ),
+        h("p", { class: "ms-done-text" }, moved ? `Die Spuren auf ${label(source)} sind leer.` : `${label(to)} ist frei – eine Story dorthin gezogen startet sofort.`),
         h(
           "div",
           { class: "btn-row" },
@@ -507,10 +507,10 @@ export function machineSwitchModal(source: string, opts: { tickets: number; open
               type: "button",
               onclick: () => {
                 close();
-                opts.openPanel(to);
+                opts.onDone(to);
               },
             },
-            `Lauf-Panel von ${label(to)} öffnen`,
+            `${label(to)} im Laufplan zeigen`,
           ),
           h("button", { class: "btn", type: "button", onclick: close }, "Schließen"),
         ),
@@ -520,7 +520,7 @@ export function machineSwitchModal(source: string, opts: { tickets: number; open
 
   function paint(): void {
     if (closed) return;
-    const title = mode === "setup" ? `${projectName} auf ${label(target)} einrichten` : mode === "done" ? "Warteschlange umgezogen" : "Warteschlange umziehen";
+    const title = mode === "setup" ? `${projectName} auf ${label(target)} einrichten` : mode === "done" ? (moved ? "Liste umgezogen" : "Eingerichtet") : "Liste umziehen";
     const sub = mode === "done" ? null : h("p", { class: "ms-sub" }, ticketsText(mode === "setup" ? target : null));
     const foot =
       mode === "setup"
@@ -564,5 +564,6 @@ export function machineSwitchModal(source: string, opts: { tickets: number; open
 
   document.addEventListener("keydown", onKey);
   document.body.append(overlay);
-  paint();
+  if (opts.target) startSetup(opts.target);
+  else paint();
 }

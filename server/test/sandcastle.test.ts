@@ -15,7 +15,9 @@ import { join } from "node:path";
 import { BATCH_STAGES, type Flow, flowPr, foldFlow } from "../src/flows";
 import type { Grill } from "../src/grills";
 import type { Agent } from "../src/herdr";
+import { autopilotTracks, testChoice } from "../src/laufplan";
 import {
+  autopilot,
   commitHooksAt,
   type Deps,
   effectiveOrder,
@@ -34,6 +36,7 @@ import {
   readLogText,
   readQueue,
   sandcastle,
+  type SandcastleRequest,
   sandcastleEnv,
   sectionsSince,
   skillPrompt,
@@ -546,6 +549,8 @@ describe("log", () => {
 });
 
 describe("queue", () => {
+  // what a queue file without Laufplan fields answers with
+  const lane = { config: null, tracks: [] };
   test("order and ticket flags round-trip; video implies test note and deploy; other fields stay", async () => {
     const q = join(shop, ".git", "hollr-sandcastle", "queue.json");
     mkdirSync(join(shop, ".git", "hollr-sandcastle"), { recursive: true });
@@ -565,11 +570,13 @@ describe("queue", () => {
         "5": { deploy: true, testnote: true, video: true },
         "3": { deploy: true, testnote: false, video: false },
       },
+      ...lane,
     });
     await sandcastle({ op: "queue-set", slug: SLUG, tickets: { "3": null } }, base);
     expect(await sandcastle({ op: "queue", slug: SLUG }, base)).toEqual({
       order: [5, 3],
       tickets: { "5": { deploy: true, testnote: true, video: true } },
+      ...lane,
     });
     expect(JSON.parse(readFileSync(q, "utf8")).future).toBe("bleibt");
     await expect(sandcastle({ op: "queue", slug: "acme/nope" }, base)).rejects.toThrow(
@@ -598,6 +605,7 @@ describe("queue", () => {
     expect(first).toEqual({
       order: [5, 3, 9, 7],
       tickets: { "5": { deploy: true, testnote: false, video: false } },
+      ...lane,
     });
     // idempotent: nothing new, file untouched
     const before = readFileSync(q, "utf8");
@@ -633,6 +641,7 @@ describe("queue", () => {
     expect(await sandcastle({ op: "queue-remove", slug: SLUG, remove: [5, 999] }, base)).toEqual({
       order: order.slice(1),
       tickets: { "5": { deploy: true, testnote: false, video: false } },
+      ...lane,
     });
     // a lock left by a killed process (older than 10 s) does not block forever
     const lock = join(dir, "queue.lock");
@@ -650,6 +659,132 @@ describe("queue", () => {
     await expect(sandcastle({ op: "queue-remove", slug: SLUG }, base)).rejects.toThrow("remove");
     // later tests start from the queue the round-trip test left
     writeFileSync(q, prior);
+  });
+
+  test("tracks round-trip: numbers unique across the file, halt/ran kept unless given, v1 fields go; validation", async () => {
+    const q = join(shop, ".git", "hollr-sandcastle", "queue.json");
+    const prior = existsSync(q) ? readFileSync(q, "utf8") : "{}";
+    mkdirSync(join(shop, ".git", "hollr-sandcastle"), { recursive: true });
+    const ran = { at: "2026-01-01T00:00:00.000Z", order: [7], pane: "w1:p1" };
+    const halt = { reason: "#7 fehlgeschlagen", at: "2026-01-01T00:00:00.000Z" };
+    writeFileSync(
+      q,
+      JSON.stringify({
+        version: 1,
+        order: [5, 3],
+        future: "bleibt",
+        next: [[1]],
+        auto: true,
+        tracks: [{ id: "1", segments: [[7]], auto: true, halt, ran }],
+      }),
+    );
+    const set = await sandcastle(
+      {
+        op: "queue-set",
+        slug: SLUG,
+        tracks: [
+          { id: "1", segments: [[7, 7, -1], [], [8]], auto: true },
+          { id: "2", segments: [[8, 9]], auto: false, halt: { reason: "Gestoppt" } },
+        ],
+        config: { agent: "opus-5", parallel: 3 },
+      },
+      base,
+    );
+    expect(set).toEqual({
+      // legacy order: the Laufplan never touches it
+      order: [5, 3],
+      tickets: {},
+      config: {
+        agent: "opus-5",
+        provider: null,
+        model: null,
+        parallel: 3,
+        test: "none",
+        split: "batch",
+        branch: null,
+      },
+      tracks: [
+        { id: "1", segments: [[7], [8]], auto: true, halt, ran },
+        {
+          id: "2",
+          segments: [[9]],
+          auto: false,
+          halt: { reason: "Gestoppt", at: expect.any(String) },
+          ran: null,
+        },
+      ],
+    });
+    const file = JSON.parse(readFileSync(q, "utf8"));
+    expect(file.future).toBe("bleibt");
+    expect([file.next, file.auto]).toEqual([undefined, undefined]);
+    // the list is replaced: track 1 goes, halt: null clears
+    const moved = await sandcastle(
+      { op: "queue-set", slug: SLUG, tracks: [{ id: "2", segments: [[9]], halt: null }] },
+      base,
+    );
+    expect(moved).toMatchObject({
+      tracks: [{ id: "2", segments: [[9]], auto: false, halt: null, ran: null }],
+    });
+    expect(await sandcastle({ op: "queue", slug: SLUG }, base)).toEqual(moved);
+    const refused: [Record<string, unknown>, string][] = [
+      [{ tracks: "1" }, "tracks"],
+      [{ tracks: [{ id: "", segments: [] }] }, "Spur-Kennung"],
+      [{ tracks: [{ id: "a/b", segments: [] }] }, "Spur-Kennung"],
+      [
+        {
+          tracks: [
+            { id: "1", segments: [] },
+            { id: "1", segments: [] },
+          ],
+        },
+        "doppelt",
+      ],
+      [{ tracks: [{ id: "1", segments: [1, 2] }] }, "segments"],
+      [{ tracks: [{ id: "1", segments: [], auto: "ja" }] }, "auto"],
+      [{ tracks: [{ id: "1", segments: [], halt: {} }] }, "halt"],
+      [{ config: "opus-5" }, "config"],
+      [{ config: { agent: "nope", parallel: 1 } }, "Unbekannter Agent"],
+    ];
+    for (const [patch, message] of refused)
+      await expect(
+        sandcastle({ op: "queue-set", slug: SLUG, ...patch } as SandcastleRequest, base),
+      ).rejects.toThrow(message);
+    // nothing of a refused write landed
+    expect(await sandcastle({ op: "queue", slug: SLUG }, base)).toEqual(moved);
+    writeFileSync(q, prior);
+  });
+
+  test("autopilot candidates: tracks with auto and a segment, in file order", () => {
+    expect(
+      autopilotTracks([
+        {
+          slug: "a/x",
+          queue: {
+            tracks: [
+              { id: "1", segments: [[1]], auto: false },
+              { id: "2", segments: [[], [-1]], auto: true },
+              { id: "3", segments: [[4]], auto: true },
+              { id: "4", segments: [[5]], auto: "true" },
+            ],
+          },
+        },
+        { slug: "a/y", queue: { order: [6], auto: true } },
+        { slug: "a/z", queue: { tracks: [{ id: "1", segments: [[7]], auto: true }] } },
+      ]),
+    ).toEqual([
+      { slug: "a/x", id: "3" },
+      { slug: "a/z", id: "1" },
+    ]);
+  });
+
+  test("test choice: the stronger of the machine's and the tickets' flags", () => {
+    const f = (deploy: boolean, testnote: boolean, video: boolean) => ({ deploy, testnote, video });
+    expect(testChoice("none", [undefined, f(true, false, false)])).toBe("note");
+    expect(testChoice("note", [f(true, true, false)])).toBe("instructions");
+    expect(testChoice("instructions", [f(true, false, false)])).toBe("instructions");
+    expect(testChoice("note", [f(true, true, true)])).toBe("video");
+    expect(testChoice("video", [f(true, false, false)])).toBe("video");
+    expect(testChoice("none", [])).toBe("none");
   });
 
   test("effective order: stored order of queued issues, then new ones ascending", () => {
@@ -833,6 +968,218 @@ describe("start / release (queue mode via events)", () => {
         deps,
       ),
     ).rejects.toThrow("tickets muss");
+  });
+});
+
+describe("tracks (Spuren)", () => {
+  const dir = join(shop, ".git", "hollr-sandcastle");
+  const q = join(dir, "queue.json");
+  const flowDir = join(shop, ".git", "lul-workr", "flows");
+  const wtA = join(root, ".herdr", "worktrees", "shop", "spur-a");
+  const wtB = join(root, ".herdr", "worktrees", "shop", "spur-b");
+  const panes = ["w8:p1", "w8:p2", "w8:p3", "w8:p4", "w8:p5", "w8:p6"];
+  const started: { label: string; prompt: string; pane: string }[] = [];
+  const asked: number[][] = [];
+  const sent: [string, string[]][] = [];
+  let prior = "";
+  const deps: Deps = {
+    ...base,
+    agents: panes.map((p) => agent(p, shop)),
+    // a track never looks at the queue label: whatever carries it stays where it is
+    queuedIssues: async () => Promise.reject(new Error("must not ask for the queue label")),
+    closedIssues: async () => new Set(),
+    issueParents: async (_p, numbers) => {
+      asked.push(numbers);
+      return new Map(numbers.map((n) => [n, n === 3 || n === 5 ? 30 : null]));
+    },
+    startSession: async (_cwd, label, prompt) => {
+      const pane = panes[started.length] ?? "w8:p9";
+      started.push({ label, prompt, pane });
+      return pane;
+    },
+    sendKeys: async (p, k) => void sent.push([p, k]),
+  };
+  const advance = async (track: string, extra: Partial<SandcastleRequest> = {}) =>
+    (await sandcastle({ op: "advance", slug: SLUG, track, ...extra }, deps)) as {
+      started: boolean;
+      pane?: string;
+      reason?: string;
+    };
+  const tracks = () => readQueue(join(shop, ".git")).tracks;
+  const trackStatus = async () =>
+    (
+      (await sandcastle({ op: "status" }, deps)) as {
+        tracks: { id: string; lock: { order: number[]; endReason: string | null } }[];
+      }
+    ).tracks;
+  let seq = 0;
+  const flow = (name: string, type: string, data: Record<string, unknown>) =>
+    appendFileSync(
+      join(flowDir, `batch-${name}.ndjson`),
+      `${JSON.stringify({ v: 1, seq: ++seq, ts: new Date().toISOString(), project: "shop", flow: { kind: "batch", id: name }, type, data })}\n`,
+    );
+
+  beforeAll(() => {
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(flowDir, { recursive: true });
+    prior = existsSync(q) ? readFileSync(q, "utf8") : "";
+    git(shop, "worktree", "add", "-q", "-b", "spur-a", wtA);
+    git(shop, "worktree", "add", "-q", "-b", "spur-b", wtB);
+    writeFileSync(
+      q,
+      JSON.stringify({
+        version: 1,
+        // the legacy queue and a ticket flag: #77 is in no track
+        order: [77],
+        tickets: { "5": { deploy: true } },
+        tracks: [
+          { id: "1", segments: [[3, 5], [8]], auto: true },
+          { id: "2", segments: [[11]], auto: false },
+        ],
+      }),
+    );
+  });
+  afterAll(() => {
+    writeFileSync(q, prior);
+    rmSync(flowDir, { recursive: true, force: true });
+    rmSync(join(root, "state", "sandcastle", "tracks"), { recursive: true, force: true });
+    git(shop, "worktree", "remove", "--force", wtA);
+    git(shop, "worktree", "remove", "--force", wtB);
+  });
+
+  test("two tracks of one project run at once, each with a fixed scope of its segment only", async () => {
+    expect(await advance("1")).toEqual({ started: true, pane: "w8:p1" });
+    // #3 and #5 are children of story 30; #5 asks for the test server (deploy), so the run puts one up, without a test note
+    expect(started[0]).toEqual({
+      label: "Sandcastle shop · #30",
+      prompt: "/skill:lul-workr-run-sandcastle shop opus-5 2 30 --no-testnote",
+      pane: "w8:p1",
+    });
+    expect(asked).toEqual([[3, 5]]);
+    expect(await advance("1")).toEqual({ started: false, reason: "busy" });
+    // the other track of the same project is not held up by it
+    expect(await advance("2")).toEqual({ started: true, pane: "w8:p2" });
+    expect(started[1]?.label).toBe("Sandcastle shop · #11");
+    expect(started[1]?.prompt).toBe(
+      "/skill:lul-workr-run-sandcastle shop opus-5 2 11 --kein-testserver",
+    );
+    expect((await trackStatus()).map((t) => [t.id, t.lock.order, t.lock.endReason]).sort()).toEqual(
+      [
+        ["1", [3, 5], null],
+        ["2", [11], null],
+      ],
+    );
+    // the legacy machine lock is not taken; #77 (queue label, in no track) reached nothing
+    expect((await status({ agents: deps.agents })).lock).toBeNull();
+    const queue = readQueue(join(shop, ".git"));
+    expect(queue.order).toEqual([77]);
+    expect(queue.tracks.map((t) => [t.id, t.segments, t.ran?.order, t.ran?.pane])).toEqual([
+      ["1", [[3, 5], [8]], [3, 5], "w8:p1"],
+      ["2", [[11]], [11], "w8:p2"],
+    ]);
+    expect(JSON.stringify(started)).not.toContain("77");
+  });
+
+  test("each track ends with the flow of its own segment, not with an overlapping one", async () => {
+    flow("spur-a", "flow.started", { kind: "batch", branch: "spur-a", worktree: wtA });
+    flow("spur-a", "plan.ready", {
+      assignments: [
+        { id: 3, title: "Drei" },
+        { id: 5, title: "Fünf" },
+      ],
+    });
+    // track 2's run started later and is through first
+    flow("spur-b", "flow.started", { kind: "batch", branch: "spur-b", worktree: wtB });
+    flow("spur-b", "plan.ready", { assignments: [{ id: 11, title: "Elf" }] });
+    flow("spur-b", "assignment.merged", { assignment: 11 });
+    flow("spur-b", "flow.ended", { outcome: "ok" });
+    const st = (await sandcastle({ op: "status" }, deps)) as {
+      runs: Run[];
+      tracks: { id: string; lock: { endReason: string | null; cwd: string | null } }[];
+    };
+    expect(st.tracks.map((t) => [t.id, t.lock.endReason, t.lock.cwd]).sort()).toEqual([
+      ["1", null, wtA],
+      ["2", "fertig", wtB],
+    ]);
+    expect(st.runs.find((r) => r.cwd === wtA)).toMatchObject({
+      track: { slug: SLUG, id: "1" },
+      status: "running",
+    });
+    expect(st.runs.find((r) => r.cwd === wtB)?.track).toEqual({ slug: SLUG, id: "2" });
+    flow("spur-a", "assignment.merged", { assignment: 3 });
+    flow("spur-a", "assignment.failed", {
+      assignment: 5,
+      kind: "checks_red",
+      message: "tests rot\nmehr",
+    });
+    flow("spur-a", "flow.ended", { outcome: "aborted" });
+    expect((await trackStatus()).find((t) => t.id === "1")?.lock.endReason).toBe("abgebrochen");
+  });
+
+  test("a failed run halts the track; force starts the undone issues again", async () => {
+    expect(await advance("1")).toEqual({
+      started: false,
+      reason: "#5 fehlgeschlagen: tests rot",
+    });
+    expect(tracks()[0]).toMatchObject({
+      auto: false,
+      halt: { reason: "#5 fehlgeschlagen: tests rot" },
+    });
+    expect(started.length).toBe(2);
+    expect(await advance("1", { force: true })).toEqual({ started: true, pane: "w8:p3" });
+    expect(asked.at(-1)).toEqual([5]);
+    // #3 is merged: it left the segment
+    expect(tracks()[0]).toMatchObject({ segments: [[5], [8]], halt: null, ran: { order: [5] } });
+  });
+
+  test("a merged segment leaves the track and the next one starts; a done track is empty", async () => {
+    flow("spur-a2", "flow.started", { kind: "batch", branch: "spur-a", worktree: wtA });
+    flow("spur-a2", "plan.ready", { assignments: [{ id: 5, title: "Fünf" }] });
+    flow("spur-a2", "assignment.merged", { assignment: 5 });
+    flow("spur-a2", "flow.ended", { outcome: "ok" });
+    expect(await advance("1")).toEqual({ started: true, pane: "w8:p4" });
+    expect(started.at(-1)?.label).toBe("Sandcastle shop · #8");
+    expect(tracks()[0]?.segments).toEqual([[8]]);
+    // track 2's run merged #11: nothing left
+    expect(await advance("2")).toEqual({ started: false, reason: "leer" });
+    expect(tracks()[1]?.segments).toEqual([]);
+    await expect(advance("9")).rejects.toThrow("Spur 9");
+  });
+
+  test("track-stop: Ctrl-C into the track's session, its lock ends", async () => {
+    expect(await sandcastle({ op: "track-stop", slug: SLUG, track: "1" }, deps)).toMatchObject({
+      lock: { endReason: "gestoppt", order: [8] },
+    });
+    expect(sent).toEqual([["w8:p4", ["ctrl+c"]]]);
+    await expect(sandcastle({ op: "track-stop", slug: SLUG, track: "1" }, deps)).rejects.toThrow(
+      "kein Lauf",
+    );
+  });
+
+  test("autopilot: at most one start per step, only tracks with auto", async () => {
+    writeFileSync(
+      q,
+      JSON.stringify({
+        version: 1,
+        tracks: [
+          { id: "4", segments: [[20]], auto: true },
+          { id: "5", segments: [[21]], auto: true },
+          { id: "6", segments: [[22]], auto: false },
+        ],
+      }),
+    );
+    expect(await autopilot(deps)).toEqual([
+      { slug: SLUG, track: "4", result: { started: true, pane: "w8:p5" } },
+    ]);
+    const second = await autopilot(deps);
+    expect(second.map((x) => [x.track, x.result])).toEqual([
+      ["4", { started: false, reason: "busy" }],
+      ["5", { started: true, pane: "w8:p6" }],
+    ]);
+    expect(started.slice(-2).map((s) => s.label)).toEqual([
+      "Sandcastle shop · #20",
+      "Sandcastle shop · #21",
+    ]);
   });
 });
 

@@ -41,6 +41,17 @@ import { satisfies } from "./semver";
 import { labelOrigin, loadSpaceState, recordTidy, type SpaceOrigin } from "./spaceorigins";
 import { groupOf, herdrSpaces, manageSpace } from "./spaces";
 import { planTidy, type PrState, prKey, runStartLabel, type TidyPlan } from "./spacetidy";
+import {
+  autopilotTracks,
+  haltReason,
+  positiveInts,
+  type Track,
+  testChoice,
+  trackFlow,
+  trackLockName,
+  tracksOf,
+  validateTracks,
+} from "./laufplan";
 import { log } from "./log";
 
 // ── types (the wire format, see the plugin's contract) ──────────────────────────────────────────────
@@ -223,6 +234,8 @@ export interface Run {
   flow: Flow | null;
   /** what the run's agent last said and is doing, from its session log; null: no live session */
   agent: AgentNote | null;
+  /** the board track whose run this is; null: the legacy run or a run not started from the board */
+  track: { slug: string; id: string } | null;
 }
 
 /** The tail of a run's agent session: its last answer and the tool it runs since. */
@@ -247,7 +260,13 @@ export interface SandcastleRequest {
   add?: unknown;
   /** queue-remove: issue numbers to take out */
   remove?: unknown;
-  config?: Record<string, unknown>;
+  config?: Record<string, unknown> | null;
+  /** queue-set: the board's run tracks (replace the stored list) */
+  tracks?: unknown;
+  /** advance / track-stop: the track's id */
+  track?: unknown;
+  /** advance: start even though the last run left the active segment undone */
+  force?: unknown;
   /** grill-start */
   n?: unknown;
   key?: unknown;
@@ -284,8 +303,10 @@ export interface Deps {
   fastForward?: (root: string) => Promise<string | null>;
   /** the queue-labelled open issues for `start` (default: gh); null = unknown */
   queuedIssues?: (p: Project) => Promise<number[] | null>;
-  /** queued issue → its story (`## Parent`), for a loop without queue mode (default: gh) */
+  /** queued issue → its story (`## Parent`), for a fixed scope (default: gh) */
   issueParents?: (p: Project, numbers: number[]) => Promise<Map<number, number | null>>;
+  /** which of these issues are closed on GitHub (default: gh) */
+  closedIssues?: (p: Project, numbers: number[]) => Promise<Set<number>>;
   /** sends keys to a pane for `stop` (default: herdr) */
   sendKeys?: (pane: string, keys: string[]) => Promise<void>;
   /** pane → its herdr tab and workspace labels (default: herdr) */
@@ -856,21 +877,38 @@ export function normalizeFlags(v: unknown): TicketFlags | null {
   return { deploy: f.deploy === true || testnote, testnote, video };
 }
 
-const positiveInts = (v: unknown): number[] =>
-  Array.isArray(v) ? [...new Set(v.filter((n): n is number => Number.isInteger(n) && n > 0))] : [];
-
-export function readQueue(gitCommonDir: string): {
+export interface QueueState {
+  /** legacy: what the loop builds in queue mode (old boards); the Laufplan never writes it */
   order: number[];
   tickets: Record<string, TicketFlags>;
-} {
-  const data = readJson<{ order?: unknown; tickets?: unknown }>(queueFile(gitCommonDir));
+  /** this machine's run settings for the project (all its tracks); null: the project's defaults */
+  config: RunConfig | null;
+  /** the board's run tracks („Spuren“) */
+  tracks: Track[];
+}
+
+function queueOf(data: Record<string, unknown>): QueueState {
   const tickets: Record<string, TicketFlags> = {};
-  if (data?.tickets && typeof data.tickets === "object")
+  if (data.tickets && typeof data.tickets === "object")
     for (const [k, v] of Object.entries(data.tickets)) {
       const f = normalizeFlags(v);
       if (/^\d+$/.test(k) && f) tickets[k] = f;
     }
-  return { order: positiveInts(data?.order), tickets };
+  const config = data.config;
+  return {
+    order: positiveInts(data.order),
+    tickets,
+    // validated when it was set
+    config:
+      typeof config === "object" && config !== null && !Array.isArray(config)
+        ? (config as RunConfig)
+        : null,
+    tracks: tracksOf(data.tracks),
+  };
+}
+
+export function readQueue(gitCommonDir: string): QueueState {
+  return queueOf(rawQueue(gitCommonDir));
 }
 
 /**
@@ -906,17 +944,31 @@ function rawQueue(gitCommonDir: string): Record<string, unknown> {
   return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
 }
 
+/** Writes the state; unknown fields of the file stay (the Laufplan's unreleased v1 fields go). */
+function storeQueue(gitCommonDir: string, data: Record<string, unknown>, q: QueueState) {
+  const { next: _n, auto: _a, halt: _h, ran: _r, ...kept } = data;
+  writeJson(queueFile(gitCommonDir), {
+    ...kept,
+    version: 1,
+    order: q.order,
+    tickets: q.tickets,
+    config: q.config,
+    tracks: q.tracks,
+  });
+}
+
 /**
- * Replaces `order` and merges `tickets` (null removes a ticket's flags); other fields of the file stay –
- * the loop reads only `order`.
+ * Replaces each given field (`tickets` merges, null removes a ticket's flags; `tracks` see validateTracks);
+ * `config` comes validated. Other fields of the file stay – the loop reads only `order`.
  */
 export function writeQueue(
   gitCommonDir: string,
-  patch: { order?: unknown; tickets?: unknown },
-): { order: number[]; tickets: Record<string, TicketFlags> } {
+  patch: { order?: unknown; tickets?: unknown; config?: RunConfig | null; tracks?: unknown },
+): QueueState {
+  const now = new Date().toISOString();
   return withQueueLock(gitCommonDir, () => {
     const data = rawQueue(gitCommonDir);
-    const current = readQueue(gitCommonDir);
+    const current = queueOf(data);
     if (patch.order !== undefined) {
       if (!Array.isArray(patch.order))
         throw new Error("order muss eine Liste von Issue-Nummern sein.");
@@ -936,13 +988,23 @@ export function writeQueue(
         else delete current.tickets[k];
       }
     }
-    writeJson(queueFile(gitCommonDir), {
-      ...data,
-      version: 1,
-      order: current.order,
-      tickets: current.tickets,
-    });
+    if (patch.config !== undefined) current.config = patch.config;
+    if (patch.tracks !== undefined)
+      current.tracks = validateTracks(patch.tracks, current.tracks, now);
+    storeQueue(gitCommonDir, data, current);
     return current;
+  });
+}
+
+/** Changes one stored track under the queue lock (what boards wrote meanwhile stays); a missing track is left. */
+function updateTrack(gitCommonDir: string, id: string, change: (t: Track) => void) {
+  withQueueLock(gitCommonDir, () => {
+    const data = rawQueue(gitCommonDir);
+    const current = queueOf(data);
+    const track = current.tracks.find((t) => t.id === id);
+    if (!track) return;
+    change(track);
+    storeQueue(gitCommonDir, data, current);
   });
 }
 
@@ -954,7 +1016,7 @@ export function writeQueue(
 export function editQueueOrder(
   gitCommonDir: string,
   change: { add?: unknown; remove?: unknown },
-): { order: number[]; tickets: Record<string, TicketFlags> } {
+): QueueState {
   const list = (v: unknown, name: string) => {
     const ns = positiveInts(v);
     if (!Array.isArray(v) || ns.length !== new Set(v).size)
@@ -1460,6 +1522,74 @@ function evaluateLock(
 const lockFlow = (lock: RunRecord, flows: Flow[]) =>
   flows.find((f) => Date.parse(f.startedAt) >= Date.parse(lock.startedAt));
 
+// ── track locks ────────────────────────────────────────────────────────────────────────────────────
+
+/** A track's run (`<state>/sandcastle/tracks/<slug>__<id>.json`): its run record, its track and segment. */
+export interface TrackLock extends RunRecord {
+  track: string;
+  /** the segment's issues: the only ones the run got */
+  order: number[];
+  /** what the skill took as its scope: stories and stand-alone issues */
+  scope: number[];
+}
+
+const tracksDir = () => join(stateDir(), "tracks");
+const trackLockFile = (slug: string, id: string) => join(tracksDir(), trackLockName(slug, id));
+
+interface TrackRun {
+  lock: TrackLock;
+  /** the run's flow, matched to its segment (laufplan.ts trackFlow) */
+  flow: Flow | null;
+  active: boolean;
+}
+
+/**
+ * The track locks (or the one of `only`) with their flows; records the cwd and the end once they show: flow ok →
+ * „fertig“, failed or aborted → „abgebrochen“, session gone → „Sitzung geschlossen“.
+ */
+function evaluateTrackLocks(
+  cache: ProjectCache,
+  agents: Agent[] | null,
+  flowsOf: Map<string, Flow[]>,
+  only?: { slug: string; id: string },
+): TrackRun[] {
+  const names = only ? [trackLockName(only.slug, only.id)] : listDir(tracksDir());
+  const out: TrackRun[] = [];
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue;
+    const file = join(tracksDir(), name);
+    const lock = readJson<TrackLock>(file);
+    if (!lock?.slug || typeof lock.track !== "string" || !Array.isArray(lock.order)) continue;
+    const project = cache.projects.find((p) => p.slug === lock.slug);
+    const flows = (project && flowsOf.get(project.gitCommonDir)) ?? [];
+    const session = agents?.find((a) => a.pane === lock.pane) ?? null;
+    const flow = trackFlow(lock, flows, session?.cwd ?? null) ?? null;
+    if (!lock.endedAt) {
+      let changed = false;
+      if (flow?.worktree && lock.cwd !== flow.worktree) {
+        lock.cwd = flow.worktree;
+        changed = true;
+      }
+      const end =
+        flow?.outcome === "ok"
+          ? "fertig"
+          : flow?.outcome
+            ? "abgebrochen"
+            : agents && !session
+              ? "Sitzung geschlossen"
+              : null;
+      if (end) {
+        lock.endedAt = new Date().toISOString();
+        lock.endReason = end;
+        changed = true;
+      }
+      if (changed) writeJson(file, lock);
+    }
+    out.push({ lock, flow, active: !lock.endedAt });
+  }
+  return out;
+}
+
 // ── status ─────────────────────────────────────────────────────────────────────────────────────────
 
 /** percent = merged + failed of all, rounded (pure). */
@@ -1482,8 +1612,8 @@ interface RunInput {
   logs: LogFile[];
   procs: LoopProc[];
   project: Project | null;
-  /** the lock, when it belongs to this folder */
-  lock: RunRecord | null;
+  /** the lock (the legacy machine lock or a track's), when it belongs to this folder */
+  lock: RunRecord | TrackLock | null;
   lockActive: boolean;
   agents: Agent[] | null;
   since: number;
@@ -1518,8 +1648,13 @@ function buildRun(a: RunInput): Run {
 
   const progress = p ? readProgress(p.gitCommonDir, a.since, a.cwd) : null;
   const branch = facts?.branch ?? a.flow?.branch ?? progress?.loop?.branch ?? "";
-  const queueMode = env.SANDCASTLE_STORY_IDS === "queue" || !!progress?.loop || !!a.lock;
-  const queue = p ? readQueue(p.gitCommonDir) : { order: [], tickets: {} };
+  // a track's run has a fixed scope: the loop's queue mode is never used for it
+  const track = a.lock && "track" in a.lock ? a.lock : null;
+  const queueMode =
+    env.SANDCASTLE_STORY_IDS === "queue" || !!progress?.loop || (!!a.lock && !track);
+  const queue: Pick<QueueState, "order" | "tickets"> = p
+    ? readQueue(p.gitCommonDir)
+    : { order: [], tickets: {} };
 
   // each issue's implementer/reviewer run in the window, read once
   const byIssue = new Map<number, LogFile[]>();
@@ -1588,6 +1723,10 @@ function buildRun(a: RunInput): Run {
         ...(merged.has(n) ? { phase: "merged" as Phase, reason: null } : unfinished(n)),
       });
   }
+  // what the track's segment holds and the run has not taken up yet – only while it goes on
+  if (track && (alive || a.lockActive || a.flowLive))
+    for (const n of track.order)
+      if (!issues.has(n)) issues.set(n, { title: null, phase: "queued", reason: null });
 
   const list: RunIssue[] = [...issues.entries()].map(([n, i]) => ({
     n,
@@ -1597,7 +1736,7 @@ function buildRun(a: RunInput): Run {
     ),
     flags: queue.tickets[String(n)] ?? null,
   }));
-  const order = new Map(queue.order.map((n, i) => [n, i]));
+  const order = new Map((track?.order ?? queue.order).map((n, i) => [n, i]));
   const rank: Record<Phase, number> = {
     building: 0,
     reviewing: 0,
@@ -1702,9 +1841,11 @@ function buildRun(a: RunInput): Run {
       parallel: Number.isInteger(parallel) && parallel > 0 ? parallel : null,
       scope: env.SANDCASTLE_STORY_IDS
         ? `${env.SANDCASTLE_STORY_IDS}${issueIds}`
-        : a.lock
-          ? "queue"
-          : null,
+        : track
+          ? track.scope.join(",")
+          : a.lock
+            ? "queue"
+            : null,
       // locks written before the test choice existed have none
       test: cfg?.test ?? null,
     },
@@ -1719,6 +1860,7 @@ function buildRun(a: RunInput): Run {
     logs: a.logs.filter((l) => l.issue === null),
     flow: a.flow,
     agent: null,
+    track: track ? { slug: track.slug, id: track.track } : null,
   };
 }
 
@@ -1804,6 +1946,8 @@ async function scan(
 ): Promise<{
   runs: Run[];
   lock: RunRecord | null;
+  /** the track locks running or ended within a day */
+  tracks: { slug: string; id: string; lock: TrackLock }[];
   grills: Grill[];
   /** git common dir → its batch flows, and the projects by common dir (the tidy pass) */
   batchFlows: Map<string, Flow[]>;
@@ -1828,12 +1972,20 @@ async function scan(
     ? evaluateLock(cache, agents, flowsOf)
     : { lock: readLock(), active: !readLock()?.endedAt };
   const lockActive = !!lock && active;
+  const trackRuns = evaluateTrackLocks(cache, agents, flowsOf).filter(
+    (t) => t.active || Date.parse(t.lock.endedAt ?? "") >= now - DAY,
+  );
+  // the board's runs: the tracks' (with their flows), then the legacy machine lock
+  const board: { lock: RunRecord | TrackLock; active: boolean; flow: Flow | null | undefined }[] = [
+    ...trackRuns,
+    ...(lock ? [{ lock, active: lockActive, flow: undefined }] : []),
+  ];
 
   // candidate folders: cheap to list, most have no recent logs
   const roots = candidateDirs(cache, byCommon);
   const dirs = new Set<string>();
   for (const p of procs) if (p.cwd) dirs.add(p.cwd);
-  if (lockActive && lock) dirs.add(lock.cwd ?? lock.root);
+  for (const b of board) if (b.active) dirs.add(b.lock.cwd ?? b.lock.root);
   for (const d of roots) dirs.add(d);
   // a flow's worktree is a run from its first event on, before any log exists
   for (const flows of flowsOf.values())
@@ -1841,11 +1993,13 @@ async function scan(
       if (f.worktree && Date.parse(f.updatedAt) >= now - DAY && existsSync(f.worktree))
         dirs.add(f.worktree);
 
-  const entries: (RunInput & { flows: Flow[] })[] = [];
+  const entries: (RunInput & { flows: Flow[]; lockFlow: Flow | null | undefined })[] = [];
   for (const cwd of dirs) {
     const own = procs.filter((p) => p.cwd === cwd);
-    const isLockDir = lockActive && !!lock && (lock.cwd ?? lock.root) === cwd;
-    const mine = lock && (lock.cwd ?? lock.root) === cwd ? lock : null;
+    const held = board.filter((b) => (b.lock.cwd ?? b.lock.root) === cwd);
+    const ours = held.find((b) => b.active) ?? held[0];
+    const isLockDir = !!ours?.active;
+    const mine = ours?.lock ?? null;
     const proc = [...own].sort((x, y) => x.start - y.start)[0];
     // a process or the board's run bound the window, else a day of logs counts
     const since = proc
@@ -1872,22 +2026,24 @@ async function scan(
       flow: here ?? null,
       flowLive: false,
       flows,
+      lockFlow: ours?.flow,
     });
   }
-  // flow → run: its worktree, else the board's run gets the flow started after its lock, else the newest
-  // unfinished one still going
+  // flow → run: its worktree, else a track's run gets the flow of its segment and the legacy lock the flow
+  // started after it, else the newest unfinished one still going
   const claimed = new Set(entries.map((e) => e.flow));
   const claim = (e: (typeof entries)[number], pick: (f: Flow) => boolean) => {
     if (e.flow) return;
     e.flow = e.flows.find((f) => !claimed.has(f) && pick(f)) ?? null;
     claimed.add(e.flow);
   };
+  for (const e of entries) if (e.lockFlow) claim(e, (f) => f === e.lockFlow);
   for (const e of entries) {
     const l = e.lock;
-    if (l) claim(e, (f) => f === lockFlow(l, e.flows));
+    if (l && e.lockFlow === undefined) claim(e, (f) => f === lockFlow(l, e.flows));
   }
   for (const e of entries) claim(e, (f) => !f.outcome && flowLive(f, now, host));
-  const runs = entries.map(({ flows: _, ...e }) =>
+  const runs = entries.map(({ flows: _, lockFlow: _f, ...e }) =>
     buildRun({ ...e, flowLive: !!e.flow && flowLive(e.flow, now, host) }),
   );
   // without a flow log the agent's own words are the only report of where a running run stands
@@ -1913,7 +2069,8 @@ async function scan(
         ...(opts.grillTtl ? { doneTtl: opts.grillTtl } : {}),
       })
     : [];
-  return { runs, lock: lockActive ? lock : null, grills, batchFlows: flowsOf, byCommon };
+  const tracks = trackRuns.map((t) => ({ slug: t.lock.slug, id: t.lock.track, lock: t.lock }));
+  return { runs, lock: lockActive ? lock : null, tracks, grills, batchFlows: flowsOf, byCommon };
 }
 
 /** The run agent's last answer and current tool, read from the session log's tail only (logs grow to MBs). */
@@ -2201,7 +2358,14 @@ async function heardSession(
  * stories and stand-alone issues) and the skill line. `write`: put the explicit tickets at the front of the
  * queue file (the start); without it the file stays untouched (the preview).
  */
-async function planRun(project: Project, req: SandcastleRequest, deps: Deps, write: boolean) {
+async function planRun(
+  project: Project,
+  req: SandcastleRequest,
+  deps: Deps,
+  write: boolean,
+  /** a track's segment: a fixed scope of exactly these issues, never the loop's queue mode */
+  segment?: number[],
+) {
   const cfg = validateConfig(req.config ?? {}, project);
   if (project.engine !== "sandcastle")
     throw new Error(`Projekt ${project.name} nutzt den Motor ${project.engine}, nicht Sandcastle.`);
@@ -2218,6 +2382,29 @@ async function planRun(project: Project, req: SandcastleRequest, deps: Deps, wri
   const facts = localFacts(project);
   if (!facts.testServer.ok && cfg.test !== "none")
     throw new Error(facts.testServer.reason ?? "Für dieses Projekt gibt es keinen Testserver.");
+  if (segment) {
+    const { tickets } = readQueue(project.gitCommonDir);
+    const run: RunConfig = {
+      ...cfg,
+      // a ticket's own test-stack flag can't put up a server the project has no scripts for
+      test: facts.testServer.ok
+        ? testChoice(
+            cfg.test,
+            segment.map((n) => tickets[String(n)]),
+          )
+        : cfg.test,
+      // one segment is one run, one PR
+      split: "batch",
+    };
+    const scope = fixedScope(segment, await (deps.issueParents ?? ghParents)(project, segment));
+    return {
+      cfg: run,
+      queueMode: false,
+      order: segment,
+      scope,
+      prompt: skillPrompt(project.name, run, false, scope, facts.commitHooks),
+    };
+  }
   // a forked loop without queue mode (not yet „Sandcastle nachziehen“) still runs: with the queued tickets as a list
   const queueMode = await measureQueueSupport(project.root, project.defaultBranch, installed);
   // an explicit ticket list goes to the front of the queue, in the given order
@@ -2319,6 +2506,198 @@ async function stopRun(deps: Deps) {
   lock.endReason = "gestoppt";
   writeJson(lockFile(), lock);
   return { lock: null };
+}
+
+export interface AdvanceResult {
+  started: boolean;
+  pane?: string;
+  /** not started: "busy" (the track's run goes on), "leer" (nothing left) or why the track halted */
+  reason?: string;
+}
+
+const trackIdOf = (v: unknown): string => {
+  if (typeof v !== "string" || !v) throw new Error("track fehlt.");
+  return v;
+};
+
+async function ghClosed(p: Project, numbers: number[]): Promise<Set<number>> {
+  const closed = new Set<number>();
+  await Promise.all(
+    numbers.map(async (n) => {
+      const r = await run(["gh", "issue", "view", String(n), "--repo", p.slug, "--json", "state"], {
+        timeoutMs: 30_000,
+      });
+      try {
+        if (r.ok && (JSON.parse(r.out) as { state?: string }).state === "CLOSED") closed.add(n);
+      } catch {}
+    }),
+  );
+  return closed;
+}
+
+/**
+ * Moves a track on: the active segment's children that are still open and were not merged by the track's last
+ * run start again – unless the segment advance started last left exactly those undone (the run failed: the track
+ * halts, auto off) and `force` is not given. A done segment leaves the track and the next one starts. The run gets
+ * a fixed scope of that segment's numbers only, with the machine's settings (or the project's defaults).
+ */
+async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResult> {
+  const cache = await projectCache(deps);
+  const project = projectBySlug(cache, req.slug);
+  const id = trackIdOf(req.track);
+  const gitCommonDir = project.gitCommonDir;
+  let release: () => void;
+  try {
+    release = takeStartLock(`track-start-${sha1(`${project.slug}#${id}`).slice(0, 12)}.lock`);
+  } catch {
+    // another start of this track right now
+    return { started: false, reason: "busy" };
+  }
+  try {
+    const agents = deps.agents !== undefined ? deps.agents : await herdrAgents();
+    const flowsOf = readFlows([gitCommonDir], flowsCacheFile(), Date.now(), ["batch"]);
+    const [last] = evaluateTrackLocks(cache, agents, flowsOf, { slug: project.slug, id });
+    if (last?.active) return { started: false, reason: "busy" };
+    const queue = readQueue(gitCommonDir);
+    const track = queue.tracks.find((t) => t.id === id);
+    // the implicit empty track "1" of a project without stored tracks
+    if (!track && id !== "1") throw new Error(`Spur ${id} gibt es in ${project.name} nicht.`);
+    const active = track?.segments[0];
+    if (!track || !active) return { started: false, reason: "leer" };
+    const closed = await (deps.closedIssues ?? ghClosed)(project, active);
+    const assignments = last?.flow?.assignments ?? [];
+    const merged = new Set(assignments.filter((a) => a.result === "merged").map((a) => a.id));
+    const remaining = active.filter((n) => !closed.has(n) && !merged.has(n));
+    let segment = remaining;
+    if (remaining.length) {
+      if (req.force !== true && track.ran?.order.some((n) => remaining.includes(n))) {
+        const reason = haltReason(remaining, assignments, last?.lock.endReason ?? null);
+        const at = new Date().toISOString();
+        updateTrack(gitCommonDir, id, (t) => {
+          t.auto = false;
+          t.halt = { reason, at };
+        });
+        return { started: false, reason };
+      }
+      // what is closed or merged already leaves the segment: the next look at it must not count it as undone
+      if (remaining.length < active.length)
+        updateTrack(gitCommonDir, id, (t) => {
+          t.segments = t.segments.map((s) => (s.every((n) => active.includes(n)) ? remaining : s));
+        });
+    } else {
+      // done: the segment leaves the track
+      updateTrack(gitCommonDir, id, (t) => {
+        t.segments = t.segments.filter((s) => !s.every((n) => active.includes(n)));
+      });
+      const next = readQueue(gitCommonDir).tracks.find((t) => t.id === id)?.segments[0];
+      if (!next) return { started: false, reason: "leer" };
+      segment = next;
+    }
+    const cfg = queue.config;
+    const config = cfg
+      ? {
+          agent: cfg.agent,
+          provider: cfg.provider,
+          model: cfg.model,
+          parallel: cfg.parallel,
+          test: cfg.test,
+          branch: cfg.branch,
+        }
+      : { agent: project.defaults.agent, parallel: project.defaults.parallel, test: "none" };
+    const planned = await planRun(
+      project,
+      { op: "advance", slug: project.slug, config },
+      deps,
+      false,
+      segment,
+    );
+    // always set for a segment (fixed scope)
+    const scope = planned.scope ?? segment;
+    const { cfg: runCfg, prompt } = planned;
+    // before the session starts: its flow must not predate the run
+    const startedAt = new Date().toISOString();
+    const pane = await (deps.startSession ?? heardSession)(
+      project.root,
+      runStartLabel(project.name, scope),
+      prompt,
+      "sandcastle",
+    );
+    const lock: TrackLock = {
+      id: String(Date.parse(startedAt)),
+      slug: project.slug,
+      project: project.name,
+      root: project.root,
+      pane,
+      startedAt,
+      config: runCfg,
+      cwd: null,
+      endedAt: null,
+      endReason: null,
+      track: id,
+      order: segment,
+      scope,
+    };
+    writeJson(trackLockFile(project.slug, id), lock);
+    updateTrack(gitCommonDir, id, (t) => {
+      t.ran = { at: startedAt, order: segment, pane };
+      t.halt = null;
+    });
+    return { started: true, pane };
+  } finally {
+    release();
+  }
+}
+
+/** Stops a track's run: Ctrl-C into its session, the lock ends „gestoppt“. */
+async function stopTrack(req: SandcastleRequest, deps: Deps) {
+  const project = projectBySlug(await projectCache(deps), req.slug);
+  const file = trackLockFile(project.slug, trackIdOf(req.track));
+  const lock = readJson<TrackLock>(file);
+  if (!lock || lock.endedAt) throw new Error("Auf dieser Spur läuft kein Lauf.");
+  const send =
+    deps.sendKeys ?? ((pane: string, keys: string[]) => new Herdr().sendKeys(pane, keys));
+  await send(lock.pane, ["ctrl+c"]);
+  lock.endedAt = new Date().toISOString();
+  lock.endReason = "gestoppt";
+  writeJson(file, lock);
+  return { lock };
+}
+
+/**
+ * The `hollr watch` step: advances tracks with `auto` and a segment whose run has ended – at most one start per
+ * call, so worktrees of one machine are created one after the other. Reads only the cached projects' queue files
+ * until a track qualifies. A track whose start fails halts with the error, so it is not retried every step.
+ */
+export async function autopilot(
+  deps: Deps = {},
+): Promise<{ slug: string; track: string; result: AdvanceResult }[]> {
+  const cache = readJson<ProjectCache>(projectsFile());
+  if (!cache?.projects) return [];
+  const candidates = autopilotTracks(
+    cache.projects
+      .filter((p) => p.slug && !p.error)
+      .map((p) => ({ slug: p.slug, queue: rawQueue(p.gitCommonDir) })),
+  );
+  const done: { slug: string; track: string; result: AdvanceResult }[] = [];
+  for (const { slug, id } of candidates) {
+    let result: AdvanceResult;
+    try {
+      result = await advance({ op: "advance", slug, track: id }, deps);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      const project = cache.projects.find((p) => p.slug === slug);
+      const at = new Date().toISOString();
+      if (project)
+        updateTrack(project.gitCommonDir, id, (t) => {
+          t.auto = false;
+          t.halt = { reason, at };
+        });
+      result = { started: false, reason };
+    }
+    done.push({ slug, track: id, result });
+    if (result.started) break;
+  }
+  return done;
 }
 
 /** Opens an omp session grilling one ticket – at most one live grill per ticket on this machine. */
@@ -2567,8 +2946,14 @@ export async function sandcastle(req: SandcastleRequest, deps: Deps = {}): Promi
     case "projects":
       return { projects: (await projectCache(deps, req.refresh === true)).projects };
     case "status": {
-      const { runs, lock, grills } = await scan(deps, { agents: true });
-      return { machine: { host: hostname(), lulWorkr: installedOf(deps) }, runs, lock, grills };
+      const { runs, lock, tracks, grills } = await scan(deps, { agents: true });
+      return {
+        machine: { host: hostname(), lulWorkr: installedOf(deps) },
+        runs,
+        lock,
+        tracks,
+        grills,
+      };
     }
     case "log": {
       const path = String(req.path ?? "");
@@ -2584,11 +2969,22 @@ export async function sandcastle(req: SandcastleRequest, deps: Deps = {}): Promi
     }
     case "queue":
       return readQueue(projectBySlug(await projectCache(deps), req.slug).gitCommonDir);
-    case "queue-set":
-      return writeQueue(projectBySlug(await projectCache(deps), req.slug).gitCommonDir, {
+    case "queue-set": {
+      const project = projectBySlug(await projectCache(deps), req.slug);
+      const config = req.config;
+      if (config !== undefined && (typeof config !== "object" || Array.isArray(config)))
+        throw new Error("config muss ein Objekt oder null sein.");
+      return writeQueue(project.gitCommonDir, {
         order: req.order,
         tickets: req.tickets,
+        tracks: req.tracks,
+        config: config ? validateConfig(config, project) : config,
       });
+    }
+    case "advance":
+      return advance(req, deps);
+    case "track-stop":
+      return stopTrack(req, deps);
     case "queue-add":
       return editQueueOrder(projectBySlug(await projectCache(deps), req.slug).gitCommonDir, {
         add: req.add ?? null,

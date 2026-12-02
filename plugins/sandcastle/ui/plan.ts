@@ -1,0 +1,526 @@
+/**
+ * Pure logic of the Laufplan (Recto `sandcastle-neu*`, contract v2 „Spuren“): every machine with its run tracks of
+ * the selected repo, each track an ordered list of segments – a segment is one run and one PR, the children of one
+ * story or of several linked ones – the „Bereit“ list, and the edits (move a story within a track or to any other
+ * track, link it with the next, split a group, take it out, add or drop a track), each returning the machine's
+ * `queue-set` payload. Tracks hold only what the queue files say (a legacy `order` shows as track „1“) plus the
+ * children a live run of the track works on: nothing is planned automatically. No DOM, no state – tested in
+ * plan.test.ts.
+ */
+import { ticketPhase } from "./dock";
+import { openChildren } from "./tickets";
+import type { Issue, JiraTicket, Phase, QueuePatch, QueueState, Run, RunConfig, Server, Status, TicketFlags, Track, TrackPatch } from "./types";
+
+export type TrackState = "running" | "waiting" | "free" | "paused" | "halted" | "offline" | "setup" | "old";
+
+export interface PlanStory {
+  key: string;
+  title: string;
+  /** this story's issue numbers in the segment – what the queue file holds of it */
+  ns: number[];
+  /** every child of the story (ticket family, else what the board knows of it) */
+  children: number[];
+  merged: number;
+  /** what the track's live run does with it (the busiest child, `ticketPhase`); queued = not started */
+  phase: Phase;
+  /** a live run works on it: it stays where it is */
+  locked: boolean;
+  flags: TicketFlags;
+}
+
+export interface PlanSegment {
+  stories: PlanStory[];
+  /** file: a segment of the track · run: a live run's issues the track doesn't name (hand-started, older board) */
+  source: "file" | "run";
+  /** the track's live run builds it: it stays first, nothing moves in or out */
+  started: boolean;
+  /** the stored numbers (written back as they are while the segment is unchanged) */
+  raw?: number[];
+}
+
+export interface PlanTrack {
+  server: Server;
+  id: string;
+  /** 1-based place among the machine's tracks („Spur 2“) */
+  index: number;
+  state: TrackState;
+  /** live run of this track */
+  run: Run | null;
+  auto: boolean;
+  halt: Track["halt"];
+  segments: PlanSegment[];
+  /** stored in the file (an implicit or migrated track „1“ is not until the first write) */
+  stored: boolean;
+  /** stories of the track's newest ended run: „Angehalten nach TENDR-412“ */
+  after: string[];
+}
+
+export interface PlanMachine {
+  server: Server;
+  queue: QueueState | null;
+  config: RunConfig | null;
+  /** the gate predates tracks (`tracks` missing) or didn't know `advance`: „hollr aktualisieren“, no start */
+  old: boolean;
+  /** offline / setup (the repo isn't checked out there) / ok */
+  state: "ok" | "offline" | "setup";
+  tracks: PlanTrack[];
+}
+
+export interface PlanInput {
+  slug: string;
+  /** in lane order (own machine first) */
+  servers: readonly Server[];
+  /** the repo is checked out there */
+  checkout: (server: string) => boolean;
+  /** the machine's project list answered (only then does a missing checkout mean „einrichten“) */
+  known: (server: string) => boolean;
+  statuses: ReadonlyMap<string, Status>;
+  queues: ReadonlyMap<string, QueueState>;
+  issues: ReadonlyMap<number, Pick<Issue, "number" | "state" | "title" | "parent" | "jira">>;
+  tickets: readonly Pick<JiraTicket, "key" | "summary" | "family">[];
+  /** machines whose gate answered „Unbekannte Operation“ for `advance` */
+  oldGates?: ReadonlySet<string>;
+}
+
+const NO_FLAGS: TicketFlags = { deploy: false, testnote: false, video: false };
+
+/** Issue → story key: its ticket (family child or `jira` field), else `#<parent story>`, else `#<n>`. */
+export function storyKeyOf(input: Pick<PlanInput, "tickets" | "issues">): (n: number) => string {
+  const byChild = new Map<number, string>();
+  for (const t of input.tickets) for (const c of t.family.children) byChild.set(c.n, t.key);
+  return (n) => {
+    const i = input.issues.get(n);
+    return byChild.get(n) ?? i?.jira ?? (i?.parent ? `#${i.parent}` : `#${n}`);
+  };
+}
+
+/** The file's legacy order as segments, one per story in order of first appearance (migration to track „1“). */
+export function legacySegments(order: readonly number[], keyOf: (n: number) => string): number[][] {
+  const groups = new Map<string, number[]>();
+  for (const n of order) groups.set(keyOf(n), [...(groups.get(keyOf(n)) ?? []), n]);
+  return [...groups.values()];
+}
+
+/** Every machine of the plan with its tracks. */
+export function planMachines(input: PlanInput): PlanMachine[] {
+  const keyOf = storyKeyOf(input);
+  const members = new Map<string, number[]>();
+  for (const t of input.tickets) members.set(t.key, t.family.children.map((c) => c.n));
+  for (const i of input.issues.values()) {
+    const key = keyOf(i.number);
+    if (key === `#${i.number}`) continue;
+    const list = members.get(key) ?? [];
+    if (!list.includes(i.number)) members.set(key, [...list, i.number]);
+  }
+  const titles = new Map(input.tickets.map((t) => [t.key, t.summary]));
+  const titleOf = (key: string, n: number) =>
+    titles.get(key) ?? (key.startsWith("#") ? input.issues.get(Number(key.slice(1)))?.title : undefined) ?? input.issues.get(n)?.title ?? key;
+  /** a number shows on one track only (the first that names it) */
+  const seen = new Set<number>();
+
+  const out: PlanMachine[] = [];
+  for (const server of input.servers) {
+    const id = server.id;
+    const checkout = input.checkout(id);
+    if (!checkout && (!server.online || !input.known(id))) continue;
+    const status = input.statuses.get(id);
+    const q = input.queues.get(id) ?? null;
+    const old = (!!q && !("tracks" in q)) || !!input.oldGates?.has(id);
+    const runs = (status?.runs ?? []).filter((r) => r.slug === input.slug);
+    const live = runs.filter((r) => r.status !== "ended");
+    const stored = q?.tracks ?? [];
+    const files: { t: Pick<Track, "id" | "segments" | "auto" | "halt">; stored: boolean }[] = stored.length
+      ? stored.map((t) => ({ t, stored: true }))
+      : [{ t: { id: "1", segments: legacySegments(q?.order ?? [], keyOf), auto: !q?.order.length, halt: null }, stored: false }];
+    // runs without a track (hand-started, older hollr) show on the first track
+    const runOf = (trackId: string, first: boolean) => live.find((r) => r.track?.id === trackId) ?? (first ? live.find((r) => !r.track) : undefined) ?? null;
+    const lockOf = (trackId: string) => status?.tracks?.find((t) => t.slug === input.slug && t.id === trackId)?.lock ?? null;
+
+    const tracks = files.map(({ t, stored: isStored }, index): PlanTrack => {
+      const run = runOf(t.id, index === 0);
+      const inRun = new Set(run?.issues.map((i) => i.n) ?? []);
+      const flagsOf = (n: number) => q?.tickets[String(n)] ?? null;
+      const phaseOf = (n: number): Phase => {
+        if (input.issues.get(n)?.state === "closed") return "merged";
+        return run?.issues.find((i) => i.n === n)?.phase ?? "queued";
+      };
+      const storiesOf = (ns: readonly number[]): PlanStory[] => {
+        const groups = new Map<string, number[]>();
+        for (const n of ns) groups.set(keyOf(n), [...(groups.get(keyOf(n)) ?? []), n]);
+        return [...groups].map(([key, list]) => {
+          const children = [...new Set([...(members.get(key) ?? []), ...list])];
+          const phase = ticketPhase(list.map(phaseOf));
+          return {
+            key,
+            title: titleOf(key, list[0] ?? 0),
+            ns: list,
+            children,
+            merged: children.filter((n) => phaseOf(n) === "merged").length,
+            phase,
+            locked: !!run && phase !== "queued" && phase !== "merged",
+            flags: list.map(flagsOf).find((f) => f) ?? NO_FLAGS,
+          };
+        });
+      };
+      const take = (ns: readonly number[]) =>
+        ns.filter((n) => {
+          if (seen.has(n) || (input.issues.get(n)?.state !== "open" && !inRun.has(n))) return false;
+          seen.add(n);
+          return true;
+        });
+      const segments: PlanSegment[] = [];
+      const fileSegs = t.segments.map((raw) => ({ raw, ns: take(raw) }));
+      const first = fileSegs[0];
+      if (run && first && run.issues.some((i) => first.raw.includes(i.n))) {
+        const rest = take(run.issues.map((i) => i.n).filter((n) => !first.raw.includes(n)));
+        segments.push({ stories: storiesOf([...first.ns, ...rest]), source: "file", started: true, raw: first.raw });
+        fileSegs.shift();
+      } else if (run) {
+        const ns = take(run.issues.map((i) => i.n));
+        if (ns.length) segments.push({ stories: storiesOf(ns), source: "run", started: true });
+      }
+      for (const s of fileSegs) if (s.ns.length) segments.push({ stories: storiesOf(s.ns), source: "file", started: false, raw: s.raw });
+      const waiting = segments.some((s) => !s.started);
+      const lock = lockOf(t.id);
+      const state: TrackState = !server.online
+        ? "offline"
+        : !checkout
+          ? "setup"
+          : run
+            ? run.status === "waiting"
+              ? "waiting"
+              : "running"
+            : lock
+              ? "running"
+              : !waiting
+                ? "free"
+                : old
+                  ? "old"
+                  : t.halt
+                    ? "halted"
+                    : "paused";
+      const ended = runs.filter((r) => r.status === "ended" && (r.track?.id ?? "1") === t.id).sort((a, b) => Date.parse(b.endedAt ?? "0") - Date.parse(a.endedAt ?? "0"))[0];
+      return {
+        server,
+        id: t.id,
+        index: index + 1,
+        state,
+        run,
+        auto: t.auto,
+        halt: t.halt,
+        segments,
+        stored: isStored,
+        after: ended ? [...new Set(ended.issues.map((i) => keyOf(i.n)))] : [],
+      };
+    });
+    out.push({ server, queue: q, config: q?.config ?? null, old, state: !server.online ? "offline" : checkout ? "ok" : "setup", tracks });
+  }
+  return out;
+}
+
+/** Every track of every machine, in lane order. */
+export const allTracks = (machines: readonly PlanMachine[]): PlanTrack[] => machines.flatMap((m) => m.tracks);
+
+// ---- Bereit
+
+export interface ReadyStory {
+  key: string;
+  title: string;
+  /** its open children: what planning it puts into a track */
+  ns: number[];
+  total: number;
+}
+
+export interface ReadyLists {
+  /** grilled (open children), none of them on a track */
+  ready: ReadyStory[];
+  /** an open grill issue, no story yet */
+  grill: ReadyStory[];
+  /** Selected or in progress, nothing on GitHub */
+  noStory: ReadyStory[];
+}
+
+/** „Bereit“ and its folded lists; `planned`: issues on some track (queue labels don't count). */
+export function readyLists(
+  tickets: readonly Pick<JiraTicket, "key" | "summary" | "family" | "category" | "status">[],
+  planned: (n: number) => boolean,
+  selected: string | null,
+): ReadyLists {
+  const out: ReadyLists = { ready: [], grill: [], noStory: [] };
+  for (const t of tickets) {
+    if (t.category === "done") continue;
+    const f = t.family;
+    const ns = openChildren(t);
+    const s = { key: t.key, title: t.summary, ns, total: f.children.length };
+    if (ns.length) {
+      if (!ns.some(planned)) out.ready.push(s);
+    } else if (f.grill?.state === "open" && !f.story) out.grill.push(s);
+    else if (!f.story && !f.grill && !f.children.length && (t.status === selected || t.category === "indeterminate")) out.noStory.push(s);
+  }
+  return out;
+}
+
+/** Issue numbers on any track of the plan. */
+export function plannedIssues(machines: readonly PlanMachine[]): Set<number> {
+  return new Set(allTracks(machines).flatMap((t) => t.segments.flatMap((s) => s.stories.flatMap((x) => x.ns))));
+}
+
+// ---- edits on a track's segments: unchanged segments stay the same objects; null when nothing changes
+
+type Story = Pick<PlanStory, "key" | "ns"> & Partial<PlanStory>;
+
+/** First segment that may change (started ones stay on top). */
+export const firstMovable = (segs: readonly PlanSegment[]): number => {
+  const i = segs.findIndex((s) => !s.started);
+  return i < 0 ? segs.length : i;
+};
+
+/** Segment index of a drop before story `before` (null: the end), never above a started one. */
+export function dropIndex(segs: readonly PlanSegment[], before: string | null): number {
+  const i = before === null ? -1 : segs.findIndex((s) => s.stories.some((x) => x.key === before));
+  return Math.max(firstMovable(segs), i < 0 ? segs.length : i);
+}
+
+const asStory = (s: Story): PlanStory => ({ title: s.key, children: s.ns, merged: 0, phase: "queued", locked: false, flags: NO_FLAGS, ...s });
+
+/** The story as its own segment at index `at`. */
+export function insertStory(segs: readonly PlanSegment[], story: Story, at: number): PlanSegment[] {
+  const out = [...segs];
+  out.splice(Math.min(Math.max(at, firstMovable(segs)), segs.length), 0, { stories: [asStory(story)], source: "file", started: false });
+  return out;
+}
+
+/** Without the story (in segments that have not started); empty segments drop out. */
+export function removeStory(segs: readonly PlanSegment[], key: string): PlanSegment[] {
+  return segs.flatMap((s) => {
+    if (s.started || !s.stories.some((x) => x.key === key)) return [s];
+    const stories = s.stories.filter((x) => x.key !== key);
+    return stories.length ? [{ stories, source: s.source, started: false }] : [];
+  });
+}
+
+/** The waiting story with this key and its segment. */
+export function findStory(segs: readonly PlanSegment[], key: string): { seg: PlanSegment; story: PlanStory } | null {
+  for (const seg of segs) {
+    if (seg.started) continue;
+    const story = seg.stories.find((x) => x.key === key);
+    if (story) return { seg, story };
+  }
+  return null;
+}
+
+const shape = (segs: readonly PlanSegment[]) => JSON.stringify(segs.map((s) => s.stories.map((x) => x.key)));
+
+/** Moves a waiting story to its own segment before `before` (null: the end). */
+export function moveStory(segs: readonly PlanSegment[], key: string, before: string | null): PlanSegment[] | null {
+  const hit = findStory(segs, key);
+  if (!hit || before === key) return null;
+  const rest = removeStory(segs, key);
+  const next = insertStory(rest, hit.story, dropIndex(rest, before));
+  return shape(segs) === shape(next) ? null : next;
+}
+
+/** The story the menu would link with: the first of the next segment, when this story ends its own (both waiting). */
+export function nextKey(segs: readonly PlanSegment[], key: string): string | null {
+  const i = segs.findIndex((s) => s.stories.some((x) => x.key === key));
+  const a = segs[i];
+  const b = segs[i + 1];
+  if (!a || !b || a.started || b.started || a.stories[a.stories.length - 1]?.key !== key) return null;
+  return b.stories[0]?.key ?? null;
+}
+
+/** The story with its following one in one segment („Mit nächster verbinden“). */
+export function linkNext(segs: readonly PlanSegment[], key: string): PlanSegment[] | null {
+  if (!nextKey(segs, key)) return null;
+  const i = segs.findIndex((s) => s.stories.some((x) => x.key === key));
+  const a = segs[i] as PlanSegment;
+  const b = segs[i + 1] as PlanSegment;
+  const out = [...segs];
+  out.splice(i, 2, { stories: [...a.stories, ...b.stories], source: "file", started: false });
+  return out;
+}
+
+/** A linked group into one segment per story („Trennen“). */
+export function unlink(segs: readonly PlanSegment[], index: number): PlanSegment[] | null {
+  const s = segs[index];
+  if (!s || s.started || s.stories.length < 2) return null;
+  const out = [...segs];
+  out.splice(index, 1, ...s.stories.map((x): PlanSegment => ({ stories: [x], source: "file", started: false })));
+  return out;
+}
+
+// ---- payloads
+
+/** What the file stores of the segments: run-only segments aren't the track's; unchanged ones as stored. */
+export const fileSegments = (segs: readonly PlanSegment[]): number[][] =>
+  segs.filter((s) => s.source === "file").map((s) => s.raw ?? s.stories.flatMap((x) => x.ns));
+
+/** The next free track id of the machine („1“, „2“, …). */
+export function nextTrackId(m: Pick<PlanMachine, "tracks">): string {
+  return String(Math.max(0, ...m.tracks.map((t) => Number(t.id)).filter(Number.isFinite)) + 1);
+}
+
+export interface TrackChange {
+  segments?: PlanSegment[];
+  auto?: boolean;
+  /** clears the halt */
+  halt?: null;
+}
+
+/**
+ * The machine's whole `tracks` list for `queue-set` with some tracks changed (`changes` by id), one dropped
+ * (`drop`) or one new empty one (`add`). An implicit track („1“ without a stored list, or a migrated legacy order)
+ * is written once anything changes on the machine.
+ */
+export function tracksPatch(m: Pick<PlanMachine, "tracks">, changes: Record<string, TrackChange>, opts: { drop?: string; add?: string } = {}): TrackPatch[] {
+  const out: TrackPatch[] = m.tracks
+    .filter((t) => t.id !== opts.drop)
+    .map((t) => {
+      const c = changes[t.id] ?? {};
+      return { id: t.id, segments: fileSegments(c.segments ?? t.segments), auto: c.auto ?? t.auto, ...(c.halt === null ? { halt: null } : {}) };
+    });
+  if (opts.add) out.push({ id: opts.add, segments: [], auto: true });
+  return out;
+}
+
+/** The same test flags on every issue of a story. */
+export const flagsPatch = (ns: readonly number[], flags: TicketFlags): QueuePatch["tickets"] => Object.fromEntries(ns.map((n) => [String(n), flags]));
+
+export interface MachineWrite {
+  server: string;
+  patch: QueuePatch;
+}
+
+/**
+ * A waiting story from one track to another (same or other machine) before story `before`: on one machine one write,
+ * across machines the target first (it gains the story with its test flags), then the source (it loses both).
+ * Machines and tracks count by id: each caller's `derive()` makes new objects for the same plan.
+ */
+export function moveBetween(
+  from: { machine: PlanMachine; track: string },
+  to: { machine: PlanMachine; track: string },
+  key: string,
+  before: string | null,
+): MachineWrite[] | null {
+  const sameMachine = from.machine.server.id === to.machine.server.id;
+  const source = from.machine.tracks.find((t) => t.id === from.track);
+  const target = (sameMachine ? from.machine : to.machine).tracks.find((t) => t.id === to.track);
+  const hit = source && findStory(source.segments, key);
+  if (!source || !target || !hit) return null;
+  if (source === target) {
+    const segs = moveStory(source.segments, key, before);
+    return segs ? [{ server: from.machine.server.id, patch: { tracks: tracksPatch(from.machine, { [source.id]: { segments: segs } }) } }] : null;
+  }
+  const without = removeStory(source.segments, key);
+  const withIt = insertStory(target.segments, hit.story, dropIndex(target.segments, before));
+  if (sameMachine)
+    return [{ server: from.machine.server.id, patch: { tracks: tracksPatch(from.machine, { [source.id]: { segments: without }, [target.id]: { segments: withIt } }) } }];
+  const flags: Record<string, TicketFlags> = {};
+  const cleared: Record<string, null> = {};
+  for (const n of hit.story.ns) {
+    const f = from.machine.queue?.tickets[String(n)];
+    if (f) {
+      flags[String(n)] = f;
+      cleared[String(n)] = null;
+    }
+  }
+  const has = Object.keys(flags).length > 0;
+  return [
+    { server: to.machine.server.id, patch: { tracks: tracksPatch(to.machine, { [target.id]: { segments: withIt } }), ...(has ? { tickets: flags } : {}) } },
+    { server: from.machine.server.id, patch: { tracks: tracksPatch(from.machine, { [source.id]: { segments: without } }), ...(has ? { tickets: cleared } : {}) } },
+  ];
+}
+
+/** The stored queue after a `queue-set` (the optimistic copy until the gate answers). */
+export function applyPatch(q: QueueState | null | undefined, p: QueuePatch): QueueState {
+  const base: QueueState = q ?? { order: [], tickets: {}, config: null, tracks: [] };
+  const tickets = { ...base.tickets };
+  for (const [k, v] of Object.entries(p.tickets ?? {})) {
+    if (v) tickets[k] = v;
+    else delete tickets[k];
+  }
+  const out: QueueState = { ...base, tickets };
+  if (p.config !== undefined) out.config = p.config;
+  if (p.tracks) {
+    const before = new Map((base.tracks ?? []).map((t) => [t.id, t]));
+    out.tracks = p.tracks.map((t) => {
+      const was = before.get(t.id);
+      return { id: t.id, segments: t.segments.filter((s) => s.length), auto: t.auto, halt: t.halt === undefined ? (was?.halt ?? null) : t.halt, ran: was?.ran ?? null };
+    });
+  }
+  return out;
+}
+
+/**
+ * „Liste umziehen“: every waiting segment of the source machine's tracks moves to the target as new tracks behind
+ * its own (same order, flags along); the source keeps only what runs. Null when nothing waits.
+ */
+export function planMove(source: PlanMachine, target: Pick<PlanMachine, "tracks">): { target: QueuePatch; source: QueuePatch; stories: number } | null {
+  const moving = source.tracks.map((t) => t.segments.filter((s) => !s.started && s.source === "file")).filter((segs) => segs.length);
+  if (!moving.length) return null;
+  let next = Number(nextTrackId(target));
+  const added = moving.map((segs): TrackPatch => ({ id: String(next++), segments: fileSegments(segs), auto: true }));
+  const flags: Record<string, TicketFlags> = {};
+  const cleared: Record<string, null> = {};
+  for (const n of added.flatMap((t) => t.segments.flat())) {
+    const f = source.queue?.tickets[String(n)];
+    if (f) {
+      flags[String(n)] = f;
+      cleared[String(n)] = null;
+    }
+  }
+  const kept = Object.fromEntries(source.tracks.map((t) => [t.id, { segments: t.segments.filter((s) => s.started) }]));
+  return {
+    // the target's own tracks stay; an implicit empty one (nothing stored) gives way to the moved ones
+    target: { tracks: [...tracksPatch(target, {}).filter((t, i) => t.segments.length || target.tracks[i]?.stored), ...added], tickets: flags },
+    source: { tracks: tracksPatch(source, kept), tickets: cleared },
+    stories: moving.flat().reduce((sum, s) => sum + s.stories.length, 0),
+  };
+}
+
+// ---- where a story is
+
+export interface StoryPlace {
+  track: PlanTrack;
+  /** its number in the track (1 = first segment) */
+  pos: number;
+  /** the track's live run builds its segment */
+  started: boolean;
+}
+
+/** Story key → its first place in the plan (done stories of a running segment don't count). */
+export function storyPlaces(machines: readonly PlanMachine[]): Map<string, StoryPlace> {
+  const out = new Map<string, StoryPlace>();
+  for (const track of allTracks(machines))
+    track.segments.forEach((s, i) => {
+      for (const x of s.stories) if (!out.has(x.key) && !(s.started && x.phase === "merged")) out.set(x.key, { track, pos: i + 1, started: s.started });
+    });
+  return out;
+}
+
+/** „workr“, or „workr · Spur 2“ when the machine has more than one track. */
+export function trackName(m: Pick<PlanMachine, "tracks">, t: Pick<PlanTrack, "server" | "index">): string {
+  return m.tracks.length > 1 ? `${t.server.label} · Spur ${t.index}` : t.server.label;
+}
+
+/** The state word in the track's head. */
+export function trackLabel(t: Pick<PlanTrack, "state" | "auto">): string {
+  switch (t.state) {
+    case "running":
+      return "läuft";
+    case "waiting":
+      return "wartet auf dich";
+    case "free":
+      return "frei";
+    case "paused":
+      return t.auto ? "startet gleich" : "angehalten";
+    case "halted":
+      return "gestoppt";
+    case "offline":
+      return "offline";
+    case "setup":
+      return "nicht eingerichtet";
+    case "old":
+      return "hollr veraltet";
+  }
+}

@@ -1,20 +1,15 @@
 /**
- * Sandcastle board – head bar (project, Tickets | Werkbank, Board | Läufe | Versionen, machine chips, drift counter,
- * Wächter, reload), data loading and polling. First paint comes from the cache of the last visit; every source (servers,
- * each machine's projects/status/queue, the GitHub board, the JIRA board) then loads on its own and re-renders when
- * it arrives – nothing waits for the slowest machine.
+ * Sandcastle – head bar (project, Laufplan | Tickets | Versionen, live pills, drift counter, Wächter, reload), data
+ * loading and polling. First paint comes from the cache of the last visit; every source (servers, each machine's
+ * projects/status/queue file, the GitHub board, the JIRA board) then loads on its own and re-renders when it arrives –
+ * nothing waits for the slowest machine. The Läufe/log screen is reached only from Story-Details („Logs“).
  */
-import { adoptLanes, writing } from "./actions";
-import { api, type HostTheme, hostTheme, initToken, sc, servers, hostEvents } from "./api";
+import { writing } from "./actions";
+import { api, type HostTheme, hostEvents, hostTheme, initToken, sc, servers } from "./api";
 import { dragging } from "./drag";
 import { fill, h, reconcile } from "./dom";
 import { readHash } from "./filter";
 import { dropOpen, keyProject, type OpenTarget, parseOpen, readOpen, ticketOfIssue } from "./grill";
-import { pumpGrills } from "./grillqueue";
-import { clearTicketCards } from "./views/ticketcard";
-import { openTicketSide, renderTicketLive } from "./views/ticketside";
-import { renderTickets, ticketsView, ticketsVisible } from "./views/tickets";
-import { guardControl, loadGuard } from "./views/guard";
 import {
   cacheGet,
   cacheSet,
@@ -27,17 +22,19 @@ import {
   projects,
   state,
   toast,
-  type Mode,
   type View,
 } from "./state";
-import type { BoardData, JiraBoardData, Project, QueueState, Server, Status } from "./types";
-import { boardView, boardVisible, newIssue, renderBoard } from "./views/board";
-import { clearCards } from "./views/cards";
-import { activeTokens, filterBar, setQuery, toggleToken } from "./views/filterbar";
-import { followLog, renderRuns, runsView, STATUS_TEXT } from "./views/runs";
-import { loadVersionTools, renderVersions, versionsView } from "./views/versions";
-import { closeSidebar, openIssue, renderLive } from "./views/sidebar";
 import { applyTheme } from "./theme";
+import type { BoardData, JiraBoardData, Project, QueueState, Server, Status } from "./types";
+import { activeTokens, filterBar, setQuery, toggleToken } from "./views/filterbar";
+import { guardControl, loadGuard } from "./views/guard";
+import { planView, renderPlan } from "./views/plan";
+import { followLog, renderRuns, runsView } from "./views/runs";
+import { closeSidebar, openIssue, renderLive } from "./views/sidebar";
+import { clearTicketCards } from "./views/ticketcard";
+import { openTicketSide, renderTicketLive } from "./views/ticketside";
+import { renderTickets, ticketsView, ticketsVisible } from "./views/tickets";
+import { loadVersionTools, renderVersions, versionsView } from "./views/versions";
 
 initToken();
 await loadPrefs();
@@ -55,40 +52,33 @@ hostEvents.onOpen = (ticket, repo) => {
 hostTheme().then(useTheme);
 
 const projectSelect = h("select", { class: "project", "aria-label": "Projekt" });
-const ticketsTab = h("button", { class: "tab", onclick: () => showMode("tickets") }, "Tickets");
-const werkbankTab = h("button", { class: "tab", onclick: () => showMode("werkbank") }, "Werkbank");
-const boardTab = h("button", { class: "tab", onclick: () => show("board") }, "Board");
-const runsTab = h("button", { class: "tab", onclick: () => show("runs") }, "Läufe");
-const versionsTab = h("button", { class: "tab", onclick: () => show("versions") }, "Versionen");
-const chips = h("div", { class: "mchips" });
+const planTab = h("button", { class: "tab", role: "radio", onclick: () => show("plan") }, "Laufplan");
+const ticketsTab = h("button", { class: "tab", role: "radio", onclick: () => show("tickets") }, "Tickets");
+const versionsTab = h("button", { class: "tab", role: "radio", onclick: () => show("versions") }, "Versionen");
+const pills = h("div", { class: "mchips" });
 const driftChip = h("button", { class: "drift-chip", hidden: true, title: "Nur Tickets mit Abweichungen zeigen", onclick: () => toggleDrift() });
 const reload = h("button", { class: "btn icon", title: "Neu laden", "aria-label": "Neu laden", onclick: () => refreshAll(true) }, "↻");
-const newIssueBtn = h("button", { class: "btn primary", "aria-label": "Neues Issue", onclick: () => newIssue() }, "+", h("span", { class: "wide-only" }, " Neues Issue"));
 // JIRA has no create API here yet: the design's button, disabled
 const newTicketBtn = h("button", { class: "btn primary", "aria-label": "Neues Ticket", disabled: true, title: "kommt noch" }, "+", h("span", { class: "wide-only" }, " Neues Ticket"));
-const bar = filterBar(() => (state.mode === "tickets" ? ticketsVisible() : boardVisible()), [newIssueBtn, newTicketBtn]);
-const werkbankHost = h("div", { class: "view" });
+const bar = filterBar(() => ticketsVisible(), [newTicketBtn]);
 const ticketsHost = h("div", { class: "view" });
-const boardHost = h("div", { class: "view" }, bar.el, ticketsHost, werkbankHost);
+const ticketsWrap = h("div", { class: "view" }, bar.el, ticketsHost);
+const planHost = h("div", { class: "view" });
 const runsHost = h("div", { class: "view" });
 const versionsHost = h("div", { class: "view" });
-const main = h("main", {}, boardHost, runsHost, versionsHost);
-// the Versionen matrix spans all projects: no project, Tickets | Werkbank or Wächter there (design v36)
-const modeTabs = h("div", { class: "tabs" }, ticketsTab, werkbankTab);
+const main = h("main", {}, planHost, ticketsWrap, runsHost, versionsHost);
 const guardEl = guardControl();
 
 document.body.append(
   h(
     "header",
     { class: "head" },
-    h("span", { class: "brand" }, "Sandcastle"),
     projectSelect,
-    modeTabs,
-    h("div", { class: "tabs" }, boardTab, runsTab, versionsTab),
-    chips,
+    h("div", { class: "tabs", role: "radiogroup", "aria-label": "Ansicht" }, planTab, ticketsTab, versionsTab),
+    h("span", { class: "grow" }),
+    pills,
     driftChip,
     guardEl,
-    h("span", { class: "grow" }),
     reload,
   ),
   main,
@@ -98,7 +88,7 @@ document.body.append(
 function toggleDrift(): void {
   const on = activeTokens().some((t) => t.kind === "drift");
   toggleToken("drift:");
-  if (!on) showMode("tickets");
+  if (!on) show("tickets");
 }
 
 // ---- cache → first paint
@@ -107,8 +97,9 @@ state.servers = cacheGet<Server[]>("servers") ?? [];
 state.localProjects = cacheGet<Project[]>("localProjects") ?? [];
 for (const [k, v] of Object.entries(cacheGet<Record<string, Project[]>>("machineProjects") ?? {})) state.machineProjects.set(k, v);
 for (const [k, v] of Object.entries(cacheGet<Record<string, Status>>("statuses") ?? {})) state.statuses.set(k, v);
-state.view = prefGet<View>("view") ?? "board";
-state.mode = prefGet<Mode>("mode") ?? "tickets";
+const VIEWS: readonly View[] = ["plan", "tickets", "versions"];
+// the logs are a detour from Story-Details: a reopened page starts in the Laufplan
+state.view = VIEWS.find((v) => v === prefGet<View>("view")) ?? "plan";
 const REFRESH = "__refresh__";
 
 function useSlug(slug: string): void {
@@ -116,12 +107,9 @@ function useSlug(slug: string): void {
   state.board = cacheGet<BoardData>(`board.${slug}`);
   state.jira = cacheGet<JiraBoardData>(`jira.${slug}`);
   state.jiraError = null;
-  state.olderClosed = [];
-  state.closedOlder = 0;
   state.queues = new Map(Object.entries(cacheGet<Record<string, QueueState>>(`queues.${slug}`) ?? {}));
   state.fresh.queues.clear();
   prefSet("slug", slug);
-  clearCards();
   clearTicketCards();
 }
 
@@ -144,9 +132,9 @@ hooks.render = () => {
   frame = requestAnimationFrame(() => {
     frame = 0;
     renderHead();
-    if (state.view === "board") {
-      if (state.mode === "tickets") renderTickets();
-      else renderBoard();
+    if (state.view === "plan") renderPlan();
+    else if (state.view === "tickets") {
+      renderTickets();
       bar.update();
     } else if (state.view === "runs") renderRuns();
     else renderVersions();
@@ -171,14 +159,15 @@ function renderHead(): void {
     );
     projectSelect.value = state.slug;
   }
-  // one chip for every live run on every machine (all projects); „wartet auf dich“ wins the colour
+  // live runs on every machine (all projects): „N laufen“, „N wartet auf dich“
   const live = state.servers.flatMap((s) => (state.statuses.get(s.id)?.runs ?? []).filter((r) => r.status !== "ended").map((r) => ({ s, r })));
-  const machines = new Set(live.map((x) => x.s.id)).size;
-  const status = live.find((x) => x.r.status === "waiting")?.r.status ?? live[0]?.r.status;
-  const n = live.length;
-  const text = n ? `● ${n} ${n === 1 ? "Lauf" : "Läufe"}${machines > 1 ? ` auf ${machines} Maschinen` : ` auf ${live[0]?.s.label}`}` : "○ Keine Läufe";
-  const title = live.map((x) => `${x.s.label}: ${x.r.project} · ${x.r.branch} · ${STATUS_TEXT[x.r.status]} · ${x.r.progress.percent} %`).join("\n");
-  reconcile(chips, [h("button", { class: `mchip ${status ? `st-${status}` : "idle"}`, title, onclick: () => show("runs") }, h("span", { class: "chip-long" }, text), h("span", { class: "chip-short" }, n ? `● ${n} ${n === 1 ? "Lauf" : "Läufe"}` : "○ 0"))]);
+  const waiting = live.filter((x) => x.r.status === "waiting");
+  const running = live.length - waiting.length;
+  const title = (list: typeof live) => list.map((x) => `${x.s.label}: ${x.r.project} · ${x.r.branch}`).join("\n");
+  reconcile(pills, [
+    running ? h("span", { class: "mchip st-running", title: title(live.filter((x) => x.r.status !== "waiting")) }, `${running} ${running === 1 ? "läuft" : "laufen"}`) : null,
+    waiting.length ? h("span", { class: "mchip st-waiting", title: title(waiting) }, h("span", { class: "chip-long" }, `${waiting.length} wartet auf dich`), h("span", { class: "chip-short" }, `${waiting.length} wartet`)) : null,
+  ].filter((x): x is HTMLElement => !!x));
   // the drift counter: actionable drift items of the project's tickets
   const drift = state.jira?.counts.drift ?? 0;
   driftChip.hidden = !drift;
@@ -190,49 +179,29 @@ function renderHead(): void {
 
 function show(view: View): void {
   state.view = view;
-  prefSet("view", view);
-  boardTab.classList.toggle("active", view === "board");
-  runsTab.classList.toggle("active", view === "runs");
+  if (VIEWS.includes(view)) prefSet("view", view);
+  planTab.classList.toggle("active", view === "plan");
+  ticketsTab.classList.toggle("active", view === "tickets");
   versionsTab.classList.toggle("active", view === "versions");
+  for (const [tab, v] of [[planTab, "plan"], [ticketsTab, "tickets"], [versionsTab, "versions"]] as const) tab.setAttribute("aria-checked", String(view === v));
+  if (view === "plan" && !planHost.firstChild) planHost.append(planView());
+  if (view === "tickets" && !ticketsHost.firstChild) ticketsHost.append(ticketsView());
   if (view === "runs" && !runsHost.firstChild) runsHost.append(runsView());
   if (view === "versions" && !versionsHost.firstChild) versionsHost.append(versionsView());
-  boardHost.hidden = view !== "board";
+  planHost.hidden = view !== "plan";
+  ticketsWrap.hidden = view !== "tickets";
   runsHost.hidden = view !== "runs";
   versionsHost.hidden = view !== "versions";
-  for (const el of [projectSelect, modeTabs, guardEl]) el.hidden = view === "versions";
-  if (view !== "board") closeSidebar();
-  showModeHosts();
+  // the Versionen matrix spans all projects: no project or Wächter there (design v36)
+  for (const el of [projectSelect, guardEl]) el.hidden = view === "versions";
+  if (view === "versions" || view === "runs") closeSidebar();
   hooks.render();
   tick(true);
 }
 hooks.show = show;
-
-/** Tickets (JIRA) or Werkbank (GitHub) inside „Board“; each view is built on first show. */
-function showModeHosts(): void {
-  const mode = state.mode;
-  ticketsTab.classList.toggle("active", mode === "tickets");
-  werkbankTab.classList.toggle("active", mode === "werkbank");
-  if (mode === "tickets" && !ticketsHost.firstChild) ticketsHost.append(ticketsView());
-  if (mode === "werkbank" && !werkbankHost.firstChild) werkbankHost.append(boardView());
-  ticketsHost.hidden = mode !== "tickets";
-  werkbankHost.hidden = mode !== "werkbank";
-  newIssueBtn.hidden = mode !== "werkbank";
-  newTicketBtn.hidden = mode !== "tickets";
-}
-
-function showMode(mode: Mode): void {
-  state.mode = mode;
-  prefSet("mode", mode);
-  if (state.view !== "board") show("board");
-  else {
-    showModeHosts();
-    hooks.render();
-  }
-}
-hooks.showMode = showMode;
 hooks.openTicket = (key: string) => {
   if (!key) return;
-  showMode("tickets");
+  show("tickets");
   openTicketSide(key);
 };
 
@@ -325,7 +294,6 @@ async function loadStatus(s: Server): Promise<void> {
       try {
         state.statuses.set(s.id, await sc.status(s.id));
         state.fresh.statuses.add(s.id);
-        pumpGrills();
         if (state.statusErrors.get(s.id)?.startsWith("Status")) state.statusErrors.delete(s.id);
       } catch (err) {
         state.statusErrors.set(s.id, `Status: ${errorText(err)}`);
@@ -437,25 +405,25 @@ function tick(force = false, full = false): void {
     last.status = now;
     hooks.reloadStatus();
   }
-  if (state.view === "board" && (force || now - last.board >= 15_000)) {
+  const boardView = state.view === "plan" || state.view === "tickets";
+  if (boardView && (force || now - last.board >= 15_000)) {
     last.board = now;
     loadBoard(full);
   }
-  if (state.view === "board" && (force || now - last.jira >= 15_000)) {
+  if (boardView && (force || now - last.jira >= 15_000)) {
     last.jira = now;
     loadJira(full);
   }
-  if (state.view === "board" && (force || now - last.guard >= 30_000)) {
+  if (boardView && (force || now - last.guard >= 30_000)) {
     last.guard = now;
     loadGuard();
   }
-  if (state.view === "board" && (force || now - last.queues >= 15_000)) {
+  // the Laufplan follows its tracks closely; Tickets only shows where a ticket is planned
+  if (boardView && (force || now - last.queues >= (state.view === "plan" ? 5000 : 15_000))) {
     last.queues = now;
     loadQueues();
   }
   if (state.view === "versions") loadVersionTools(force);
-  // queued tickets named in no machine's queue file go into the first online lane's file (once every lane is known)
-  if (!dragging()) adoptLanes();
 }
 
 /** Reload button / visibility return: everything now, projects re-scanned only on the button. */
@@ -497,7 +465,7 @@ function openTicket(t: OpenTarget): void {
 
 /**
  * Switches to the link's project (`repo=` slug, else by JIRA project key, else stays) and opens its details once it
- * can. `:n` opens the JIRA ticket whose GitHub family holds n (Tickets view), any other issue in the Werkbank.
+ * can. `:n` opens the JIRA ticket whose GitHub family holds n, any other issue in its own details (Tickets view).
  */
 function tryOpen(): void {
   const t = pendingOpen;
@@ -527,9 +495,8 @@ function tryOpen(): void {
       last.jira = 0;
       last.queues = 0;
     }
-    // KEY:n opens the Werkbank issue; `:n` decides below (ticket family or Werkbank); KEY: the ticket
-    if (t.n !== null && t.key) showMode("werkbank");
-    else if (state.view !== "board") show("board");
+    // KEY:n opens the GitHub issue, `:n` decides below (ticket family or issue), KEY: the ticket – all in Tickets
+    if (state.view !== "tickets") show("tickets");
     else tick(true);
   }
   if (t.n !== null && !t.key) {
@@ -544,7 +511,6 @@ function tryOpen(): void {
     const p = projects().find((x) => x.slug === state.slug);
     if (p?.jira.projectKey && freshJira !== state.slug) return;
     pendingOpen = null;
-    showMode("werkbank");
     openIssue(n);
     return;
   }
@@ -561,7 +527,6 @@ function tryOpen(): void {
   const issue = state.board?.issues.find((i) => i.jira === t.key);
   if (issue) {
     pendingOpen = null;
-    showMode("werkbank");
     openIssue(issue.number);
   } else if (state.fresh.board === state.slug) {
     pendingOpen = null;

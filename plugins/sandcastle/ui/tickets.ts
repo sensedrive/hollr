@@ -4,14 +4,13 @@
  * of a ticket's GitHub family and the drift texts. No DOM, no state – tested in tickets.test.ts.
  */
 import { textMatcher, type Token, valueMatcher } from "./filter";
-import type { DriftItem, DriftKind, FamilyMember, GuardApplied, GuardStatus, JiraBoardData, JiraStatus, JiraTicket, PullRequest, PullState } from "./types";
+import type { DriftItem, DriftKind, FamilyMember, GuardApplied, GuardStatus, JiraStatus, JiraTicket, PullRequest, PullState } from "./types";
 
 // ---- columns
 
 export type TicketColumn = { key: string; kind: "status"; name: string; status: JiraStatus } | { key: "grill"; kind: "grill"; name: string };
 
 export const statusKey = (name: string) => `s:${name}`;
-export const LANE_PREFIX = "lane@";
 
 /** Kinds that only inform – nothing to apply (mirrors src/drift.ts INFO_KINDS). */
 export const INFO_KINDS: Readonly<Record<DriftKind, boolean>> = {
@@ -46,28 +45,6 @@ export function dropStatus(key: string, t: Pick<JiraTicket, "status">, selected:
 
 /** Open children of a ticket a lane drop queues (the story and the grill ticket are not built). */
 export const openChildren = (t: Pick<JiraTicket, "family">) => t.family.children.filter((c) => c.state === "open").map((c) => c.n);
-
-/**
- * The machine lane a ticket sits in: the lane of its first open child that is queued or in a live run there
- * (`laneOf`: GitHub issue → machine); its place is the smallest position of its children in that lane.
- */
-export function ticketLane(
-  t: Pick<JiraTicket, "family" | "category">,
-  laneOf: ReadonlyMap<number, string>,
-  orderOf: (server: string) => readonly number[],
-): { server: string; pos: number } | null {
-  if (t.category === "done") return null;
-  let best: { server: string; pos: number } | null = null;
-  for (const c of t.family.children) {
-    if (c.state !== "open") continue;
-    const server = laneOf.get(c.n);
-    if (!server) continue;
-    const pos = orderOf(server).indexOf(c.n);
-    if (!best) best = { server, pos: pos < 0 ? Number.MAX_SAFE_INTEGER : pos };
-    else if (server === best.server && pos >= 0 && pos < best.pos) best.pos = pos;
-  }
-  return best;
-}
 
 // ---- card facts
 
@@ -238,29 +215,6 @@ export function applyHint(t: Pick<JiraTicket, "drift">): string {
   ]
     .filter(Boolean)
     .join(" · ");
-}
-
-// ---- GitHub side (Werkbank)
-
-export interface IssueTicket {
-  /** ticket key, null for an issue without one */
-  key: string | null;
-  /** the ticket's product labels (JIRA) */
-  labels: string[];
-  /** drift on this very issue: label-on-gh, no-key */
-  drift: DriftItem[];
-}
-
-/** GitHub issue number → its ticket, the ticket's labels and the drift on that issue. */
-export function issueTickets(board: Pick<JiraBoardData, "tickets" | "unlinked">): Map<number, IssueTicket> {
-  const out = new Map<number, IssueTicket>();
-  for (const t of board.tickets) {
-    const f = t.family;
-    for (const m of [...(f.grill ? [f.grill] : []), ...(f.story ? [f.story] : []), ...f.children])
-      out.set(m.n, { key: t.key, labels: t.labels, drift: t.drift.filter((d) => d.kind === "label-on-gh" && d.issue === m.n) });
-  }
-  for (const u of board.unlinked) out.set(u.n, { key: null, labels: [], drift: u.drift });
-  return out;
 }
 
 // ---- quick filter over tickets

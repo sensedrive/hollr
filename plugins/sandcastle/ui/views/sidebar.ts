@@ -1,21 +1,19 @@
 /**
  * Issue details beside the board (full screen on narrow windows). The text and comments come from /api/issue once
- * per opening; the live blocks (labels, run, Test, Branch, queue position, move) follow every poll in place and only
+ * per opening; the live blocks (labels, run, pull requests, branch) follow every poll in place and only
  * rebuild when what they show changed – a half-written comment is never touched.
  */
-import { editLabels, moveTicket, setFlags } from "../actions";
+import { editLabels } from "../actions";
 import { api, openExternal } from "../api";
-import { derive, type Derived, flagsOf } from "../derive";
+import { derive, type Derived } from "../derive";
 import { fill, fmtDate, h, html, icon } from "../dom";
 import { ICON } from "../icons";
 import { withoutKey } from "../dock";
-import { branchColour, classify, isBusy, normaliseFlags, PHASE_TEXT } from "../model";
+import { branchColour, PHASE_TEXT } from "../model";
 import { errorText, hooks, prefGet, prefSet, serverLabel, state, toast } from "../state";
 import { CI_TEXT, PR_STATE_TEXT } from "../tickets";
 import { grillBlock, grillBlockSig } from "./grilling";
-import type { Column, Comment, IssueDetail, PullRequest, TicketFlags } from "../types";
-
-const NAMES: Record<Column, string> = { grill: "Zu grillen", backlog: "Backlog", queue: "Sandcastle", done: "Erledigt" };
+import type { Comment, IssueDetail, PullRequest } from "../types";
 
 let panel: HTMLElement | null = null;
 let shown: number | null = null;
@@ -344,25 +342,22 @@ export function renderLive(): void {
   const issue = d.issues.get(n);
   const labels = issue?.labels ?? detail?.labels ?? [];
   const stateText = (issue?.state ?? detail?.state) === "closed" ? "geschlossen" : "offen";
-  const p = d.project;
-  const col = p && issue ? classify(issue, p.labels, !!state.board?.hasGrill) : null;
+  const story = !!d.project && !!issue?.labels.includes(d.project.labels.story);
   const tr = d.runs.get(n);
-  const lane = d.laneOf.get(n) ?? null;
-  const flags = flagsOf(d, n);
-  const inGrill = col === "grill";
-  const gSig = grillBlockSig(d, n, inGrill);
+  const track = d.trackOf.get(n);
+  const where = track ? `${track.server.label}${track.index > 1 ? ` · Spur ${track.index}` : ""}` : null;
+  const gSig = grillBlockSig(d, n, false);
   if (grillHost && gSig !== grillSig) {
     grillSig = gSig;
-    fill(grillHost, grillBlock(d, n, inGrill));
+    fill(grillHost, grillBlock(d, n, false));
   }
   const pulls = (state.board?.pulls ?? []).filter((p) => p.closes.includes(n));
-  const sig = JSON.stringify([labels, stateText, col, tr?.issue, tr?.run.branch, tr?.run.issues.map((i) => i.n), lane, flags, lane ? d.lanes.find((l) => l.server.id === lane)?.order : null, d.lanes.map((l) => l.server.id), state.board?.labels.length, pulls]);
+  const sig = JSON.stringify([labels, stateText, story, tr?.issue, tr?.run.branch, tr?.run.issues.map((i) => i.n), where, state.board?.labels.length, pulls]);
   if (sig === liveSig) return;
   liveSig = sig;
   const stateEl = panel.querySelector(".side-state");
-  if (stateEl) fill(stateEl, h("span", { class: `state ${stateText === "offen" ? "open" : "closed"}` }, stateText), col && col !== "story" ? ` ${NAMES[col]}${lane ? ` · ${serverLabel(lane)}` : ""}` : col === "story" ? " Story" : "");
-  const busy = isBusy(tr?.issue.phase);
-  fill(live, labelsBlock(n, labels), runBlock(n, d), pulls.length ? h("section", { class: "side-prs" }, h("h3", {}, "Pull Requests"), prListEl(pulls)) : null, testBlock(n, d, lane ?? tr?.server ?? null, flags, busy), branchBlock(d, n), queueBlock(n, d, lane, busy), col && col !== "story" ? moveBlock(n, d, col, lane, busy) : null);
+  if (stateEl) fill(stateEl, h("span", { class: `state ${stateText === "offen" ? "open" : "closed"}` }, stateText), story ? " Story" : where ? ` · im Laufplan auf ${where}` : "");
+  fill(live, labelsBlock(n, labels), runBlock(n, d), pulls.length ? h("section", { class: "side-prs" }, h("h3", {}, "Pull Requests"), prListEl(pulls)) : null, branchBlock(d, n));
 }
 
 function labelsBlock(n: number, labels: string[]): HTMLElement {
@@ -415,31 +410,6 @@ function runBlock(n: number, d: Derived): HTMLElement | null {
   );
 }
 
-function testBlock(n: number, d: Derived, server: string | null, flags: TicketFlags | null, busy: boolean): HTMLElement {
-  const f = flags ?? { deploy: false, testnote: false, video: false };
-  const can = !!server && !busy && !!d.issues.get(n) && d.issues.get(n)?.state === "open";
-  const toggle = (key: keyof TicketFlags, label: string) => {
-    const box = h("input", { type: "checkbox", checked: f[key], disabled: !can });
-    box.addEventListener("change", () => {
-      if (server) setFlags(server, n, normaliseFlags({ ...f, [key]: box.checked }, key));
-    });
-    return h("label", { class: "switch" }, box, h("span", {}, label));
-  };
-  return h(
-    "section",
-    { class: "side-test" },
-    h("h3", {}, "Test"),
-    toggle("deploy", "Deploy auf workr"),
-    toggle("testnote", "Testanweisung"),
-    toggle("video", "Testvideo"),
-    h(
-      "p",
-      { class: "muted small" },
-      !server ? "Gilt je Rechner – erst in eine Sandcastle-Spalte ziehen." : busy ? "🔒 Wird gerade gebaut." : `Gilt für den Lauf auf ${serverLabel(server)}.`,
-    ),
-  );
-}
-
 function branchBlock(d: Derived, n: number): HTMLElement | null {
   const tr = d.runs.get(n);
   if (!tr?.run.branch) return null;
@@ -453,45 +423,6 @@ function branchBlock(d: Derived, n: number): HTMLElement | null {
     siblings.length
       ? h("div", { class: "btn-row" }, h("span", { class: "muted small" }, "Mit auf dem Branch:"), ...siblings.map((s) => h("button", { class: "link", onclick: () => openIssue(s.n) }, `#${s.n}`)))
       : null,
-  );
-}
-
-function queueBlock(n: number, d: Derived, lane: string | null, busy: boolean): HTMLElement | null {
-  if (!lane) return null;
-  const order = d.lanes.find((l) => l.server.id === lane)?.order ?? [];
-  const idx = order.indexOf(n);
-  if (idx < 0) return null;
-  const move = (before: number | null) => moveTicket(n, "queue", lane, before);
-  const last = idx === order.length - 1;
-  return h(
-    "section",
-    {},
-    h("h3", {}, `Warteschlange ${serverLabel(lane)}: Platz ${idx + 1} von ${order.length}`),
-    h(
-      "div",
-      { class: "btn-row" },
-      h("button", { class: "btn", disabled: busy || idx === 0, onclick: () => move(order[0] ?? null) }, "Ganz nach oben"),
-      h("button", { class: "btn", disabled: busy || idx === 0, onclick: () => move(order[idx - 1] ?? null) }, "Eins hoch"),
-      h("button", { class: "btn", disabled: busy || last, onclick: () => move(order[idx + 2] ?? null) }, "Eins runter"),
-      h("button", { class: "btn", disabled: busy || last, onclick: () => move(null) }, "Ans Ende"),
-    ),
-  );
-}
-
-function moveBlock(n: number, d: Derived, col: Column, lane: string | null, busy: boolean): HTMLElement {
-  const targets: { label: string; run: () => unknown; current: boolean }[] = [];
-  if (state.board?.hasGrill) targets.push({ label: NAMES.grill, run: () => moveTicket(n, "grill"), current: col === "grill" });
-  targets.push({ label: NAMES.backlog, run: () => moveTicket(n, "backlog"), current: col === "backlog" });
-  if (d.lanes.length)
-    for (const l of d.lanes) targets.push({ label: `Sandcastle · ${l.server.label}`, run: () => moveTicket(n, "queue", l.server.id), current: col === "queue" && lane === l.server.id });
-  else targets.push({ label: NAMES.queue, run: () => moveTicket(n, "queue"), current: col === "queue" });
-  targets.push({ label: NAMES.done, run: () => moveTicket(n, "done"), current: col === "done" });
-  return h(
-    "section",
-    {},
-    h("h3", {}, "Verschieben nach"),
-    h("div", { class: "btn-row" }, ...targets.filter((t) => !t.current).map((t) => h("button", { class: "btn", disabled: busy, onclick: t.run }, t.label))),
-    busy ? h("p", { class: "muted small" }, "🔒 Wird gerade gebaut") : null,
   );
 }
 

@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
-import { tokenize } from "./filter";
-import { githubOnly, jiraLink } from "./jira";
+import { jiraLink } from "./jira";
 
 const cfg = { baseUrl: "https://acme.atlassian.net/", projectKey: "HACCP", boardId: null };
 
@@ -25,8 +24,4 @@ test("board view with board id; project key from the tickets when not configured
 test("no base url or no keys → null", () => {
   expect(jiraLink({ ...cfg, baseUrl: null }, ["HACCP-1"])).toBeNull();
   expect(jiraLink(cfg, [null, undefined])).toBeNull();
-});
-
-test("GitHub-only tokens", () => {
-  expect(githubOnly(tokenize("l:bug -l:x @ich s:600 #5 text")).map((t) => t.kind)).toEqual(["label", "nolabel", "assignee"]);
 });

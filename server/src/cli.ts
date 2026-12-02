@@ -128,7 +128,7 @@ import {
 import { usageHistory } from "./usagehistory";
 import { runWatch } from "./watch";
 
-export const VERSION = "0.62.9";
+export const VERSION = "0.63.0";
 
 const PANE_RE = /^[\w-]+:[\w-]+$/;
 
@@ -645,13 +645,15 @@ async function gate(): Promise<number> {
       return 0;
     }
     case "sandcastle": {
-      // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queue-set|queue-add|queue-remove|preview|start|release|stop|grill-start|setup-*}
+      // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queue-set|queue-add|queue-remove|preview|start|advance|track-stop|release|stop|grill-start|setup-*}
       try {
         const req = JSON.parse((await readStdinLine(256 * 1024)) || "{}") as SandcastleRequest;
         // op and slug only: setup-files-read answers and setup-files-write carries file contents (env secrets)
         if (
           [
             "start",
+            "advance",
+            "track-stop",
             "release",
             "stop",
             "queue-set",
@@ -666,7 +668,7 @@ async function gate(): Promise<number> {
         )
           log(
             "gate",
-            `sandcastle ${req.op}${req.slug ? ` ${req.slug}` : ""}${req.op === "grill-start" ? ` #${String(req.n)}` : ""}`,
+            `sandcastle ${req.op}${req.slug ? ` ${req.slug}` : ""}${req.op === "grill-start" ? ` #${String(req.n)}` : ""}${typeof req.track === "string" ? ` Spur ${req.track}` : ""}${req.op === "advance" && req.force === true ? " force" : ""}`,
           );
         const isSetup = (SETUP_OPS as readonly string[]).includes(req.op ?? "");
         json(await (isSetup ? sandcastleSetup : sandcastle)(req, { cli: hollrCli() }));

@@ -12,6 +12,16 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 110,
+    version: "0.63.0",
+    date: "02.12.2026",
+    items: [
+      { icon: "🗺️", text: "Sandcastle: der neue Laufplan. Jede Spalte ist eine Spur auf einer Maschine – Spalten nebeneinander bauen gleichzeitig, untereinander nacheinander. Stories ziehst du aus „Bereit“ hinein, sortierst sie um oder ziehst sie auf eine andere Spur; auf einer freien startet sie sofort. Eine Maschine kann mehrere Spuren haben (＋ im Spaltenkopf)." },
+      { icon: "🔗", text: "Sandcastle: zwei Stories verbinden baut sie in einem Lauf mit einem PR. „Anhalten“ lässt die laufende Story fertig bauen, „Fortsetzen“ macht weiter. Agent, Modell, Kinder gleichzeitig und Test nach dem PR stellst du je Maschine ein." },
+      { icon: "✋", text: "Sandcastle plant nichts mehr von selbst: in einer Spur steht nur, was du hineingezogen hast. Werkbank und Lauf-Leiste sind durch den Laufplan ersetzt." },
+    ],
+  },
+  {
     build: 109,
     version: "0.62.9",
     date: "02.12.2026",

@@ -1,26 +1,23 @@
 /**
  * „Tickets“: the JIRA tickets of the project as cards, one column per JIRA status in workflow order, plus the
- * derived „Zu grillen“ (Selected without a story on GitHub) before Selected. The Sandcastle runs sit in the dock
- * below the columns (views/rundock.ts); a card says where Sandcastle has it. Dragging onto a status column moves
- * the ticket in JIRA, onto a machine row of the dock queues its open children there. Built once, updated in place
- * per poll.
+ * derived „Zu grillen“ (Selected without a story on GitHub) before Selected. A card says where the Laufplan has
+ * the ticket. Dragging onto a status column moves the ticket in JIRA. Built once, updated in place per poll.
  */
-import { queueChildren, transitionTicket } from "../actions";
+import { transitionTicket } from "../actions";
 import { openExternal } from "../api";
 import { derive, type Derived } from "../derive";
 import { dragging, enableDrag } from "../drag";
-import { fill, h, reconcile } from "../dom";
+import { fill, h, isNarrow, reconcile } from "../dom";
 import { grillView } from "../grill";
 import { isBusy } from "../model";
 import { compileTerms } from "../query";
-import { hooks, prefGet, prefSet, serverLabel, state } from "../state";
-import { buildLine, compileTickets, dropStatus, LANE_PREFIX, memberPhase, statusColumn, type TicketColumn, ticketColumns } from "../tickets";
+import { type StoryPlace, storyPlaces } from "../plan";
+import { hooks, prefGet, prefSet, state } from "../state";
+import { buildLine, compileTickets, dropStatus, memberPhase, statusColumn, type TicketColumn, ticketColumns } from "../tickets";
 import type { JiraTicket, Phase } from "../types";
-import { isNarrow, longPress } from "./board";
 import { filterTerms } from "./filterbar";
 import { cardGrill } from "./grilling";
-import { showMenu } from "./menu";
-import { placeOf, renderDock, runDockEl, type TicketPlace, ticketPlaces } from "./rundock";
+import { longPress, showMenu } from "./menu";
 import { type TicketCardInfo, ticketCardEl } from "./ticketcard";
 import { openTicketSide } from "./ticketside";
 
@@ -37,8 +34,6 @@ let segsEl: HTMLElement;
 let noticeEl: HTMLElement;
 let staleEl: HTMLElement;
 let infoEl: HTMLElement;
-let queuedEl: HTMLElement;
-let queuedTimer: ReturnType<typeof setTimeout> | undefined;
 let seg = "";
 let visible = { keys: [] as (string | null)[], count: 0 };
 /** keys and count of the visible cards (the JIRA link button) */
@@ -55,8 +50,7 @@ export function ticketsView(): HTMLElement {
   noticeEl = h("div", { class: "notice-host", hidden: true });
   staleEl = h("div", { class: "stale", hidden: true });
   infoEl = h("div", { class: "qf-info small muted", hidden: true });
-  queuedEl = h("div", { class: "queued-note small", role: "status", hidden: true });
-  root = h("div", { class: "board tboard" }, infoEl, staleEl, noticeEl, queuedEl, segsEl, columnsEl, runDockEl());
+  root = h("div", { class: "board tboard" }, infoEl, staleEl, noticeEl, segsEl, columnsEl);
   columnsEl.addEventListener("click", (e) => {
     const t = e.target as Element;
     const link = t.closest<HTMLElement>("[data-url]");
@@ -74,7 +68,6 @@ export function ticketsView(): HTMLElement {
     // Enter on a PR link is its click
     if (card && e.key === "Enter" && !target.closest("[data-url]")) openTicketSide(card.dataset.card ?? "");
   });
-  // the whole view: cards start in the columns, the dock's machine rows are drop targets too
   enableDrag(root, { canDrag: () => !isNarrow(), ordered: () => false, onDrop: (key, to) => onDrop(key, to), scroller: columnsEl });
   longPress(columnsEl, cardMenu);
   matchMedia("(max-width: 699px)").addEventListener("change", () => renderTickets());
@@ -86,40 +79,15 @@ const ticketOf = (key: string) => state.jira?.tickets.find((t) => t.key === key)
 
 function onDrop(key: string, to: string): void {
   const t = ticketOf(key);
-  if (!t) return;
-  if (to.startsWith(LANE_PREFIX)) {
-    enqueue(key, to.slice(LANE_PREFIX.length));
-    return;
-  }
-  const status = dropStatus(to, t, selectedState(derive()));
+  const status = t && dropStatus(to, t, selectedState(derive()));
   if (status) transitionTicket(key, status);
 }
 
-/**
- * Queues the ticket's children on a machine, marks its dock chip as new and says above the board where it now
- * stands; its place there, null when queueing failed. Also the details panel's „In Lauf einreihen“.
- */
-export async function enqueue(key: string, server: string): Promise<number | null> {
-  if (!(await queueChildren(key, server))) return null;
-  const place = placeOf(derive(), key, server);
-  if (place === null) return null;
-  queuedEl.textContent = `${key} steht jetzt auf Platz ${place} in Sandcastle auf ${serverLabel(server)}.`;
-  queuedEl.hidden = false;
-  clearTimeout(queuedTimer);
-  queuedTimer = setTimeout(() => {
-    queuedEl.hidden = true;
-    hooks.render();
-  }, 20_000);
-  hooks.render();
-  return place;
-}
-
-/** Long press / right click: move to a status, queue the children on a machine, details. */
+/** Long press / right click: move to a status, details. */
 function cardMenu(key: string): void {
   const t = ticketOf(key);
   if (!t) return;
-  const d = derive();
-  const selected = selectedState(d);
+  const selected = selectedState(derive());
   const here = statusColumn(t, selected);
   const items = [
     ...columns
@@ -128,7 +96,6 @@ function cardMenu(key: string): void {
         const status = dropStatus(c.key, t, selected);
         return status ? [{ label: `→ ${c.name}`, disabled: false, run: () => transitionTicket(key, status) }] : [];
       }),
-    ...d.lanes.map((l) => ({ label: `→ Sandcastle auf ${l.server.label} (Kinder einreihen)`, disabled: !t.family.children.length, run: () => enqueue(key, l.server.id) })),
     { label: "Details", disabled: false, run: () => openTicketSide(key) },
   ];
   showMenu(`${t.key} ${t.summary}`, items);
@@ -161,7 +128,7 @@ function columnEl(c: TicketColumn): ColumnEls {
 const PHASE_RANK: Phase[] = ["reviewing", "building", "failed", "no-commits", "planned", "merged", "queued"];
 
 /** What a card shows of the ticket's GitHub family: build line, run phase, grill, place in Sandcastle. */
-function cardInfo(d: Derived, t: JiraTicket, places: Map<string, TicketPlace>): TicketCardInfo {
+function cardInfo(d: Derived, t: JiraTicket, places: Map<string, StoryPlace>): TicketCardInfo {
   const f = t.family;
   const pr = t.prs[0] ?? null;
   const phases: Phase[] = [];
@@ -180,7 +147,7 @@ function cardInfo(d: Derived, t: JiraTicket, places: Map<string, TicketPlace>): 
     phase: PHASE_RANK.find((p) => phases.includes(p)),
     grill: f.grill ? cardGrill(d, f.grill.n, t.category !== "done") : undefined,
     busy,
-    where: busy ? "wird gebaut" : place ? `${place.live ? "in Lauf" : "wartet"} auf ${place.label} · Platz ${place.pos}` : undefined,
+    where: busy ? "wird gebaut" : place ? `${place.started ? "läuft" : "eingeplant"} auf ${place.track.server.label} · Nr. ${place.pos}` : undefined,
   };
 }
 
@@ -193,28 +160,27 @@ export function renderTickets(): void {
   const d = derive();
   const jira = state.jira;
   visible = { keys: [], count: 0 };
-  const toWerkbank = () => h("button", { class: "btn", onclick: () => hooks.showMode("werkbank") }, "Zur Werkbank wechseln");
+  const toPlan = () => h("button", { class: "btn", onclick: () => hooks.show("plan") }, "Zum Laufplan");
   let note: HTMLElement | null = null;
   if (state.jiraMissing)
     note = notice(
       "Kein JIRA-Zugang hinterlegt",
-      "JIRA-Zugang in Hollr › Einstellungen › Integrationen eintragen. Dann erscheinen die Tickets deines Projekts hier. Die Werkbank mit den GitHub-Issues funktioniert weiter.",
-      [toWerkbank()],
+      "JIRA-Zugang in Hollr › Einstellungen › Integrationen eintragen. Dann erscheinen die Tickets deines Projekts hier.",
+      [toPlan()],
     );
   else if (d.project && !d.project.jira.projectKey)
     note = notice(
       "Kein JIRA-Projekt eingerichtet",
-      `Projekt ${d.project.name} nennt keinen JIRA-Projektschlüssel (.lul-workr.json › jira.projectKey). Die Werkbank funktioniert weiter.`,
-      [toWerkbank()],
+      `Projekt ${d.project.name} nennt keinen JIRA-Projektschlüssel (.lul-workr.json › jira.projectKey).`,
+      [toPlan()],
     );
-  else if (!jira && state.jiraError) note = notice("JIRA nicht erreichbar", state.jiraError, [toWerkbank()]);
+  else if (!jira && state.jiraError) note = notice("JIRA nicht erreichbar", state.jiraError, [toPlan()]);
   const sig = note?.textContent ?? "";
   if (noticeEl.dataset.sig !== sig) {
     noticeEl.dataset.sig = sig;
     fill(noticeEl, note);
   }
   noticeEl.hidden = !note;
-  renderDock(d);
   if (note || !jira) {
     columnsEl.hidden = true;
     segsEl.hidden = true;
@@ -253,7 +219,7 @@ export function renderTickets(): void {
     }
     list.push(t);
   }
-  const places = ticketPlaces(d);
+  const places = storyPlaces(d.plan);
   const counts = new Map<string, number>();
   const folded = new Set(isNarrow() ? [] : hiddenCols());
   for (const c of columns) {

@@ -5,9 +5,7 @@ import {
   grillFamilies,
   grillView,
   keyProject,
-  nextGrills,
   parseOpen,
-  type QueuedGrill,
   readOpen,
   rememberAdvisor,
   ticketGrills,
@@ -188,17 +186,6 @@ describe("ticketGrills", () => {
 
   test("tolerates machines without grills", () => {
     expect(ticketGrills(new Map([["old", {}]]), "o/r", new Map()).size).toBe(0);
-  });
-});
-
-describe("nextGrills", () => {
-  const q = (server: string, n: number): QueuedGrill => ({ server, slug: "o/r", n, key: null, advisor: null });
-
-  test("at most two per machine, counting busy ones, queue order kept", () => {
-    const queue = [q("a", 1), q("a", 2), q("b", 3), q("a", 4), q("b", 5), q("b", 6)];
-    expect(nextGrills(queue, new Map()).map((x) => x.n)).toEqual([1, 2, 3, 5]);
-    expect(nextGrills(queue, new Map([["a", 1], ["b", 2]])).map((x) => x.n)).toEqual([1]);
-    expect(nextGrills(queue, new Map([["a", 2], ["b", 2]]))).toEqual([]);
   });
 });
 

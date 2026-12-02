@@ -8,7 +8,7 @@
 import { copyText, fill, h, icon } from "../dom";
 import { derive } from "../derive";
 import { type SuggestSource, type Suggestion, suggest, type Token, tokenText, writeHash } from "../filter";
-import { githubOnly, jiraLink } from "../jira";
+import { jiraLink } from "../jira";
 import { activeTokens as activeOf, canonical, combine, exprText, isOpen, parse, serializeTerms, type Term, tokensOf, typedWord, unfinished } from "../query";
 import { hooks, prefGet, prefSet, state, toast } from "../state";
 import { statusText, ticketFacets, typeIcon } from "../tickets";
@@ -172,56 +172,32 @@ function clearAll(): void {
   setCommitted([]);
 }
 
-/** Suggestions and the one-tap row of the mode on show: Tickets → JIRA, Werkbank → GitHub. */
+/** Suggestions and the one-tap row of the Tickets view (JIRA). */
 function source(): (SuggestSource & { quick: string[]; typeCounts?: [string, number][] }) | null {
   const top = (m: Map<string, number>, n: number) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k]) => k);
   const drift = state.jira?.counts.drift ? ["drift:"] : [];
-  if (state.mode === "tickets") {
-    const j = state.jira;
-    if (!j) return null;
-    const f = ticketFacets(j.tickets);
-    return {
-      labels: [...f.labels.keys()].sort((a, b) => a.localeCompare(b, "de")),
-      assignees: [...f.assignees].map(([login, a]) => ({ login, name: a.name })),
-      stories: [...f.epics].map(([key, summary]) => ({ number: key, title: summary })),
-      types: [...f.types.keys()],
-      statuses: j.statuses.map((s) => statusText(s.name)),
-      versions: [
-        ...new Set(
-          j.tickets
-            .flatMap((t) => (t.released ? [t.released, ...t.released.later] : []))
-            .sort((a, b) => b.at.localeCompare(a.at))
-            .map((r) => r.version),
-        ),
-      ],
-      typeCounts: [...f.types].sort((a, b) => typeRank(a[0]) - typeRank(b[0]) || a[0].localeCompare(b[0], "de")),
-      quick: [
-        ...drift,
-        ...top(f.labels, 7).map((l) => tokenText({ kind: "label", value: l })),
-        ...top(new Map([...f.assignees].map(([login, a]) => [login, a.count])), 4).map((u) => `@${u}`),
-      ],
-    };
-  }
-  const b = state.board;
-  const p = derive().project;
-  if (!b || !p) return null;
-  const hidden = new Set([p.labels.queue, p.labels.story, p.labels.grill]);
-  const labelCount = new Map<string, number>();
-  const userCount = new Map<string, number>();
-  for (const i of b.issues) {
-    if (i.state !== "open") continue;
-    for (const l of i.labels) if (!hidden.has(l)) labelCount.set(l, (labelCount.get(l) ?? 0) + 1);
-    for (const a of i.assignees) userCount.set(a, (userCount.get(a) ?? 0) + 1);
-  }
+  const j = state.jira;
+  if (!j) return null;
+  const f = ticketFacets(j.tickets);
   return {
-    labels: b.labels.map((l) => l.name).filter((l) => !hidden.has(l)),
-    assignees: b.assignees,
-    stories: b.stories,
+    labels: [...f.labels.keys()].sort((a, b) => a.localeCompare(b, "de")),
+    assignees: [...f.assignees].map(([login, a]) => ({ login, name: a.name })),
+    stories: [...f.epics].map(([key, summary]) => ({ number: key, title: summary })),
+    types: [...f.types.keys()],
+    statuses: j.statuses.map((s) => statusText(s.name)),
+    versions: [
+      ...new Set(
+        j.tickets
+          .flatMap((t) => (t.released ? [t.released, ...t.released.later] : []))
+          .sort((a, b) => b.at.localeCompare(a.at))
+          .map((r) => r.version),
+      ),
+    ],
+    typeCounts: [...f.types].sort((a, b) => typeRank(a[0]) - typeRank(b[0]) || a[0].localeCompare(b[0], "de")),
     quick: [
       ...drift,
-      ...(b.viewer ? ["@ich"] : []),
-      ...top(labelCount, 7).map((l) => tokenText({ kind: "label", value: l })),
-      ...top(userCount, 4).map((u) => `@${u}`),
+      ...top(f.labels, 7).map((l) => tokenText({ kind: "label", value: l })),
+      ...top(new Map([...f.assignees].map(([login, a]) => [login, a.count])), 4).map((u) => `@${u}`),
     ],
   };
 }
@@ -314,7 +290,7 @@ input.addEventListener("blur", () => setTimeout(closeSuggest, 100));
 input.addEventListener("focus", openSuggest);
 document.addEventListener("keydown", (e) => {
   const t = e.target as HTMLElement;
-  if (e.key === "/" && state.view === "board" && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !t.isContentEditable) {
+  if (e.key === "/" && state.view === "tickets" && !/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !t.isContentEditable) {
     e.preventDefault();
     input.focus();
   }
@@ -579,13 +555,7 @@ async function copyJira(visibleKeys: (string | null)[], visibleCount: number): P
     return;
   }
   const missing = visibleCount - link.keys.length;
-  // in Tickets labels and assignees are JIRA's own: nothing is filtered on GitHub only
-  const used = currentTerms().flatMap((t) => (t.off ? [] : tokensOf(t.expr)));
-  const gh = state.mode === "tickets" ? [] : githubOnly(used).map(tokenText);
-  const extra = [
-    missing > 0 ? `${missing} ohne JIRA-Schlüssel fehlen` : "",
-    gh.length ? `nur in GitHub gefiltert: ${gh.join(" ")}` : "",
-  ].filter(Boolean);
+  const extra = missing > 0 ? [`${missing} ohne JIRA-Schlüssel fehlen`] : [];
   const msg = `Link kopiert – ${link.keys.length} ${link.keys.length === 1 ? "Ticket" : "Tickets"}${extra.length ? ` (${extra.join("; ")})` : ""}`;
   if (await copyText(link.url)) {
     fallback.hidden = true;

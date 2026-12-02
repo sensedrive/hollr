@@ -7,7 +7,14 @@ import { ICON } from "../icons";
 import { PHASE_TEXT } from "../model";
 import { type BuildLine, driftText, INFO_KINDS, initials, type LiveKind, liveState, typeIcon } from "../tickets";
 import type { DriftItem, JiraTicket, Phase } from "../types";
-import type { CardInfo } from "./cards";
+
+/** A ticket's grill on its card: badge (`gegrillt ✓`, `gegrillt 4/7`, `wartet auf dich`, …), tone, where ("" = no line) and why it waits. */
+export interface CardGrill {
+  badge: string | null;
+  tone: "waiting" | "running" | "done" | "queued" | "unknown";
+  where: string;
+  reason?: string | null;
+}
 
 /** Lines a card shows per drift kind group; the rest is counted (the details list all). */
 const MAX_LINES = 2;
@@ -35,7 +42,7 @@ export interface TicketCardInfo {
   build: BuildLine;
   /** the most advanced phase of a child in a live run */
   phase?: Phase;
-  grill?: CardInfo["grill"];
+  grill?: CardGrill;
   /** locked: a child is being built */
   busy: boolean;
   /** where Sandcastle has it: „in Lauf auf MacBook · Platz 3“, „wird gebaut“ */
