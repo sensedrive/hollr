@@ -187,7 +187,6 @@
           action: () => void ejectFromList(server, sp),
         }]),
         ...(sp.isWorktree && !sp.missing ? [{ label: t("Worktree löschen …"), icon: "trash", danger: true, action: () => (closing = { server, space: sp }) }] : []),
-        ...(!sp.isWorktree && !sp.git && !sp.missing ? [{ label: t("Ordner löschen …"), icon: "trash", danger: true, action: () => (closing = { server, space: sp }) }] : []),
       ],
     };
   }

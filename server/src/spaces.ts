@@ -529,8 +529,6 @@ export interface SpaceRequest {
   deleteBranch?: boolean;
   /** … and on origin */
   deleteRemote?: boolean;
-  /** close a normal space: delete its folder completely */
-  deleteFolder?: boolean;
   /** close a repo's main space: its linked worktree spaces close with it (herdr's `--group`) – required
    *  when there are any (`closeInfo().group`), so nothing closes the user hasn't seen listed */
   group?: boolean;
@@ -559,14 +557,7 @@ export async function closeInfo(ws: string, exec: Exec = execHerdr) {
   let unpushed = 0;
   let remoteBranch = false;
   let defaultBranch = false;
-  let linkedWorktrees = 0;
   if (git) {
-    linkedWorktrees = Math.max(
-      0,
-      run(["git", "worktree", "list", "--porcelain"], root)
-        .out.split("\n")
-        .filter((l) => l.startsWith("worktree ")).length - 1,
-    );
     branch = run(["git", "rev-parse", "--abbrev-ref", "HEAD"], root).out.trim() || undefined;
     // untracked folders count file by file, and their lines count as added (git's numstat leaves them out)
     changed = run(["git", "status", "--porcelain", "--untracked-files=all"], root)
@@ -627,7 +618,6 @@ export async function closeInfo(ws: string, exec: Exec = execHerdr) {
     remoteBranch,
     defaultBranch,
     agents: space.paneCount,
-    linkedWorktrees,
     missing: space.missing === true,
     // closes with it (herdr's worktree group) – listed before, `group: true` to go ahead
     group: groupOf(space, spaces).map((s) => ({
@@ -637,9 +627,8 @@ export async function closeInfo(ws: string, exec: Exec = execHerdr) {
       agents: s.paneCount,
       missing: s.missing === true,
     })),
-    // deleting the folder is only offered for plain folders inside home or /tmp,
-    // never for a repo other worktrees still depend on
-    canDeleteFolder: !space.isWorktree && linkedWorktrees === 0 && safeToDelete(root),
+    // folders are never deleted from the apps (only worktrees); older iOS apps still decode the field
+    canDeleteFolder: false,
   };
 }
 
@@ -812,17 +801,6 @@ export async function manageSpace(
             `Mit „${info.label}“ schließen auch ${info.group.map((g) => `„${g.label}“`).join(", ")} – bitte erst bestätigen`,
           );
         await exec(["workspace", "close", req.ws, ...(info.group.length ? ["--group"] : [])]);
-        if (req.deleteFolder) {
-          if (!info.canDeleteFolder)
-            throw new Error("Dieser Ordner wird aus Sicherheitsgründen nicht gelöscht");
-          // other open spaces inside this folder?
-          const others = (await listSpaces(exec)).filter(
-            (s) => s.root && (s.root === info.root || s.root.startsWith(`${info.root}/`)),
-          );
-          if (others.length) throw new Error("Ein anderer Space nutzt diesen Ordner noch");
-          const res = Bun.spawnSync(["rm", "-rf", "--", realpathSync(info.root)]);
-          if (res.exitCode !== 0) throw new Error("Ordner ließ sich nicht löschen");
-        }
       }
       return { ws: req.ws };
     }

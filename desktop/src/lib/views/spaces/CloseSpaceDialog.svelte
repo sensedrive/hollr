@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from "$lib/components/git/Icon.svelte";
-  // Close a space with all options: keep files, remove the worktree (with or without its branch,
-  // locally and on origin) or delete a plain folder – showing first what would be lost.
+  // Close a space with all options: keep files or remove the worktree (with or without its branch,
+  // locally and on origin) – showing first what would be lost. A plain folder is never deleted.
   // "Änderungen ansehen" opens the git panel right next to the options. A repo's main space closes
   // together with its worktree spaces (herdr's group) – listed here first. A space whose folder is
   // gone can only be closed.
@@ -14,7 +14,7 @@
     server: string; space: FullSpace; onClose: () => void; onClosed?: () => void;
   } = $props();
 
-  type Option = "close" | "removeWorktree" | "removeWorktreeAndBranch" | "deleteFolder";
+  type Option = "close" | "removeWorktree" | "removeWorktreeAndBranch";
   let info = $state<CloseInfo | null>(null);
   let infoError = $state("");
   let option = $state<Option>("close");
@@ -42,8 +42,6 @@
         out.push({ value: "removeWorktreeAndBranch", title: t("Worktree und Branch löschen"),
           detail: t("Ordner und Branch „{branch}“ werden gelöscht.", { branch: info.branch }) });
     }
-    if (info?.canDeleteFolder)
-      out.push({ value: "deleteFolder", title: t("Ordner komplett löschen"), detail: t("Alles in {root} wird endgültig gelöscht.", { root: info.root }) });
     return out;
   });
 
@@ -54,7 +52,6 @@
     if (group.length) body.group = true;
     if (option === "removeWorktree") body.removeWorktree = true;
     else if (option === "removeWorktreeAndBranch") Object.assign(body, { removeWorktree: true, deleteBranch: true, deleteRemote });
-    else if (option === "deleteFolder") body.deleteFolder = true;
     if (discard) body.force = true;
     try {
       await spaceOp(server, body);
@@ -128,9 +125,6 @@
           </button>
         {/each}
       </div>
-      {#if info && !info.isWorktree && !info.canDeleteFolder && (info.linkedWorktrees ?? 0) > 0}
-        <div class="small muted">{t("Ordner löschen ist gesperrt: {n} Worktree(s) hängen an diesem Repo.", { n: info.linkedWorktrees ?? 0 })}</div>
-      {/if}
 
       {#if option === "removeWorktreeAndBranch" && info?.remoteBranch}
         <label class="tog"><input type="checkbox" class="toggle" bind:checked={deleteRemote} />

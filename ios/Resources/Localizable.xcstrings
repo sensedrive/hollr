@@ -921,16 +921,6 @@
         }
       }
     },
-    "Alles in %@ wird endgültig gelöscht.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Everything in %@ will be deleted permanently."
-          }
-        }
-      }
-    },
     "Allgemein": {
       "localizations": {
         "en": {
@@ -5559,26 +5549,6 @@
         }
       }
     },
-    "Ordner komplett löschen": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete folder completely"
-          }
-        }
-      }
-    },
-    "Ordner löschen ist gesperrt: %lld Worktree(s) hängen an diesem Repo.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deleting is blocked: %lld worktree(s) depend on this repo."
-          }
-        }
-      }
-    },
     "Ordner und Branch „%@“ werden gelöscht.": {
       "localizations": {
         "en": {
@@ -6411,6 +6381,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Safer pairing: the computer asks before a scanned code unlocks a device"
+          }
+        }
+      }
+    },
+    "Sicherer: Hollr löscht keine Ordner mehr – „Ordner komplett löschen“ ist weg, ein Space lässt sich nur noch schließen. Worktrees lassen sich weiter entfernen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safer: Hollr no longer deletes folders – “Delete folder completely” is gone, a space can only be closed. Worktrees can still be removed."
           }
         }
       }

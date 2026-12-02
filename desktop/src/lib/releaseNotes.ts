@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 101,
+    version: "0.62.1",
+    date: "02.12.2026",
+    items: [
+      { icon: "🛡", text: "Sicherer: Hollr löscht keine Ordner mehr – „Ordner löschen …“ ist weg, ein Space lässt sich nur noch beenden. Worktrees lassen sich weiter entfernen." },
+    ],
+  },
+  {
     build: 100,
     version: "0.62.0",
     date: "02.12.2026",

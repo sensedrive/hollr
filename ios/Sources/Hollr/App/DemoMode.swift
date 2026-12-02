@@ -64,7 +64,7 @@ enum DemoMode {
 
     private static func spaceOp(_ body: [String: Any], on server: Server) -> [String: Any] {
         let op = body["op"] as? String
-        if op == "info" { return ["agents": 2, "dirty": 3, "unpushed": 1, "isWorktree": false, "linkedWorktrees": 2] }
+        if op == "info" { return ["agents": 2, "dirty": 3, "unpushed": 1, "isWorktree": false] }
         guard op == "hide" || op == "unhide", let ws = body["ws"] as? String else { return [:] }
         let ids: Set<String> = lock.withLock {
             var ids = hiddenIds(server)

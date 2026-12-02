@@ -19,7 +19,6 @@ export default {
   Aktualisieren: "Refresh",
   Aktuell: "Current",
   "Alle Agents": "All agents",
-  "Alles in {root} wird endgültig gelöscht.": "Everything in {root} will be deleted permanently.",
   Anlegen: "Create",
   Art: "Kind",
   "Auch auf origin löschen": "Also delete on origin",
@@ -97,7 +96,6 @@ export default {
   "Space und Worktrees beenden ({n})": "End space and worktrees ({n})",
   "Tabs und Agenten enden, Dateien und Branch bleiben": "Tabs and agents end, files and branch stay",
   "Worktree löschen …": "Delete worktree …",
-  "Ordner löschen …": "Delete folder …",
   "„{name}“ beenden? Alle Tabs und Agenten werden beendet, Dateien und Branch bleiben.":
     "End “{name}”? All tabs and agents stop; files and branch stay.",
   "Öffnet ein Terminal. omp, Claude Code oder Codex startest du dort selbst.":
@@ -151,9 +149,6 @@ export default {
     "Without this, removing stops as long as there are open changes.",
   Ordner: "Folder",
   "Ordner auf dem Server, z. B. ~/projects/my-app": "Folder on the server, e.g. ~/projects/my-app",
-  "Ordner komplett löschen": "Delete folder completely",
-  "Ordner löschen ist gesperrt: {n} Worktree(s) hängen an diesem Repo.":
-    "Deleting the folder is locked: {n} worktree(s) depend on this repo.",
   "Ordner und Branch „{branch}“ werden gelöscht.": "Folder and branch “{branch}” will be deleted.",
   "Ordner wird gelöscht, der Branch bleibt.": "The folder is deleted, the branch stays.",
   "Prüfe installierte Agents …": "Checking installed agents …",

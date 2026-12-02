@@ -47,12 +47,10 @@ export interface CloseInfo {
   remoteBranch: boolean;
   defaultBranch: boolean;
   agents: number;
-  linkedWorktrees?: number;
   /** the folder is gone: only closing is possible */
   missing?: boolean;
   /** worktree spaces that close with this repo's main space (herdr's group; older servers don't send it) */
   group?: { ws: string; label: string; root: string; agents: number; missing: boolean }[];
-  canDeleteFolder: boolean;
 }
 
 export interface SpaceRequest {
@@ -67,7 +65,6 @@ export interface SpaceRequest {
   force?: boolean;
   deleteBranch?: boolean;
   deleteRemote?: boolean;
-  deleteFolder?: boolean;
   /** close the main space together with its worktree spaces (`CloseInfo.group`) */
   group?: boolean;
 }

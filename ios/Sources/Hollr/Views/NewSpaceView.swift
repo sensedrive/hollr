@@ -192,8 +192,6 @@ private struct SpaceCloseInfo: Decodable {
     let remoteBranch: Bool
     let defaultBranch: Bool
     let agents: Int
-    let linkedWorktrees: Int?
-    let canDeleteFolder: Bool
     /// the folder is gone: only closing is possible (older servers don't send it)
     let missing: Bool?
     /// worktree spaces that close with this repo's main space (herdr's group)
@@ -208,11 +206,11 @@ private struct SpaceCloseInfo: Decodable {
     }
 }
 
-/// Close a space with all options: keep files, remove the worktree (with or without its branch,
-/// locally and on origin) or delete a plain folder – showing first what would be lost. A repo's main
+/// Close a space with all options: keep files or remove the worktree (with or without its branch,
+/// locally and on origin) – showing first what would be lost. A plain folder is never deleted. A repo's main
 /// space closes together with its worktree spaces (listed first); a space whose folder is gone can only be closed.
 struct CloseSpaceSheet: View {
-    enum Option: Hashable { case close, removeWorktree, removeWorktreeAndBranch, deleteFolder }
+    enum Option: Hashable { case close, removeWorktree, removeWorktreeAndBranch }
 
     let server: Server
     let space: Space
@@ -241,12 +239,6 @@ struct CloseSpaceSheet: View {
                     if let branch = info?.branch, info?.defaultBranch == false {
                         choice(.removeWorktreeAndBranch, String(localized: "Worktree und Branch löschen"), String(localized: "Ordner und Branch „\(branch)“ werden gelöscht."))
                     }
-                }
-                if info?.canDeleteFolder == true {
-                    choice(.deleteFolder, String(localized: "Ordner komplett löschen"), String(localized: "Alles in \(info?.root ?? "") wird endgültig gelöscht."))
-                } else if let info, !info.isWorktree, (info.linkedWorktrees ?? 0) > 0 {
-                    Text("Ordner löschen ist gesperrt: \(info.linkedWorktrees ?? 0) Worktree(s) hängen an diesem Repo.")
-                        .font(Typo.sm).foregroundStyle(Theme.dim)
                 }
             }
             if option == .removeWorktreeAndBranch, info?.remoteBranch == true {
@@ -401,8 +393,6 @@ struct CloseSpaceSheet: View {
             body["removeWorktree"] = true
             body["deleteBranch"] = true
             body["deleteRemote"] = deleteRemote
-        case .deleteFolder:
-            body["deleteFolder"] = true
         }
         if discard { body["force"] = true }
         if !group.isEmpty { body["group"] = true }

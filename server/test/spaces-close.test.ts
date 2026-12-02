@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeInfo, groupOf, manageSpace, type Space } from "../src/spaces";
@@ -56,7 +56,7 @@ function herdr() {
       };
     return { type: "ok" };
   };
-  return { exec, calls, wt2 };
+  return { exec, calls, wt2, plain };
 }
 
 const space = (s: Partial<Space> & { id: string }): Space => ({
@@ -136,5 +136,18 @@ describe("closing spaces", () => {
     const h = herdr();
     await manageSpace({ op: "close", ws: "w4" }, h.exec);
     expect(h.calls.at(-1)).toEqual(["workspace", "close", "w4"]);
+  });
+
+  test("closing never deletes a plain folder – also when an older app still asks for it", async () => {
+    const h = herdr();
+    writeFileSync(join(h.plain, "notes.txt"), "keep me");
+    const info = await closeInfo("w4", h.exec);
+    expect(info.canDeleteFolder).toBe(false);
+    await manageSpace(
+      { op: "close", ws: "w4", deleteFolder: true } as Parameters<typeof manageSpace>[0],
+      h.exec,
+    );
+    expect(h.calls.at(-1)).toEqual(["workspace", "close", "w4"]);
+    expect(existsSync(join(h.plain, "notes.txt"))).toBe(true);
   });
 });

@@ -128,7 +128,7 @@ import {
 import { usageHistory } from "./usagehistory";
 import { runWatch } from "./watch";
 
-export const VERSION = "0.62.0";
+export const VERSION = "0.62.1";
 
 const PANE_RE = /^[\w-]+:[\w-]+$/;
 

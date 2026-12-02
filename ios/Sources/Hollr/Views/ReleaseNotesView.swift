@@ -10,6 +10,9 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 85, date: "02.12.2026", items: [
+            ("trash.slash", String(localized: "Sicherer: Hollr löscht keine Ordner mehr – „Ordner komplett löschen“ ist weg, ein Space lässt sich nur noch schließen. Worktrees lassen sich weiter entfernen.")),
+        ]),
         ReleaseNote(build: 84, date: "02.12.2026", items: [
             ("pencil", String(localized: "Maschinen umbenennen: Einstellungen › Server & Geräte, gedrückt halten oder wischen – der neue Name gilt auf allen deinen Geräten.")),
         ]),
