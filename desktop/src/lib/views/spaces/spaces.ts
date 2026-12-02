@@ -18,8 +18,10 @@ export type FullSpace = Space & {
   /** opened by Hollr for a Sandcastle run or a grill: listed apart from the user's own spaces; "chat": the one
    *  workspace of omp chats without a project (sidebar „Chats“) */
   origin?: "sandcastle" | "grill" | "chat";
-  /** a Sandcastle space's pull request (its run's) */
-  pr?: { n: number; url: string };
+  /** a Sandcastle space's pull request (its run's); `state` once GitHub answered */
+  pr?: { n: number; url: string; state?: "open" | "merged" | "closed"; title?: string; mergedAt?: string };
+  /** the Sandcastle run it belongs to: a run's session and worktree share the id (hollrGroups.ts) */
+  run?: { id: string; project: string; kind: "session" | "worktree" };
   git?: Space["git"] & { lastCommit?: { hash: string; subject: string; at: number } };
 };
 

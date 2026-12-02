@@ -4,16 +4,21 @@
  * - a grill's space closes once the grill is done (its flow ended ok) and has been quiet for a few minutes – the
  *   space only (sessions end), never a folder; a space the user added tabs to, is looking at or that still works stays;
  * - a run's worktree (its batch flow's `worktree`) counts as a run space: listed under „Sandcastle & Grills“;
+ * - a run's session and worktree are linked by the run (its flow id), so the apps show them as one entry;
  * - run spaces carry their tickets and pull request in the name (`Sandcastle tendr · PR 3772 · TENDR-1110 TENDR-1128`,
- *   `PR 3717 · TENDR-1111-tour-stopps-oben`) – only while they still have the name herdr or Hollr gave them.
- * Pure: the gate gathers spaces, flows, runs and grills and applies the plan.
+ *   `PR 3717 · TENDR-1111 Stopps als erster Abschnitt`) – only while they still have the name herdr or Hollr gave them;
+ * - a day after its PR was merged, a run tidies up: its worktree is removed with its local branch (the gate first
+ *   checks nothing unsaved and nothing beyond the PR is in it) and its session space closes.
+ * Pure: the gate gathers spaces, flows, runs, grills and PR states and applies the plan.
  */
 import { type Flow, flowPr } from "./flows";
 import { type Grill, KEY_RE, parseGrillLabel } from "./grills";
-import type { SpaceOrigin, SpacePr } from "./spaceorigins";
+import type { SpaceOrigin, SpacePr, SpaceRun } from "./spaceorigins";
 
 /** a done grill's space stays this long after its last activity (time to read the report) */
 export const GRILL_GRACE_MS = 5 * 60_000;
+/** a merged run's spaces stay this long after the merge */
+export const MERGED_GRACE_MS = 24 * 3600_000;
 const LABEL_MAX = 56;
 /** herdr labels of new sessions (herdr.ts newChat) */
 const START_LABEL_MAX = 40;
@@ -30,6 +35,7 @@ export interface TidySpace {
   origin?: SpaceOrigin;
   /** a repo's main space with worktree spaces: closing it would close those too */
   group: boolean;
+  isWorktree: boolean;
 }
 
 export interface TidyFlow {
@@ -47,6 +53,17 @@ export interface TidyRun {
   flow: Flow | null;
 }
 
+/** A pull request as GitHub has it (`gh pr view`). */
+export interface PrState {
+  state: "open" | "merged" | "closed";
+  title: string;
+  mergedAt: string | null;
+  /** the commit the PR ended on: a worktree beyond it holds work the PR doesn't */
+  head: string | null;
+}
+
+export const prKey = (slug: string, n: number) => `${slug}#${n}`;
+
 export interface TidyInput {
   spaces: TidySpace[];
   /** batch flows of the projects' repos, newest first per repo – also ones days old */
@@ -55,14 +72,21 @@ export interface TidyInput {
   grills: Grill[];
   /** the names Hollr last gave spaces */
   labels: Map<string, string>;
+  /** the runs spaces were linked to in earlier passes (a session keeps its run after its agent ended) */
+  links: Map<string, SpaceRun>;
+  /** `prKey` → what GitHub says */
+  prStates: Map<string, PrState>;
   now: number;
 }
 
 export interface TidyPlan {
   close: { ws: string; label: string }[];
+  /** run worktrees to remove with their local branch, once the gate checked them */
+  remove: { ws: string; label: string; root: string; head: string }[];
   rename: { ws: string; label: string }[];
   origins: { ws: string; origin: SpaceOrigin }[];
   prs: { ws: string; pr: SpacePr }[];
+  runs: { ws: string; run: SpaceRun }[];
 }
 
 /** `items` joined with spaces as far as `room` allows, the rest counted: `TENDR-1 TENDR-2 +3`. */
@@ -106,39 +130,47 @@ export function runSessionLabel(project: string, tickets: string[], pr: number |
   return tickets.length ? `${base} · ${fitList(tickets, LABEL_MAX - base.length - 3)}` : base;
 }
 
-/** A run worktree's name: herdr's (the branch) when it names a ticket, else the tickets – with the PR in front. */
-export function runWorktreeLabel(branchName: string, tickets: string[], pr: number | null): string {
+/** A one-ticket PR's title as `KEY Title` („✨ TENDR-1111: Stopps …“ → „TENDR-1111 Stopps …“); null otherwise. */
+export function ticketTitle(prTitle: string | undefined): string | null {
+  const m = /^[^A-Za-z]*([A-Z][A-Z0-9]+-\d+):\s*(.+)$/u.exec(prTitle ?? "");
+  return m ? `${m[1]} ${m[2]}` : null;
+}
+
+/** A run worktree's name, the PR in front: a one-ticket PR's title, else herdr's (the branch) when it names a
+ *  ticket, else the tickets. */
+export function runWorktreeLabel(
+  branchName: string,
+  tickets: string[],
+  pr: number | null,
+  prTitle?: string,
+): string {
   const head = pr ? `PR ${pr} · ` : "";
   const body =
-    /[A-Z][A-Z0-9]+-\d+/.test(branchName) || !tickets.length
+    ticketTitle(prTitle) ??
+    (/[A-Z][A-Z0-9]+-\d+/.test(branchName) || !tickets.length
       ? branchName
-      : fitList(tickets, LABEL_MAX - head.length);
+      : fitList(tickets, LABEL_MAX - head.length));
   return `${head}${body}`.slice(0, LABEL_MAX);
 }
 
-function prOf(f: Flow | null, slug: string | null, n: number | null): SpacePr | null {
-  const url = f?.stages.find((s) => s.stage === "pr")?.data.url;
-  const num = (f && flowPr(f)) ?? n;
-  if (!num) return null;
-  if (typeof url === "string" && /^https:\/\//.test(url)) return { n: num, url };
-  return slug ? { n: num, url: `https://github.com/${slug}/pull/${num}` } : null;
-}
+const runId = (f: Flow) => f.id || f.file;
 
 export function planTidy(a: TidyInput): TidyPlan {
-  const plan: TidyPlan = { close: [], rename: [], origins: [], prs: [] };
+  const plan: TidyPlan = { close: [], remove: [], rename: [], origins: [], prs: [], runs: [] };
   const byId = new Map(a.spaces.map((s) => [s.id, s]));
   const byRoot = new Map(a.spaces.map((s) => [s.root, s]));
   const name = (sp: TidySpace, want: string, defaults: string[]) => {
     const ours = sp.label === a.labels.get(sp.id) || defaults.includes(sp.label);
     if (ours && want && want !== sp.label) plan.rename.push({ ws: sp.id, label: want });
   };
+  /** not while it works, waits for the user, is in front or got more tabs */
+  const quiet = (sp: TidySpace) =>
+    sp.status !== "working" && sp.status !== "blocked" && !sp.focused && sp.paneCount <= 1;
 
   // finished grills
   for (const sp of a.spaces) {
     const g = parseGrillLabel(sp.label);
-    if (!g || (sp.origin && sp.origin !== "grill")) continue;
-    if (sp.status === "working" || sp.status === "blocked" || sp.focused || sp.group || sp.paneCount > 1)
-      continue;
+    if (!g || (sp.origin && sp.origin !== "grill") || !quiet(sp) || sp.group) continue;
     const done = a.grills.find(
       (x) =>
         x.status === "done" &&
@@ -146,36 +178,90 @@ export function planTidy(a: TidyInput): TidyPlan {
         (!g.key || !x.key || x.key === g.key),
     );
     if (!done) continue;
-    const quiet = Date.parse(done.updatedAt ?? done.startedAt ?? "");
-    if (Number.isFinite(quiet) && a.now - quiet >= GRILL_GRACE_MS)
+    const last = Date.parse(done.updatedAt ?? done.startedAt ?? "");
+    if (Number.isFinite(last) && a.now - last >= GRILL_GRACE_MS)
       plan.close.push({ ws: sp.id, label: sp.label });
   }
 
+  // every run's pull request, with what GitHub says about it
+  const prOf = (f: Flow | null, slug: string | null, n: number | null): SpacePr | null => {
+    const num = (f && flowPr(f)) ?? n;
+    if (!num) return null;
+    const url = f?.stages.find((s) => s.stage === "pr")?.data.url;
+    const link =
+      typeof url === "string" && /^https:\/\//.test(url)
+        ? url
+        : slug
+          ? `https://github.com/${slug}/pull/${num}`
+          : null;
+    if (!link) return null;
+    const st = slug ? a.prStates.get(prKey(slug, num)) : undefined;
+    return {
+      n: num,
+      url: link,
+      ...(st ? { state: st.state, title: st.title } : {}),
+      ...(st?.mergedAt ? { mergedAt: st.mergedAt } : {}),
+    };
+  };
+  const runPr = new Map<string, { pr: SpacePr; head: string | null }>();
+  for (const { slug, flow } of a.flows) {
+    const pr = prOf(flow, slug, null);
+    if (pr && !runPr.has(runId(flow)))
+      runPr.set(runId(flow), { pr, head: a.prStates.get(prKey(slug, pr.n))?.head ?? null });
+  }
+  const mergedLongAgo = (pr: SpacePr | undefined) =>
+    pr?.state === "merged" && !!pr.mergedAt && a.now - Date.parse(pr.mergedAt) >= MERGED_GRACE_MS;
+  const handled = new Set<string>();
+
   // run worktrees: the newest flow per folder
   const seen = new Set<string>();
-  const worktreeSpaces = new Set<string>();
-  for (const { slug, flow } of a.flows) {
+  for (const { project, flow } of a.flows) {
     if (!flow.worktree || seen.has(flow.worktree)) continue;
     seen.add(flow.worktree);
     const sp = byRoot.get(flow.worktree);
     if (!sp || (sp.origin && sp.origin !== "sandcastle")) continue;
-    worktreeSpaces.add(sp.id);
+    handled.add(sp.id);
     if (sp.origin !== "sandcastle") plan.origins.push({ ws: sp.id, origin: "sandcastle" });
-    const pr = prOf(flow, slug, null);
-    if (pr) plan.prs.push({ ws: sp.id, pr });
+    plan.runs.push({ ws: sp.id, run: { id: runId(flow), project, kind: "worktree" } });
+    const known = runPr.get(runId(flow));
+    if (known) plan.prs.push({ ws: sp.id, pr: known.pr });
     const branchName = flow.branch?.split("/").pop() ?? "";
-    if (branchName) name(sp, runWorktreeLabel(branchName, runTickets(flow), pr?.n ?? null), [branchName]);
+    if (branchName)
+      name(
+        sp,
+        runWorktreeLabel(branchName, runTickets(flow), known?.pr.n ?? null, known?.pr.title),
+        [branchName],
+      );
+    if (sp.isWorktree && quiet(sp) && mergedLongAgo(known?.pr) && known?.head)
+      plan.remove.push({ ws: sp.id, label: sp.label, root: sp.root, head: known.head });
   }
 
-  // run sessions: while their agent lives, the run knows its pane
+  // run sessions: while their agent lives the run knows its pane; afterwards the link from an earlier pass
+  const sessions = new Map<string, { run: SpaceRun; pr: SpacePr | null; fresh: boolean }>();
   for (const r of a.runs) {
     const sp = r.pane ? byId.get(r.pane.split(":")[0] ?? "") : undefined;
-    if (!sp || sp.origin !== "sandcastle" || worktreeSpaces.has(sp.id)) continue;
-    const pr = prOf(r.flow, r.slug, r.pr);
-    if (pr) plan.prs.push({ ws: sp.id, pr });
+    if (!sp || sp.origin !== "sandcastle" || handled.has(sp.id) || sessions.has(sp.id)) continue;
+    const pr = (r.flow && runPr.get(runId(r.flow))?.pr) ?? prOf(r.flow, r.slug, r.pr);
+    if (r.flow)
+      sessions.set(sp.id, {
+        run: { id: runId(r.flow), project: r.project, kind: "session" },
+        pr,
+        fresh: true,
+      });
+    else if (pr) plan.prs.push({ ws: sp.id, pr });
     name(sp, runSessionLabel(r.project, r.flow ? runTickets(r.flow) : [], pr?.n ?? null), [
       `Sandcastle ${r.project}`,
     ]);
+  }
+  for (const [ws, run] of a.links)
+    if (run.kind === "session" && byId.has(ws) && !handled.has(ws) && !sessions.has(ws))
+      sessions.set(ws, { run, pr: runPr.get(run.id)?.pr ?? null, fresh: false });
+  for (const [ws, s] of sessions) {
+    if (s.fresh) plan.runs.push({ ws, run: s.run });
+    if (s.pr) plan.prs.push({ ws, pr: s.pr });
+    const sp = byId.get(ws);
+    if (sp && quiet(sp) && !sp.group && mergedLongAgo(s.pr ?? undefined))
+      plan.close.push({ ws, label: sp.label });
   }
   return plan;
 }

@@ -185,6 +185,12 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "„Sandcastle & Grills“ aufgeräumt: ein Eintrag pro Lauf (Sitzung und Worktree zusammen), sortiert nach Stand – „Läuft“, „PR offen“, „Erledigt“ und zugeklappt „Ältere Sitzungen“. Worktree-Space und PR sind per Rechtsklick erreichbar.":
+    "“Sandcastle & grills” tidied up: one entry per run (session and worktree together), sorted by where it stands – “Running”, “PR open”, “Done” and, folded, “Older sessions”. The worktree space and the PR are a right-click away.",
+  "Gemergte Läufe räumen sich selbst auf: einen Tag nach dem Merge entfernt Hollr den Worktree samt lokalem Branch und schließt die Lauf-Sitzung – nur wenn nichts Ungespeichertes und nichts über den PR hinaus darin liegt.":
+    "Merged runs clean up after themselves: a day after the merge Hollr removes the worktree with its local branch and closes the run's session – only when nothing unsaved and nothing beyond the PR is in it.",
+  "Läufe mit einem Ticket heißen nach dem Titel ihres PRs, z. B. „PR 3717 · TENDR-1111 Stopps als erster Abschnitt“.":
+    "Single-ticket runs are named after their PR's title, e.g. “PR 3717 · TENDR-1111 Stopps als erster Abschnitt”.",
   "Space beenden, Worktree entfernen oder löschen läuft im Hintergrund: Der Dialog schließt sofort, ein Rädchen am Space zeigt, dass Hollr noch arbeitet – du kannst gleich weitermachen.":
     "Ending a space, removing or deleting a worktree runs in the background: the dialog closes at once, a spinner at the space shows Hollr is still at it – you can carry on right away.",
   "Fertige Grills räumen sich selbst auf: Ihr Space schließt sich ein paar Minuten nach dem Ende von selbst (nur der Space, keine Dateien).":

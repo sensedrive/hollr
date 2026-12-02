@@ -128,7 +128,7 @@ import {
 import { usageHistory } from "./usagehistory";
 import { runWatch } from "./watch";
 
-export const VERSION = "0.62.4";
+export const VERSION = "0.62.5";
 
 const PANE_RE = /^[\w-]+:[\w-]+$/;
 
@@ -732,21 +732,24 @@ async function gate(): Promise<number> {
       // Sandcastle run or a grill carry their origin (spaceorigins.ts), a run's spaces its pull request
       const ids = spaces.map((s) => s.id);
       const hidden = pruneHidden(ids);
-      const { origins, prs } = pruneOrigins(ids);
+      const { origins, prs, runs } = pruneOrigins(ids);
       json({
         spaces: spaces.map((s) => {
           const origin = origins.get(s.id) ?? labelOrigin(s.label);
           const pr = prs.get(s.id);
+          // a run's session and worktree share `run.id`: the apps show them as one entry
+          const run = runs.get(s.id);
           return {
             ...s,
             ...(hidden.has(s.id) ? { hidden: true } : {}),
             ...(origin ? { origin } : {}),
             ...(pr ? { pr } : {}),
+            ...(run ? { run } : {}),
           };
         }),
       });
-      // the apps ask for this list all the time: at most once a minute, in the background, finished grills close
-      // and run spaces get their tickets and pull request in the name (spacetidy.ts)
+      // the apps ask for this list all the time: at most once a minute, in the background, finished grills close,
+      // run spaces get linked and named after tickets and PR, merged runs tidy up (spacetidy.ts)
       scheduleTidy(hollrCli());
       return 0;
     }

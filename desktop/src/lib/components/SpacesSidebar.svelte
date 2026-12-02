@@ -15,6 +15,7 @@
   import { statusRank, type MenuItem } from "$lib/views/dashboard/util";
   import { ejectSpace, groupSpaces, space, type FullSpace } from "$lib/views/spaces/spaces";
   import { pendingSpaces } from "$lib/views/spaces/pending.svelte";
+  import { HOLLR_SECTIONS, hollrEntries, type HollrEntry, type HollrSection } from "$lib/views/spaces/hollrGroups";
   import CloseSpaceDialog from "$lib/views/spaces/CloseSpaceDialog.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import OpenWorktree from "./OpenWorktree.svelte";
@@ -161,7 +162,8 @@
   let closing = $state<{ server: string; space: FullSpace } | null>(null);
 
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
-  function rowMenu(e: MouseEvent, server: string, sp: FullSpace) {
+  /** `extra`: items of the entry the space stands for (a run's worktree, the run's PR) */
+  function rowMenu(e: MouseEvent, server: string, sp: FullSpace, extra: MenuItem[] = []) {
     e.preventDefault();
     const spaces = (app.spaces[server] ?? []) as FullSpace[];
     const main = sp.isWorktree ? spaces.find((s) => !s.isWorktree && !!s.repo && s.repo === sp.repo) : sp;
@@ -175,6 +177,7 @@
         ...(sp.missing ? [] : [{ label: t("Neues Terminal hier"), icon: "＋", action: () => (dialogs.newSession = { server, ws: sp.id }) }]),
         { label: t("Space öffnen"), icon: "❒", action: () => go({ view: "space", server, ws: sp.id }) },
         ...(sp.pr ? [{ label: t("Pull Request #{n} öffnen", { n: sp.pr.n }), icon: "pr", action: () => openPr(sp.pr!.url) }] : []),
+        ...extra,
         ...(repoOf(server, sp) ? [{ label: t("Neuer Worktree …"), icon: "⑂", action: () => { const hit = repoOf(server, sp)!; wt = { x: e.clientX, y: e.clientY, server, ws: hit.ws, base: hit.base, label: sp.label }; branch = ""; wtErr = ""; } }] : []),
         ...(sp.git && !sp.missing && main ? [{ label: t("Worktree öffnen …"), icon: "❒", action: () => (picker = { server, ws: main.id }) }] : []),
         // view
@@ -309,6 +312,10 @@
    *  they wait for you, like the main list. The chats workspace is the sidebar's „Chats“ mode (ChatList). */
   const hollrList = $derived(((app.spaces[currentServer()] ?? []) as FullSpace[])
     .filter((sp) => sp.origin && sp.origin !== "chat" && (!sp.hidden || statusOf(currentServer(), sp) === "blocked")));
+  /** one entry per run (session + worktree), grill or leftover session, by where it stands (hollrGroups.ts) */
+  const hollrBy = $derived(hollrEntries(hollrList, (sp) => statusOf(currentServer(), sp)));
+  const hollrCount = $derived(HOLLR_SECTIONS.reduce((n, s) => n + hollrBy[s].length, 0));
+  const SECTION_LABEL: Record<HollrSection, string> = { active: "Läuft", review: "PR offen", done: "Erledigt", older: "Ältere Sitzungen" };
   const HOLLR_OPEN = "hollr.sidebar.hollrOpen";
   let hollrOpen = $state(localStorage.getItem(HOLLR_OPEN) !== "0");
   function toggleHollr() {
@@ -316,6 +323,24 @@
     try {
       localStorage.setItem(HOLLR_OPEN, hollrOpen ? "1" : "0");
     } catch {}
+  }
+  /** „Erledigt“ and „Ältere Sitzungen“ start folded; what the user opened stays open (this device) */
+  const SECTIONS_OPEN = "hollr.sidebar.hollrSections";
+  let sectionsOpen = $state(loadSet(SECTIONS_OPEN));
+  const sectionOpen = (s: HollrSection) => (s === "active" || s === "review" ? !sectionsOpen.has(`-${s}`) : sectionsOpen.has(s));
+  function toggleSection(s: HollrSection) {
+    const key = s === "active" || s === "review" ? `-${s}` : s;
+    sectionsOpen = toggle(sectionsOpen, SECTIONS_OPEN, key, !sectionsOpen.has(key));
+  }
+  /** the entry's own menu items: its worktree space, its PR when only the worktree knows it */
+  const entryMenu = (server: string, e: HollrEntry): MenuItem[] => [
+    ...(e.worktree ? [{ label: t("Worktree-Space öffnen"), icon: "⑂", action: () => go({ view: "space", server, ws: e.worktree!.id }) }] : []),
+    ...(e.pr && !e.primary.pr ? [{ label: t("Pull Request #{n} öffnen", { n: e.pr.n }), icon: "pr", action: () => openPr(e.pr!.url) }] : []),
+  ];
+  /** the entry's dot: the most urgent of its spaces */
+  function entryStatus(server: string, e: HollrEntry): string {
+    const all = e.spaces.map((s) => statusOf(server, s));
+    return ["blocked", "working", "done"].find((s) => all.includes(s)) ?? "idle";
   }
   /** what *4 ↑1 ↓29 next to a space means */
   const statsTitle = (g: { dirty: number; ahead: number; behind: number }) =>
@@ -410,33 +435,44 @@
   </button>
   {#if addErr}<div class="adderr">{addErr}</div>{/if}
   <div class="groups">
-    {#if hollrList.length}
+    {#if hollrCount}
       {@const server = currentServer()}
       <div class="hollr-box">
         <button class="hidden-head" onclick={toggleHollr} aria-expanded={hollrOpen}
           title={t("Spaces, die Hollr für Sandcastle-Läufe und Grills geöffnet hat")}>
           <Icon name={hollrOpen ? "chevronD" : "chevronR"} size={12} />
           <span>{t("Sandcastle & Grills")}</span>
-          <span class="hcount">{hollrList.length}</span>
+          <span class="hcount">{hollrCount}</span>
         </button>
         {#if hollrOpen}
-          {#each hollrList as sp (sp.id)}
-            {@const st = statusOf(server, sp)}
-            <div class="srow" class:sel={currentWs === `${server}|${sp.id}`} class:pending={!!pendingOf(server, sp.id)}>
-              <button class="item" onclick={() => open(server, sp)} oncontextmenu={(e) => rowMenu(e, server, sp)}
-                title={[sp.label, sp.pr ? `PR #${sp.pr.n}` : "", sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
-                <span class="dotbox">{#if pendingOf(server, sp.id)}<span class="spin" title={pendingOf(server, sp.id)}></span>{:else if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
-                <span class="name ellipsis">{sp.label}</span>
-                <LiveMark server={server} ws={sp.id} />
-              </button>
-              {#if sp.pr}
-                {@const pr = sp.pr}
-                <button class="prlink" title={t("Pull Request #{n} auf GitHub öffnen", { n: pr.n })} aria-label={t("Pull Request #{n} öffnen", { n: pr.n })}
-                  onclick={() => openPr(pr.url)}><Icon name="pr" size={12} /></button>
-              {/if}
-              <button class="hide" title={t("Verstecken – läuft weiter")} aria-label={t("Verstecken")}
-                onclick={() => void hideSpace(server, sp.id)}><Icon name="minus" size={12} /></button>
-            </div>
+          {#each HOLLR_SECTIONS.filter((s) => hollrBy[s].length) as section (section)}
+            <button class="sec-head" onclick={() => toggleSection(section)} aria-expanded={sectionOpen(section)}>
+              <Icon name={sectionOpen(section) ? "chevronD" : "chevronR"} size={10} />
+              <span>{t(SECTION_LABEL[section])}</span>
+              <span class="sec-count">{hollrBy[section].length}</span>
+            </button>
+            {#if sectionOpen(section)}
+              {#each hollrBy[section] as e (e.key)}
+                {@const st = entryStatus(server, e)}
+                {@const pending = e.spaces.map((s) => pendingOf(server, s.id)).find(Boolean)}
+                <div class="srow" class:sel={e.spaces.some((s) => currentWs === `${server}|${s.id}`)} class:pending={!!pending}>
+                  <button class="item" onclick={() => open(server, e.primary)} oncontextmenu={(ev) => rowMenu(ev, server, e.primary, entryMenu(server, e))}
+                    title={[e.name, e.pr ? `PR #${e.pr.n}${e.pr.title ? ` – ${e.pr.title}` : ""}` : "", statusLabel(st), e.primary.root].filter(Boolean).join(" · ")}>
+                    <span class="dotbox">{#if pending}<span class="spin" title={pending}></span>{:else if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
+                    {#if e.kind === "grill"}<span class="kind" title={t("Grill")}>🔥</span>{/if}
+                    <span class="name ellipsis">{e.name}</span>
+                    {#each e.spaces as s (s.id)}<LiveMark server={server} ws={s.id} />{/each}
+                  </button>
+                  {#if e.pr}
+                    {@const pr = e.pr}
+                    <button class="prlink" title={t("Pull Request #{n} auf GitHub öffnen", { n: pr.n })} aria-label={t("Pull Request #{n} öffnen", { n: pr.n })}
+                      onclick={() => openPr(pr.url)}><Icon name="pr" size={12} /></button>
+                  {/if}
+                  <button class="hide" title={t("Verstecken – läuft weiter")} aria-label={t("Verstecken")}
+                    onclick={() => { for (const s of e.spaces) void hideSpace(server, s.id); }}><Icon name="minus" size={12} /></button>
+                </div>
+              {/each}
+            {/if}
           {/each}
         {/if}
       </div>
@@ -585,6 +621,13 @@
   .hcount { font: 11px var(--mono); padding: 0 5px; border-radius: 99px; background: color-mix(in srgb, var(--fg) 8%, transparent); }
   /* spaces Hollr opened for runs and grills, in the footer above the hidden ones */
   .hollr-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; max-height: 30vh; overflow-y: auto; }
+  /* Läuft / PR offen / Erledigt / Ältere Sitzungen inside „Sandcastle & Grills“ */
+  .sec-head { all: unset; cursor: pointer; display: flex; align-items: center; gap: 5px; padding: 5px 10px 1px 22px;
+    font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
+  .sec-head:hover, .sec-head:focus-visible { color: var(--fg); }
+  .sec-head:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
+  .sec-count { font: 10.5px var(--mono); font-weight: 400; }
+  .kind { font-size: 11px; flex: none; margin-right: -4px; }
   /* the footer's rows read alike, quieter than the user's own spaces above */
   .foot .name { color: var(--muted); }
   .foot .sel .name { color: var(--fg); }

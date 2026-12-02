@@ -12,6 +12,16 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 105,
+    version: "0.62.5",
+    date: "02.12.2026",
+    items: [
+      { icon: "🏰", text: "„Sandcastle & Grills“ aufgeräumt: ein Eintrag pro Lauf (Sitzung und Worktree zusammen), sortiert nach Stand – „Läuft“, „PR offen“, „Erledigt“ und zugeklappt „Ältere Sitzungen“. Worktree-Space und PR sind per Rechtsklick erreichbar." },
+      { icon: "🧹", text: "Gemergte Läufe räumen sich selbst auf: einen Tag nach dem Merge entfernt Hollr den Worktree samt lokalem Branch und schließt die Lauf-Sitzung – nur wenn nichts Ungespeichertes und nichts über den PR hinaus darin liegt." },
+      { icon: "⇄", text: "Läufe mit einem Ticket heißen nach dem Titel ihres PRs, z. B. „PR 3717 · TENDR-1111 Stopps als erster Abschnitt“." },
+    ],
+  },
+  {
     build: 104,
     version: "0.62.4",
     date: "02.12.2026",

@@ -39,8 +39,8 @@ import { type Agent, execHerdr, Herdr, newChat, promptWhenReady } from "./herdr"
 import { which } from "./tools";
 import { satisfies } from "./semver";
 import { labelOrigin, loadSpaceState, recordTidy, type SpaceOrigin } from "./spaceorigins";
-import { groupOf, herdrSpaces } from "./spaces";
-import { planTidy, runStartLabel, type TidyPlan } from "./spacetidy";
+import { groupOf, herdrSpaces, manageSpace } from "./spaces";
+import { planTidy, type PrState, prKey, runStartLabel, type TidyPlan } from "./spacetidy";
 import { log } from "./log";
 
 // ── types (the wire format, see the plugin's contract) ──────────────────────────────────────────────
@@ -2391,8 +2391,65 @@ export async function fastForward(root: string): Promise<string | null> {
     : `Hauptordner ist ${n} Commit(s) hinter dem Server und ließ sich nicht vorspulen (${first(merged.err)}) – der Grill liest den alten Stand.`;
 }
 
+const prStatesFile = () => join(stateDir(), "pr-states.json");
+/** an open PR is asked again after this; a merged or closed one never */
+const PR_STATE_TTL = 5 * 60_000;
+const PR_FETCH_MAX = 20;
+
+/** What GitHub says about the runs' PRs (`gh pr view`), cached in the state dir. */
+async function prStatesOf(
+  refs: { slug: string; n: number }[],
+  now: number,
+): Promise<Map<string, PrState>> {
+  const cache = readJson<Record<string, PrState & { at: number }>>(prStatesFile()) ?? {};
+  let fetched = 0;
+  let changed = false;
+  for (const { slug, n } of refs) {
+    const key = prKey(slug, n);
+    const known = cache[key];
+    if (known && (known.state !== "open" || now - known.at < PR_STATE_TTL)) continue;
+    if (fetched++ >= PR_FETCH_MAX) break;
+    const r = await run(
+      ["gh", "pr", "view", String(n), "--repo", slug, "--json", "state,title,mergedAt,headRefOid"],
+      { timeoutMs: 20_000 },
+    );
+    if (!r.ok) continue;
+    try {
+      const j = JSON.parse(r.out) as Record<string, unknown>;
+      const state = String(j.state ?? "").toLowerCase();
+      if (state !== "open" && state !== "merged" && state !== "closed") continue;
+      cache[key] = {
+        state,
+        title: typeof j.title === "string" ? j.title : "",
+        mergedAt: typeof j.mergedAt === "string" && j.mergedAt ? j.mergedAt : null,
+        head: typeof j.headRefOid === "string" && j.headRefOid ? j.headRefOid : null,
+        at: now,
+      };
+      changed = true;
+    } catch {}
+  }
+  if (changed) writeJson(prStatesFile(), cache);
+  return new Map(
+    Object.entries(cache).map(([k, v]) => [
+      k,
+      { state: v.state, title: v.title, mergedAt: v.mergedAt, head: v.head },
+    ]),
+  );
+}
+
+/** A merged run's worktree may go: nothing unsaved, and its commit is the PR's or one the PR contains. */
+async function untouchedSincePr(root: string, head: string): Promise<boolean> {
+  const git = (...args: string[]) => run(["git", "-C", root, ...args], { timeoutMs: 30_000 });
+  const status = await git("status", "--porcelain");
+  if (!status.ok || status.out.trim()) return false;
+  const at = await git("rev-parse", "HEAD");
+  if (!at.ok) return false;
+  return at.out.trim() === head || (await git("merge-base", "--is-ancestor", "HEAD", head)).ok;
+}
+
 /** Tidies Hollr's run and grill spaces (spacetidy.ts): closes finished grills, files run worktrees under
- *  „Sandcastle & Grills“, names run spaces after their tickets and PR. Started by `scheduleTidy`. */
+ *  „Sandcastle & Grills“ and links them to their session, names run spaces after their tickets and PR, removes a
+ *  run's worktree and closes its session a day after the PR was merged. Started by `scheduleTidy`. */
 async function tidy(deps: Deps): Promise<TidyPlan> {
   const now = deps.now ?? Date.now();
   const [{ runs, grills, batchFlows, byCommon }, spaces] = await Promise.all([
@@ -2401,6 +2458,16 @@ async function tidy(deps: Deps): Promise<TidyPlan> {
     herdrSpaces(execHerdr),
   ]);
   const state = loadSpaceState();
+  const flows = [...batchFlows].flatMap(([common, list]) => {
+    const p = byCommon.get(common);
+    return p ? list.map((flow) => ({ project: p.name, slug: p.slug, flow })) : [];
+  });
+  const refs = new Map<string, { slug: string; n: number }>();
+  for (const { slug, flow } of flows) {
+    const n = flowPr(flow);
+    if (n) refs.set(prKey(slug, n), { slug, n });
+  }
+  for (const r of runs) if (r.slug && r.pr) refs.set(prKey(r.slug, r.pr), { slug: r.slug, n: r.pr });
   const plan = planTidy({
     spaces: spaces.map((s) => ({
       id: s.id,
@@ -2411,11 +2478,9 @@ async function tidy(deps: Deps): Promise<TidyPlan> {
       paneCount: s.paneCount,
       origin: state.origins.get(s.id) ?? labelOrigin(s.label),
       group: groupOf(s, spaces).length > 0,
+      isWorktree: s.isWorktree,
     })),
-    flows: [...batchFlows].flatMap(([common, list]) => {
-      const p = byCommon.get(common);
-      return p ? list.map((flow) => ({ project: p.name, slug: p.slug, flow })) : [];
-    }),
+    flows,
     runs: runs.map((r) => ({
       project: r.project,
       slug: r.slug,
@@ -2425,17 +2490,36 @@ async function tidy(deps: Deps): Promise<TidyPlan> {
     })),
     grills,
     labels: state.labels,
+    links: state.runs,
+    prStates: await prStatesOf([...refs.values()], now),
     now,
   });
+  const gone: string[] = [];
+  for (const r of plan.remove) {
+    if (!(await untouchedSincePr(r.root, r.head))) {
+      log("tidy", `PR gemergt, Worktree bleibt (Änderungen oder Commits nach dem PR): ${r.label}`);
+      continue;
+    }
+    try {
+      await manageSpace({ op: "close", ws: r.ws, removeWorktree: true, deleteBranch: true });
+      log("tidy", `PR gemergt, Worktree entfernt: ${r.label} (${r.root})`);
+      gone.push(r.ws);
+    } catch (err) {
+      log("tidy", `Worktree ${r.label} ließ sich nicht entfernen: ${err instanceof Error ? err.message : err}`);
+    }
+  }
   for (const c of plan.close) {
-    log("tidy", `grill fertig, Space geschlossen: ${c.label} (${c.ws})`);
-    await execHerdr(["workspace", "close", c.ws]).catch(() => {});
+    log("tidy", `fertig, Space geschlossen: ${c.label} (${c.ws})`);
+    if (await execHerdr(["workspace", "close", c.ws]).then(() => true, () => false)) gone.push(c.ws);
   }
   const renamed: TidyPlan["rename"] = [];
   for (const r of plan.rename)
-    if (await execHerdr(["workspace", "rename", r.ws, r.label]).then(() => true, () => false))
+    if (
+      !gone.includes(r.ws) &&
+      (await execHerdr(["workspace", "rename", r.ws, r.label]).then(() => true, () => false))
+    )
       renamed.push(r);
-  recordTidy({ origins: plan.origins, prs: plan.prs, labels: renamed });
+  recordTidy({ origins: plan.origins, prs: plan.prs, labels: renamed, runs: plan.runs, gone });
   return plan;
 }
 

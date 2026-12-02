@@ -260,4 +260,11 @@ export default {
   "„{name}“ – Fehler": "“{name}” – error",
   "Pull Request #{n} öffnen": "Open pull request #{n}",
   "Pull Request #{n} auf GitHub öffnen": "Open pull request #{n} on GitHub",
+  // „Sandcastle & Grills“ by where each run stands (views/spaces/hollrGroups.ts)
+  Läuft: "Running",
+  "PR offen": "PR open",
+  Erledigt: "Done",
+  "Ältere Sitzungen": "Older sessions",
+  "Worktree-Space öffnen": "Open worktree space",
+  Grill: "Grill",
 };

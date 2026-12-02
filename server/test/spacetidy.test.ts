@@ -4,8 +4,11 @@ import type { Grill } from "../src/grills";
 import {
   fitList,
   GRILL_GRACE_MS,
+  MERGED_GRACE_MS,
+  type PrState,
   planTidy,
   runStartLabel,
+  ticketTitle,
   type TidyInput,
   type TidySpace,
 } from "../src/spacetidy";
@@ -19,6 +22,7 @@ const space = (s: Partial<TidySpace> & { id: string; label: string }): TidySpace
   focused: false,
   paneCount: 1,
   group: false,
+  isWorktree: false,
   ...s,
 });
 
@@ -53,7 +57,13 @@ const task = (id: number, title: string): FlowAssignment => ({
 });
 
 const batch = (f: Partial<Flow> & { pr?: number }): Flow => {
-  const flow: Flow = { ...emptyFlow("batch-x.ndjson"), kind: "batch", ...f };
+  // one flow per run: its id links the run's spaces
+  const flow: Flow = {
+    ...emptyFlow("batch-x.ndjson"),
+    kind: "batch",
+    id: f.worktree ?? "run",
+    ...f,
+  };
   if (f.pr)
     flow.stages = flow.stages.map((s) =>
       s.stage === "pr"
@@ -69,6 +79,8 @@ const input = (over: Partial<TidyInput>): TidyInput => ({
   runs: [],
   grills: [],
   labels: new Map(),
+  links: new Map(),
+  prStates: new Map(),
   now: NOW,
   ...over,
 });
@@ -138,7 +150,11 @@ describe("run spaces", () => {
 
   test("a run's worktree lists under Sandcastle with its PR, named after tickets and PR", () => {
     const spaces = [
-      space({ id: "w1", label: "queue-2026-12-01-2126", root: "/wt/feature-queue-2026-12-01-2126" }),
+      space({
+        id: "w1",
+        label: "queue-2026-12-01-2126",
+        root: "/wt/feature-queue-2026-12-01-2126",
+      }),
       space({
         id: "w2",
         label: "TENDR-1111-tour-stopps-oben",
@@ -174,7 +190,12 @@ describe("run spaces", () => {
   test("the run's session space gets project, PR and tickets; a grill or chat space is left alone", () => {
     const spaces = [
       space({ id: "w7", label: "Sandcastle tendr", root: "/p/tendr", origin: "sandcastle" }),
-      space({ id: "w8", label: "Sandcastle tendr · Touren", root: "/p/tendr", origin: "sandcastle" }),
+      space({
+        id: "w8",
+        label: "Sandcastle tendr · Touren",
+        root: "/p/tendr",
+        origin: "sandcastle",
+      }),
       space({ id: "w9", label: "Chats", root: "/p/tendr", origin: "chat" }),
     ];
     const runs = ["w7:p1", "w8:p1", "w9:p1"].map((pane) => ({
@@ -189,6 +210,109 @@ describe("run spaces", () => {
       { ws: "w7", label: "Sandcastle tendr · PR 3772 · TENDR-1113 TENDR-1130" },
     ]);
     expect(plan.prs.map((p) => p.ws)).toEqual(["w7", "w8"]);
+  });
+
+  test("a run's session and worktree are linked by the run; the session keeps it once its agent ended", () => {
+    const spaces = [
+      space({ id: "w3", label: "Sandcastle tendr", root: "/p/tendr", origin: "sandcastle" }),
+      space({
+        id: "w4",
+        label: "queue-2026-12-01-2126",
+        root: "/wt/feature-queue-2026-12-01-2126",
+        isWorktree: true,
+      }),
+    ];
+    const runs = [{ project: "tendr", slug: "o/r", pane: "w3:p1", pr: null, flow: queueFlow }];
+    const run = (kind: "session" | "worktree") => ({ id: queueFlow.id, project: "tendr", kind });
+    expect(planTidy(input({ spaces, flows, runs })).runs).toEqual([
+      { ws: "w4", run: run("worktree") },
+      { ws: "w3", run: run("session") },
+    ]);
+    // agent gone: the stored link still finds the run's PR
+    const later = planTidy(input({ spaces, flows, links: new Map([["w3", run("session")]]) }));
+    expect(later.prs.map((p) => [p.ws, p.pr.n])).toEqual([
+      ["w4", 3772],
+      ["w3", 3772],
+    ]);
+  });
+});
+
+describe("pull requests on GitHub", () => {
+  const flow = batch({
+    worktree: "/wt/feature-tendr-1111-tour-stopps-oben",
+    branch: "feature/TENDR-1111-tour-stopps-oben",
+    ticket: "TENDR-1111",
+    pr: 3717,
+  });
+  const flows = [{ project: "tendr", slug: "o/r", flow }];
+  const wt = space({
+    id: "w2",
+    label: "TENDR-1111-tour-stopps-oben",
+    root: "/wt/feature-tendr-1111-tour-stopps-oben",
+    isWorktree: true,
+  });
+  const session = space({
+    id: "w5",
+    label: "Sandcastle tendr · PR 3717",
+    root: "/p/tendr",
+    origin: "sandcastle",
+  });
+  const links = new Map([["w5", { id: flow.id, project: "tendr", kind: "session" as const }]]);
+  const pr = (over: Partial<PrState>): Map<string, PrState> =>
+    new Map([
+      [
+        "o/r#3717",
+        {
+          state: "open",
+          title: "✨ TENDR-1111: Stopps als erster Abschnitt",
+          mergedAt: null,
+          head: "abc",
+          ...over,
+        },
+      ],
+    ]);
+
+  test("a one-ticket PR names the worktree by its title; the PR carries its state", () => {
+    const plan = planTidy(input({ spaces: [wt], flows, prStates: pr({}) }));
+    expect(plan.rename).toEqual([
+      { ws: "w2", label: "PR 3717 · TENDR-1111 Stopps als erster Abschnitt" },
+    ]);
+    expect(plan.prs[0]?.pr).toMatchObject({ n: 3717, state: "open" });
+    expect(ticketTitle("✨ feat(backoffice): warteschlange 2026-12-01, TENDR-1106")).toBeNull();
+  });
+
+  test("a day after the merge the worktree goes (with the PR's commit) and the session closes", () => {
+    const merged = pr({ state: "merged", mergedAt: ago(MERGED_GRACE_MS + 60_000) });
+    const plan = planTidy(input({ spaces: [wt, session], flows, links, prStates: merged }));
+    expect(plan.remove).toEqual([{ ws: "w2", label: wt.label, root: wt.root, head: "abc" }]);
+    expect(plan.close).toEqual([{ ws: "w5", label: session.label }]);
+  });
+
+  test("stays: merged less than a day ago, still open, closed unmerged, or the space is busy", () => {
+    for (const prStates of [
+      pr({ state: "merged", mergedAt: ago(3_600_000) }),
+      pr({}),
+      pr({ state: "closed" }),
+    ]) {
+      const plan = planTidy(input({ spaces: [wt, session], flows, links, prStates }));
+      expect([plan.remove, plan.close]).toEqual([[], []]);
+    }
+    const merged = pr({ state: "merged", mergedAt: ago(MERGED_GRACE_MS + 60_000) });
+    const busy = [
+      { ...wt, status: "working" },
+      { ...session, focused: true },
+    ];
+    const plan = planTidy(input({ spaces: busy, flows, links, prStates: merged }));
+    expect([plan.remove, plan.close]).toEqual([[], []]);
+    // GitHub didn't say which commit the PR ended on: nothing to check against, so it stays
+    const noHead = planTidy(
+      input({
+        spaces: [wt],
+        flows,
+        prStates: pr({ state: "merged", mergedAt: ago(MERGED_GRACE_MS + 60_000), head: null }),
+      }),
+    );
+    expect(noHead.remove).toEqual([]);
   });
 });
 

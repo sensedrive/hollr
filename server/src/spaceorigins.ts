@@ -1,7 +1,8 @@
 // Spaces Hollr opened itself for a Sandcastle run, a grill or the chats without a project (chats.ts): the apps list
 // them apart from the user's own spaces. Recorded when the session's workspace is created (herdr.ts newChat) and by
-// the tidy pass (spacetidy.ts: a run's worktree, its pull request, the names Hollr gave), kept on the server like
-// hidden spaces. A space named like a grill or a board run counts as one even without a record (labelOrigin).
+// the tidy pass (spacetidy.ts: a run's worktree, which run a space belongs to, its pull request, the names Hollr
+// gave), kept on the server like hidden spaces. A space named like a grill or a board run counts as one even without
+// a record (labelOrigin).
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { GRILL_LABEL_RE } from "./grills";
@@ -12,6 +13,19 @@ export type SpaceOrigin = "sandcastle" | "grill" | "chat";
 export interface SpacePr {
   n: number;
   url: string;
+  /** from GitHub; absent while unknown (gh unreachable) */
+  state?: "open" | "merged" | "closed";
+  title?: string;
+  /** ISO */
+  mergedAt?: string;
+}
+
+/** The Sandcastle run a space belongs to: its session and its worktree share the id. */
+export interface SpaceRun {
+  /** the run's batch flow */
+  id: string;
+  project: string;
+  kind: "session" | "worktree";
 }
 
 export interface SpaceState {
@@ -20,28 +34,49 @@ export interface SpaceState {
   prs: Map<string, SpacePr>;
   /** the name Hollr last gave the space – renamed again only while it still has it */
   labels: Map<string, string>;
+  runs: Map<string, SpaceRun>;
 }
 
 const ORIGINS: readonly SpaceOrigin[] = ["sandcastle", "grill", "chat"];
+const PR_STATES: readonly string[] = ["open", "merged", "closed"];
 const originsFile = () => join(stateDir(), "space-origins.json");
 
 export function loadSpaceState(): SpaceState {
-  const state: SpaceState = { origins: new Map(), prs: new Map(), labels: new Map() };
+  const state: SpaceState = {
+    origins: new Map(),
+    prs: new Map(),
+    labels: new Map(),
+    runs: new Map(),
+  };
   try {
-    const data = JSON.parse(readFileSync(originsFile(), "utf8")) as {
-      origins?: Record<string, unknown>;
-      prs?: Record<string, unknown>;
-      labels?: Record<string, unknown>;
-    };
+    const data = JSON.parse(readFileSync(originsFile(), "utf8")) as Record<
+      string,
+      Record<string, unknown> | undefined
+    >;
     for (const [id, o] of Object.entries(data.origins ?? {}))
       if (ORIGINS.includes(o as SpaceOrigin)) state.origins.set(id, o as SpaceOrigin);
     for (const [id, p] of Object.entries(data.prs ?? {})) {
-      const pr = p as Partial<SpacePr>;
-      if (typeof pr?.n === "number" && typeof pr.url === "string")
-        state.prs.set(id, { n: pr.n, url: pr.url });
+      const pr = p as Partial<SpacePr> | null;
+      if (typeof pr?.n !== "number" || typeof pr.url !== "string") continue;
+      state.prs.set(id, {
+        n: pr.n,
+        url: pr.url,
+        ...(pr.state && PR_STATES.includes(pr.state) ? { state: pr.state } : {}),
+        ...(typeof pr.title === "string" ? { title: pr.title } : {}),
+        ...(typeof pr.mergedAt === "string" ? { mergedAt: pr.mergedAt } : {}),
+      });
     }
     for (const [id, l] of Object.entries(data.labels ?? {}))
       if (typeof l === "string") state.labels.set(id, l);
+    for (const [id, r] of Object.entries(data.runs ?? {})) {
+      const run = r as Partial<SpaceRun> | null;
+      if (typeof run?.id === "string" && typeof run.project === "string")
+        state.runs.set(id, {
+          id: run.id,
+          project: run.project,
+          kind: run.kind === "worktree" ? "worktree" : "session",
+        });
+    }
   } catch {}
   return state;
 }
@@ -57,7 +92,12 @@ function saveSpaceState(s: SpaceState): void {
     Object.fromEntries([...m].sort(([a], [b]) => a.localeCompare(b)));
   writeFileSync(
     tmp,
-    `${JSON.stringify({ origins: obj(s.origins), prs: obj(s.prs), labels: obj(s.labels) })}\n`,
+    `${JSON.stringify({
+      origins: obj(s.origins),
+      prs: obj(s.prs),
+      labels: obj(s.labels),
+      runs: obj(s.runs),
+    })}\n`,
   );
   renameSync(tmp, file);
 }
@@ -70,28 +110,35 @@ export function recordOrigin(ws: string, origin: SpaceOrigin, label?: string): v
   saveSpaceState(s);
 }
 
-/** What one tidy pass learned (spacetidy.ts), merged into the file in one write. */
+/** What one tidy pass learned (spacetidy.ts), merged into the file in one write; `gone` are spaces it closed. */
 export function recordTidy(t: {
   origins: { ws: string; origin: SpaceOrigin }[];
   prs: { ws: string; pr: SpacePr }[];
   labels: { ws: string; label: string }[];
+  runs: { ws: string; run: SpaceRun }[];
+  gone: string[];
 }): void {
-  if (!t.origins.length && !t.prs.length && !t.labels.length) return;
+  if (!t.origins.length && !t.prs.length && !t.labels.length && !t.runs.length && !t.gone.length)
+    return;
   const s = loadSpaceState();
   for (const o of t.origins) s.origins.set(o.ws, o.origin);
   for (const p of t.prs) s.prs.set(p.ws, p.pr);
   for (const l of t.labels) s.labels.set(l.ws, l.label);
+  for (const r of t.runs) s.runs.set(r.ws, r.run);
+  for (const ws of t.gone) for (const m of maps(s)) m.delete(ws);
   saveSpaceState(s);
 }
+
+const maps = (s: SpaceState): Map<string, unknown>[] => [s.origins, s.prs, s.labels, s.runs];
 
 /** Forgets spaces herdr no longer has: herdr reuses workspace ids, and a new space must not inherit a mark.
  *  An empty list (herdr restarting) forgets nothing. */
 export function pruneOrigins(existing: string[]): SpaceState {
   const s = loadSpaceState();
-  if (!existing.length || (!s.origins.size && !s.prs.size && !s.labels.size)) return s;
+  if (!existing.length || maps(s).every((m) => !m.size)) return s;
   const keep = new Set(existing);
   let changed = false;
-  for (const m of [s.origins, s.prs, s.labels] as Map<string, unknown>[])
+  for (const m of maps(s))
     for (const id of [...m.keys()])
       if (!keep.has(id)) {
         m.delete(id);
