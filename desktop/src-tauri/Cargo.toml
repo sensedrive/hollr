@@ -1,6 +1,6 @@
 [package]
 name = "hollr-desktop"
-version = "0.62.1"
+version = "0.62.2"
 description = "Hollr desktop client"
 authors = ["Hollr contributors"]
 license = "MIT"
@@ -48,7 +48,7 @@ tauri-plugin-clipboard-manager = "2"
 # read aloud (speech.rs): Phonon on-device TTS on the CPU – download, loading and synthesis live in the
 # crate the iOS app shares (its C API, ios/scripts/build-phonon.sh)
 phonon-core = { path = "../phonon-core" }
-# in-app updates (src/lib/updater.svelte.ts): signed releases from GitHub (latest.json, .github/workflows/desktop.yml)
+# in-app updates (updater.rs): signed releases from GitHub (latest.json, .github/workflows/desktop.yml)
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 

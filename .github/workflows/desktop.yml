@@ -3,7 +3,7 @@ name: desktop
 # Hollr Desktop (Tauri): Linux packages for x64 and arm64 and macOS DMGs (Apple Silicon, Intel),
 # attached to the release of the tag. On macOS the app is "Hollr Desktop" (app.hollr.desktop), next to the
 # native Mac Catalyst app "Hollr" from mac.yml.
-# In-app updates (desktop/src/lib/updater.svelte.ts): every package is signed with the updater key
+# In-app updates (desktop/src-tauri/src/updater.rs): every package is signed with the updater key
 # (secrets TAURI_SIGNING_PRIVATE_KEY / _PASSWORD; its public key is in tauri.conf.json), and the `updater` job
 # attaches latest.json – the apps read it from the newest release.
 on:

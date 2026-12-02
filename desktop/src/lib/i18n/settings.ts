@@ -185,6 +185,8 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "Updates kommen jetzt auch an, während Hollr im Hintergrund oder versteckt ist – vorher suchte die App nur, solange ihr Fenster zu sehen war.":
+    "Updates now also arrive while Hollr is in the background or hidden – before, the app only checked while its window was visible.",
   "Sicherer: Hollr löscht keine Ordner mehr – „Ordner löschen …“ ist weg, ein Space lässt sich nur noch beenden. Worktrees lassen sich weiter entfernen.":
     "Safer: Hollr no longer deletes folders – “Delete folder …” is gone, a space can only be ended. Worktrees can still be removed.",
   "Hollr aktualisiert sich selbst: beim Start und jede Stunde sucht die App nach einer neuen Version, lädt und installiert sie im Hintergrund – „Neu starten“ in der Seitenleiste wechselt sofort, sonst gilt sie ab dem nächsten Start. Einstellungen › Über: automatisch an/aus, jetzt suchen.":

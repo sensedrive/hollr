@@ -37,9 +37,10 @@ Releases: `.github/workflows/desktop.yml` builds on every `v*` tag and attaches 
 Linux `Hollr-<version>-linux-<x64|arm64>.<deb|rpm|AppImage>` and macOS
 `Hollr-Desktop-<version>-mac-<apple-silicon|intel>.dmg` (macOS 12+, ad-hoc signed, not notarized).
 
-In-app updates (`src/lib/updater.svelte.ts`, Settings › Über): the app checks at start and every hour for the
+In-app updates (`src-tauri/src/updater.rs`, Settings › Über): the app checks at start and every hour for the
 `latest.json` of the newest release, downloads and installs a newer version in the background and offers the restart in the
-sidebar. CI signs every updater package (macOS `<…>.app.tar.gz`, the Linux deb/rpm/AppImage) with the minisign key in the
+sidebar. The schedule runs in Rust because WebKit suspends a hidden window's page and its timers. CI signs every updater
+package (macOS `<…>.app.tar.gz`, the Linux deb/rpm/AppImage) with the minisign key in the
 repository secrets `TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; its public key is in
 `tauri.conf.json`. The app installs only what that key signed – losing the private key means a new key pair and a manual
 install of the next version everywhere.

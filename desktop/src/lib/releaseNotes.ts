@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 102,
+    version: "0.62.2",
+    date: "02.12.2026",
+    items: [
+      { icon: "⬇", text: "Updates kommen jetzt auch an, während Hollr im Hintergrund oder versteckt ist – vorher suchte die App nur, solange ihr Fenster zu sehen war." },
+    ],
+  },
+  {
     build: 101,
     version: "0.62.1",
     date: "02.12.2026",
