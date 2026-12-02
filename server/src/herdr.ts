@@ -6,6 +6,7 @@ import { type ForkMark, forkMarks } from "./fork";
 import { startArgs } from "./models";
 import { findSessionByTitle } from "./sessionlog";
 import { recordOrigin, type SpaceOrigin } from "./spaceorigins";
+import { sessionEnvArgs } from "./secrets";
 
 export interface Agent {
   pane: string;
@@ -456,6 +457,8 @@ export async function newChat(
     : ["workspace", "create", "--no-focus"];
   if (cwd) args.push("--cwd", cwd);
   if (label) args.push("--label", label);
+  // JIRA access for the skills and tools in the session (Settings › Zugänge, secrets.ts)
+  args.push(...sessionEnvArgs());
   const created = (await exec(args)) as {
     root_pane?: { pane_id?: string };
     pane?: { pane_id?: string };

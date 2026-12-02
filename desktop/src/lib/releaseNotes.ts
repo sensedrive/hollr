@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 106,
+    version: "0.62.6",
+    date: "02.12.2026",
+    items: [
+      { icon: "🔑", text: "Einstellungen › Zugänge (vorher Integrationen): JIRA und neu GitHub einmal eingeben, Hollr prüft und speichert sie auf allen Rechnern. GitHub landet in gh auf jedem Rechner – auch über SSH lesbar, laufende Sitzungen nutzen einen neuen Token sofort, git push über https klappt mit. Die Seite zeigt pro Rechner, wer angemeldet ist, ob gh den Token nutzt und wann er abläuft." },
+      { icon: "🧩", text: "Neue Sitzungen, Läufe und Grills bekommen den JIRA-Zugang als Umgebungsvariablen (JIRA_API_TOKEN, JIRA_API_KEY, JIRA_EMAIL, JIRA_SITE, JIRA_URL) – Skills und Werkzeuge finden ihn ohne ~/.zshrc." },
+    ],
+  },
+  {
     build: 105,
     version: "0.62.5",
     date: "02.12.2026",

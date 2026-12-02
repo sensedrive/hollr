@@ -30,6 +30,7 @@ import {
 } from "./git";
 import { type Exec, execHerdr, focusCreated } from "./herdr";
 import { dedupeLimits } from "./usagehistory";
+import { sessionEnvArgs } from "./secrets";
 
 export interface Space {
   id: string;
@@ -715,7 +716,7 @@ export async function manageSpace(
       const cwd = (req.cwd ?? "").trim().replace(/^~(?=\/|$)/, home) || home;
       if (!cwd.startsWith("/")) throw new Error("Ordner muss absolut sein (/… oder ~/…)");
       mkdirSync(cwd, { recursive: true });
-      const args = ["workspace", "create", "--cwd", cwd, "--no-focus"];
+      const args = ["workspace", "create", "--cwd", cwd, "--no-focus", ...sessionEnvArgs()];
       if (label) args.push("--label", label);
       created = await exec(args);
       break;

@@ -24,7 +24,7 @@
     { page: "speech", label: "Vorlesen", icon: "volume" },
     { page: "live", label: "Live", icon: "mic" },
     { page: "servers", label: "Server & Geräte", icon: "server" },
-    { page: "integrations", label: "Integrationen", icon: "key" },
+    { page: "integrations", label: "Zugänge", icon: "key" },
     { page: "notes", label: "Neuigkeiten", icon: "sparkle" },
     { page: "about", label: "Über", icon: "info" },
   ];

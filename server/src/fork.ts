@@ -11,6 +11,7 @@ import { constants, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmS
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Agent, Exec } from "./herdr";
+import { sessionEnvArgs } from "./secrets";
 
 export interface ForkRequest {
   /** herdr tab label; default the session's title */
@@ -226,8 +227,8 @@ export async function forkPane(
   try {
     created = (await exec(
       old && oldAlive
-        ? ["pane", "split", old.pane, "--direction", "right", "--no-focus", "--cwd", agent.cwd]
-        : ["tab", "create", "--workspace", agent.workspace, "--no-focus", "--cwd", agent.cwd, "--label", forkLabel(agent.title, req.label)],
+        ? ["pane", "split", old.pane, "--direction", "right", "--no-focus", "--cwd", agent.cwd, ...sessionEnvArgs()]
+        : ["tab", "create", "--workspace", agent.workspace, "--no-focus", "--cwd", agent.cwd, "--label", forkLabel(agent.title, req.label), ...sessionEnvArgs()],
     )) as TabCreated;
   } catch (err) {
     dropCopy();
