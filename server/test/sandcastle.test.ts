@@ -1021,6 +1021,14 @@ describe("batch flows (Ablauf-Log v1)", () => {
       "pending",
     ]);
 
+    // the skill is through, its session keeps working (waits for another PR): the run has ended all the same,
+    // and its session stays reachable
+    appendFileSync(file, `${next(29, "flow.ended", { outcome: "ok" })}\n`);
+    run = (await status({ agents: [agent("w4:p1", run2)] })).runs.find(
+      (r) => r.cwd === run2,
+    ) as Run;
+    expect(run).toMatchObject({ status: "ended", pane: "w4:p1" });
+
     rmSync(dir, { recursive: true, force: true });
     git(shop, "worktree", "remove", "--force", run2);
     expect((await status()).runs.some((r) => r.cwd === run2)).toBe(false);

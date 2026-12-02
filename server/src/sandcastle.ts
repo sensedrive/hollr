@@ -1634,11 +1634,14 @@ function buildRun(a: RunInput): Run {
         : "running"
       : null;
   let status: RunStatus;
+  // the skill said it is through (flow outcome, run-end event, the board's lock closed): what the session does
+  // afterwards – waiting for another PR, answering follow-ups – is no longer this run
+  const through = !!a.flow?.outcome || !!progress?.runEnd || !!a.lock?.endedAt;
   if (alive) status = blocked ? "waiting" : "running";
   else if (a.lockActive)
     status = blocked ? "waiting" : (flowStatus ?? (progress?.loop ? "loop-ended" : "running"));
   else if (flowStatus) status = blocked ? "waiting" : flowStatus;
-  else if (busy && !progress?.runEnd) status = blocked ? "waiting" : "loop-ended";
+  else if (busy && !through) status = blocked ? "waiting" : "loop-ended";
   else status = "ended";
 
   const starts = [
@@ -1944,8 +1947,16 @@ export function agentNote(file: string, tailBytes = 256 * 1024): AgentNote | nul
         try {
           at = (JSON.parse(line) as { timestamp?: string }).timestamp ?? null;
         } catch {}
+        // a teaser: the prose before a table or code block – raw pipes and fences read as noise in one paragraph
         const say = ev.text.trim();
-        return { say: say.length > 600 ? `${say.slice(0, 600)} …` : say, doing, at };
+        const prose = say.split(/\n(?=[ \t]*(?:\||```))/)[0]?.trim() ?? say;
+        const cut =
+          prose.length > 600
+            ? `${prose.slice(0, 600)} …`
+            : prose.length < say.length
+              ? `${prose} …`
+              : prose;
+        return { say: cut, doing, at };
       }
     }
   }
@@ -2467,7 +2478,8 @@ async function tidy(deps: Deps): Promise<TidyPlan> {
     const n = flowPr(flow);
     if (n) refs.set(prKey(slug, n), { slug, n });
   }
-  for (const r of runs) if (r.slug && r.pr) refs.set(prKey(r.slug, r.pr), { slug: r.slug, n: r.pr });
+  for (const r of runs)
+    if (r.slug && r.pr) refs.set(prKey(r.slug, r.pr), { slug: r.slug, n: r.pr });
   const plan = planTidy({
     spaces: spaces.map((s) => ({
       id: s.id,
@@ -2505,18 +2517,30 @@ async function tidy(deps: Deps): Promise<TidyPlan> {
       log("tidy", `PR gemergt, Worktree entfernt: ${r.label} (${r.root})`);
       gone.push(r.ws);
     } catch (err) {
-      log("tidy", `Worktree ${r.label} ließ sich nicht entfernen: ${err instanceof Error ? err.message : err}`);
+      log(
+        "tidy",
+        `Worktree ${r.label} ließ sich nicht entfernen: ${err instanceof Error ? err.message : err}`,
+      );
     }
   }
   for (const c of plan.close) {
     log("tidy", `fertig, Space geschlossen: ${c.label} (${c.ws})`);
-    if (await execHerdr(["workspace", "close", c.ws]).then(() => true, () => false)) gone.push(c.ws);
+    if (
+      await execHerdr(["workspace", "close", c.ws]).then(
+        () => true,
+        () => false,
+      )
+    )
+      gone.push(c.ws);
   }
   const renamed: TidyPlan["rename"] = [];
   for (const r of plan.rename)
     if (
       !gone.includes(r.ws) &&
-      (await execHerdr(["workspace", "rename", r.ws, r.label]).then(() => true, () => false))
+      (await execHerdr(["workspace", "rename", r.ws, r.label]).then(
+        () => true,
+        () => false,
+      ))
     )
       renamed.push(r);
   recordTidy({ origins: plan.origins, prs: plan.prs, labels: renamed, runs: plan.runs, gone });

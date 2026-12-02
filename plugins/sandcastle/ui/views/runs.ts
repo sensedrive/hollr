@@ -577,7 +577,8 @@ function renderRunTop(r: Resolved): void {
           prUrl ? h("button", { class: "link run-pr", onclick: () => openExternal(prUrl) }, `PR #${run.pr}`, icon(ICON.external, "rt-icon")) : null,
         ),
       ),
-      run.status === "running" || run.status === "loop-ended" ? sessionButton(r.server, run, false) : null,
+      // the session may outlive the run (waiting for another PR, follow-ups): reachable while it is open
+      sessionButton(r.server, run, false),
     ),
     timelineEl(run, stations),
   );

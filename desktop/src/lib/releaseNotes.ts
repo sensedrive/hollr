@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 109,
+    version: "0.62.9",
+    date: "02.12.2026",
+    items: [
+      { icon: "🏁", text: "Behoben: Ein fertiger Lauf stand weiter auf „Läuft seit 17 Std.“, solange seine Sitzung noch etwas tat (etwa auf einen anderen PR wartete). Hat der Ablauf „fertig“ gemeldet, ist der Lauf beendet; „Sitzung öffnen“ bleibt, solange die Sitzung offen ist." },
+      { icon: "📝", text: "„Zuletzt geschrieben“ zeigt den Text bis zur ersten Tabelle oder zum ersten Codeblock statt roher Markdown-Zeichen." },
+    ],
+  },
+  {
     build: 108,
     version: "0.62.8",
     date: "02.12.2026",
