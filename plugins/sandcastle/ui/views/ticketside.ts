@@ -12,9 +12,9 @@ import { fill, fmtDate, h, html, icon } from "../dom";
 import { ICON } from "../icons";
 import { PHASE_TEXT } from "../model";
 import { errorText, hooks, laneServers, serverLabel, state, toast } from "../state";
-import { actionable, applyHint, buildLine, driftText, INFO_KINDS, jiraLabel, liveState, memberPhase, openChildren, statusColumn, ticketFacets, typeIcon } from "../tickets";
+import { actionable, applyHint, buildLine, driftText, INFO_KINDS, jiraLabel, liveState, memberPhase, openChildren, ticketFacets, typeIcon } from "../tickets";
 import type { Comment, FamilyMember, JiraIssueDetail, JiraTicket } from "../types";
-import { grillBlock, grillBlockSig, grillMenuItems } from "./grilling";
+import { grillBlock, grillBlockSig } from "./grilling";
 import { newRunModal } from "./newrun";
 import { laneChipsOf, ticketPlaces } from "./rundock";
 import { claimPanel, closeSidebar, commentList, extLink, externalLinks, openIssue, prListEl } from "./sidebar";
@@ -139,13 +139,13 @@ export function renderTicketLive(): void {
   const t = ticketOf(key);
   if (!t) return;
   const d = derive();
-  const selected = d.project?.jira.states.selected ?? null;
   const g = t.family.grill;
-  const inGrill = !!g && g.state === "open" && statusColumn(t, selected) === "grill";
-  const gSig = g ? grillBlockSig(d, g.n, inGrill) : "";
+  // an open grill ticket without a story can be grilled whatever the JIRA status – not only in „Zu grillen“
+  const startable = !!g && g.state === "open" && !t.family.story;
+  const gSig = g ? grillBlockSig(d, g.n, startable) : "";
   if (grillHost && gSig !== grillSig) {
     grillSig = gSig;
-    fill(grillHost, g ? grillBlock(d, g.n, inGrill) : null);
+    fill(grillHost, g ? grillBlock(d, g.n, startable) : null);
   }
   const fam = [t.family.story, ...t.family.children].filter((m): m is FamilyMember => !!m).map((m) => [m.n, m.state, d.runs.get(m.n)?.issue.phase, d.laneOf.get(m.n)]);
   const sand = sandFacts(t, d);
@@ -154,15 +154,13 @@ export function renderTicketLive(): void {
   liveSig = sig;
   const title = panel.querySelector(".side-title");
   if (title) title.textContent = t.summary;
-  fill(live, metaBlock(t), statusBlock(t), sandBlock(t, d, sand), labelsBlock(t), buildBlock(t, d), driftBlock(t));
+  fill(live, metaBlock(t), statusBlock(t), sandBlock(t, sand), labelsBlock(t), buildBlock(t, d), driftBlock(t));
 }
 
 interface SandFacts {
   /** open children on GitHub: something to build */
   grilled: boolean;
   story: boolean;
-  /** the open grill ticket („Grillen“ starts it) */
-  grill: number | null;
   machines: { id: string; name: string; status: string; offline: boolean }[];
   queued: { server: string; label: string; pos: number; live: boolean; front: number[] | null; children: number[]; waiting: boolean } | null;
 }
@@ -185,11 +183,10 @@ function sandFacts(t: JiraTicket, d: Derived): SandFacts {
     const chip = chips.find((c) => c.key === t.key);
     queued = { server: place.server, label: place.label, pos: place.pos, live: place.live, front: toFront(chips, t.key), children: chip?.children ?? [], waiting: chip?.phase === "queued" };
   }
-  const g = t.family.grill;
-  return { grilled: openChildren(t).length > 0, story: !!t.family.story, grill: g?.state === "open" ? g.n : null, machines, queued };
+  return { grilled: openChildren(t).length > 0, story: !!t.family.story, machines, queued };
 }
 
-function sandBlock(t: JiraTicket, d: Derived, f: SandFacts): HTMLElement {
+function sandBlock(t: JiraTicket, f: SandFacts): HTMLElement {
   const say = (text: string) => {
     sandNotice = text;
     renderTicketLive();
@@ -213,7 +210,6 @@ function sandBlock(t: JiraTicket, d: Derived, f: SandFacts): HTMLElement {
       notice,
     );
   }
-  const startGrill = f.grill === null ? undefined : grillMenuItems(d, f.grill)[0];
   const reasonId = `sand-reason-${t.key}`;
   const toggle = h(
     "button",
@@ -240,8 +236,7 @@ function sandBlock(t: JiraTicket, d: Derived, f: SandFacts): HTMLElement {
           "p",
           { class: "muted small sand-reason", id: reasonId },
           icon(ICON.lock, "sand-lock"),
-          f.story ? "Keine offenen Kinder – nichts mehr zu bauen" : "Erst grillen – ohne Story gibt es nichts zu bauen",
-          startGrill && !f.story ? h("button", { class: "link", onclick: startGrill.run }, "Grillen") : null,
+          f.story ? "Keine offenen Kinder – nichts mehr zu bauen" : "Erst grillen (Abschnitt „Grillen“) – ohne Story gibt es nichts zu bauen",
         ),
     f.grilled && sandMenu
       ? h(

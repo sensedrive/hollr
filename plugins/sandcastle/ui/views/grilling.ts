@@ -105,17 +105,17 @@ export function grillMenuItems(d: Derived, n: number): MenuItem[] {
 
 // ---- details panel block
 
-/** What the block shows; the panel rebuilds it only when this changes (choices live in `form`). */
-export function grillBlockSig(d: Derived, n: number, inGrillColumn: boolean): string {
+/** What the block shows; the panel rebuilds it only when this changes (choices live in `form`). `startable`: offer the start part. */
+export function grillBlockSig(d: Derived, n: number, startable: boolean): string {
   const tg = d.grills.get(n);
-  return JSON.stringify([inGrillColumn, tg, d.families.get(n), queuedGrill(n), isStarting(n), laneServers().map((s) => [s.id, s.online]), advisorChoices(), hasHost()]);
+  return JSON.stringify([startable, tg, d.families.get(n), queuedGrill(n), isStarting(n), laneServers().map((s) => [s.id, s.online]), advisorChoices(), hasHost()]);
 }
 
-export function grillBlock(d: Derived, n: number, inGrillColumn: boolean): HTMLElement | null {
+export function grillBlock(d: Derived, n: number, startable: boolean): HTMLElement | null {
   const tg = d.grills.get(n);
   const live = tg && isLiveGrill(tg.grill) ? tg : null;
   const queued = queuedGrill(n);
-  if (!inGrillColumn && !tg && !queued) return null;
+  if (!startable && !tg && !queued) return null;
   const waiting = live?.grill.status === "waiting";
   const el = h(
     "section",
@@ -123,7 +123,7 @@ export function grillBlock(d: Derived, n: number, inGrillColumn: boolean): HTMLE
     h("h3", { class: "grill-title" }, h("span", { class: "grill-icon", "aria-hidden": "true" }, "🔥"), "Grillen"),
   );
   const view = tg ? grillView(tg.grill, d.families.get(n)) : null;
-  if (tg && view && (live || !inGrillColumn || view.status === "done")) {
+  if (tg && view && (live || !startable || view.status === "done")) {
     el.append(...grillFacts(tg.server, tg.grill, view));
     return el;
   }

@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 104,
+    version: "0.62.4",
+    date: "02.12.2026",
+    items: [
+      { icon: "🔥", text: "Sandcastle-Board: Ein Ticket lässt sich in jedem JIRA-Zustand grillen oder auto-grillen – der Abschnitt „Grillen“ mit Rechner und Advisor steht in der Ticket-Ansicht, sobald es ein offenes Grill-Issue und noch keine Story gibt. Der Link „Grillen“, der ungefragt auf dem ersten Rechner startete, ist weg." },
+    ],
+  },
+  {
     build: 103,
     version: "0.62.3",
     date: "02.12.2026",

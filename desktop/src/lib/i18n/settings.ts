@@ -195,6 +195,8 @@ export default {
     "Sandcastle runs are named after their tickets and pull request, e.g. “Sandcastle tendr · PR 3772 · TENDR-1128 TENDR-1110”; right-click or the PR icon opens the PR on GitHub. Names you gave stay.",
   "Werkzeuge: Liegt der gh-Token im macOS-Schlüsselbund, sagt Hollr das jetzt – samt dem einen Befehl, der es behebt – statt „nicht angemeldet“.":
     "Tools: when the gh token sits in the macOS keychain, Hollr now says so – with the one command that fixes it – instead of “not logged in”.",
+  "Sandcastle-Board: Ein Ticket lässt sich in jedem JIRA-Zustand grillen oder auto-grillen – der Abschnitt „Grillen“ mit Rechner und Advisor steht in der Ticket-Ansicht, sobald es ein offenes Grill-Issue und noch keine Story gibt. Der Link „Grillen“, der ungefragt auf dem ersten Rechner startete, ist weg.":
+    "Sandcastle board: a ticket can be grilled or auto-grilled in any JIRA status – the ticket view shows the “Grillen” section with machine and advisor as soon as there is an open grill issue and no story yet. The “Grillen” link that started on the first machine without asking is gone.",
   "Updates kommen jetzt auch an, während Hollr im Hintergrund oder versteckt ist – vorher suchte die App nur, solange ihr Fenster zu sehen war.":
     "Updates now also arrive while Hollr is in the background or hidden – before, the app only checked while its window was visible.",
   "Sicherer: Hollr löscht keine Ordner mehr – „Ordner löschen …“ ist weg, ein Space lässt sich nur noch beenden. Worktrees lassen sich weiter entfernen.":
