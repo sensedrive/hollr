@@ -25,5 +25,8 @@ rm -rf "$STAGE" && mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/" && ln -s /Applications "$STAGE/Applications"
 DMG="build/Hollr-$VERSION-mac-$LABEL.dmg"
 rm -f "$DMG"
-hdiutil create -volname "Hollr" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+# hdiutil's own size estimate for -srcfolder is sometimes too small on the runners
+# ("create failed - No space left on device" with plenty of disk): give it room explicitly
+SIZE_MB=$(( $(du -sm "$STAGE" | cut -f1) * 12 / 10 + 50 ))
+hdiutil create -volname "Hollr" -srcfolder "$STAGE" -size "${SIZE_MB}m" -ov -format UDZO "$DMG" >/dev/null
 echo "✔ $DMG"
