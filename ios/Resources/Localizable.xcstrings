@@ -11258,6 +11258,106 @@
           }
         }
       }
+    },
+    "Hollr auf diesem Server kann Plugins noch nicht aktualisieren – in Werkzeuge aktualisieren.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr on this server can't update plugins yet – update it in Tools."
+          }
+        }
+      }
+    },
+    "Aktualisiert auf v%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updated to v%@"
+          }
+        }
+      }
+    },
+    "Aktualisiert …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updating …"
+          }
+        }
+      }
+    },
+    "Update v%@ nicht möglich: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update v%1$@ not possible: %2$@"
+          }
+        }
+      }
+    },
+    "Update nicht möglich: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update not possible: %@"
+          }
+        }
+      }
+    },
+    "Update v%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update v%@"
+          }
+        }
+      }
+    },
+    "Update · 1 Änderung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update · 1 change"
+          }
+        }
+      }
+    },
+    "Update · %lld Änderungen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update · %lld changes"
+          }
+        }
+      }
+    },
+    "Plugins aktualisieren: Einstellungen › Plugins zeigt die Version jedes Plugins; gibt es eine neuere, holt „Aktualisieren“ sie direkt auf den Server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update plugins: Settings › Plugins shows each plugin's version; when there is a newer one, “Update” brings it to the server right away."
+          }
+        }
+      }
+    },
+    "Sandcastle: der neue Laufplan – Spuren nebeneinander bauen gleichzeitig, Stories ziehst du aus „Bereit“ hinein oder auf eine andere Spur; auf einer freien startet sie sofort.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sandcastle: the new run plan – tracks side by side build at the same time; drag stories in from “Ready” or onto another track; on a free one it starts right away."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

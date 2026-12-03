@@ -10,6 +10,14 @@ export default {
   "Kein Server hat das Sandcastle-Plugin.": "No server has the Sandcastle plugin.",
   "In der Navigation anpinnen": "Pin to the navigation",
   "Aus der Navigation lösen": "Unpin from the navigation",
+  // plugin updates (git fast-forward on the server)
+  "Hollr auf diesem Server kann Plugins noch nicht aktualisieren – in Werkzeuge aktualisieren.":
+    "Hollr on this server can't update plugins yet – update it in Tools.",
+  "Update v{v}": "Update v{v}",
+  "Update · {n} Änderungen": "Update · {n} changes",
+  Aktualisieren: "Update",
+  "Aktualisiert auf v{v}": "Updated to v{v}",
+  "{label} nicht möglich: {reason}": "{label} not possible: {reason}",
   // ⌘K palette: the Sandcastle board's ticket search
   Tickets: "Tickets",
   "Suche Tickets …": "Searching tickets …",

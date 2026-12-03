@@ -36,7 +36,7 @@ enum DemoMode {
         case "close": json = ["ok": true]
         case "fs": json = fs(body["op"] as? String ?? "")
         case "space": json = spaceOp(body, on: server)
-        case "plugins": json = ["plugins": []]
+        case "plugins": json = body["op"] as? String == "updates" ? ["updates": [String: Any]()] : ["plugins": []]
         case "shared": json = sharedOp(body, on: server)
         case "machines": json = ["machines": [], "requests": []]
         case "chats": json = chatsOp(body, on: server)

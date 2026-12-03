@@ -10,7 +10,9 @@
   import { app, go, serverById } from "$lib/store.svelte";
   import { parseHostRequest, readTheme, reopenGate, type HostReply } from "$lib/pluginHost";
   import { errText } from "$lib/serverapi";
-  import { isPinned, listPlugins, openPlugin, togglePin } from "$lib/plugins";
+  import {
+    isPinned, listPlugins, onPluginUpdated, openPlugin, pluginUpdates, togglePin, updateLabel, updatePlugin, type PluginUpdate,
+  } from "$lib/plugins";
 
   /** `open`: board ticket (`<KEY>:<n>` / `:<n>`) – fragment `open=` on the first load, an `open` event once the page is up;
    *  `repo` (`owner/name`) goes with it for an issue number; a new `ask` tells the page again (same ticket, panel closed) */
@@ -29,6 +31,10 @@
   /** the ticket (and repo) the page was last told about (fragment or event) */
   let told: string | undefined;
   const asked = $derived(ticket ? `${ticket}|${repo ?? ""}|${ask ?? ""}` : undefined);
+  /** the plugin's update state, checked when the page opens and after an update */
+  let upd = $state<PluginUpdate>();
+  let updating = $state(false);
+  let updateError = $state("");
 
   const mayReopen = reopenGate();
 
@@ -134,23 +140,49 @@
     }
   }
 
+  /** name, gate allowlist, then (slow: git on the server) whether an update is available */
+  async function loadInfo() {
+    try {
+      const p = (await listPlugins(server)).find((p) => p.id === id);
+      listed = p?.name;
+      allowed = p?.host?.gate ?? [];
+      upd = (await pluginUpdates(server))?.[id];
+    } catch {
+      // offline or an older server: no name, no update button
+    }
+  }
+
+  async function update() {
+    updating = true;
+    updateError = "";
+    try {
+      await updatePlugin(server, id); // reloads this page through onPluginUpdated
+    } catch (e) {
+      updateError = errText(e);
+    }
+    updating = false;
+  }
+
+  // updated here or in the Plugins list: the plugin was stopped on the server, so opening again starts the new code
+  const offUpdated = onPluginUpdated((s, i) => {
+    if (s !== server || i !== id) return;
+    upd = undefined;
+    open();
+    loadInfo();
+  });
+
   onMount(() => {
     window.addEventListener("message", onMessage);
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "data-theme"] });
     open();
-    listPlugins(server)
-      .then((list) => {
-        const p = list.find((p) => p.id === id);
-        listed = p?.name;
-        allowed = p?.host?.gate ?? [];
-      })
-      .catch(() => {});
+    loadInfo();
   });
 
   onDestroy(() => {
     destroyed = true;
     window.removeEventListener("message", onMessage);
     themeWatch.disconnect();
+    offUpdated();
     if (tunnel !== undefined) api.tunnelClose(tunnel).catch(() => {});
   });
 </script>
@@ -159,7 +191,12 @@
   <div class="bar">
     <button class="ib" title={t("Zurück")} onclick={() => go({ view: "plugins" })}>‹</button>
     <span class="title">{name}</span>
-    <span class="srv">{serverById(server)?.label ?? server}</span>
+    {#if upd?.available}
+      <button class="upd" disabled={updating} onclick={update}>
+        {#if updating}<span class="spin"></span>{t("Aktualisiert …")}{:else}{updateLabel(upd)}{/if}
+      </button>
+    {/if}
+    {#if updateError}<span class="upderr" title={updateError}>{updateError}</span>{/if}
     <button class="ib" class:pinned={isPinned(server, id)} title={isPinned(server, id) ? t("Aus der Navigation lösen") : t("In der Navigation anpinnen")}
       aria-pressed={isPinned(server, id)} onclick={() => togglePin(server, id, name)}><Icon name="pin" size={15} /></button>
     <button class="ib" title={t("Neu laden")} disabled={loading} onclick={open}><Icon name="↻" size={15} /></button>
@@ -183,7 +220,14 @@
   .plugin { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); }
   .bar { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); }
   .title { font-weight: 600; }
-  .srv { flex: 1; color: var(--dim); font-size: 12px; }
+  .upd { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: var(--accent);
+    padding: 3px 9px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 15%, transparent); white-space: nowrap; flex: none; }
+  .upd:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+  .upd:disabled { cursor: default; opacity: 0.7; }
+  .spin { width: 9px; height: 9px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .upderr { color: var(--red); font-size: 12px; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ib { all: unset; cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); font-size: 16px; flex: none; }
   .ib:hover:not(:disabled) { background: var(--card); color: var(--fg); }
   .ib:disabled { opacity: 0.35; cursor: default; }

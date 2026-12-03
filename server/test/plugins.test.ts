@@ -7,9 +7,11 @@ import {
   listPlugins,
   openPlugin,
   pluginApi,
+  pluginUpdates,
   runningPid,
   stopPlugin,
   unlinkPlugin,
+  updatePlugin,
 } from "../src/plugins";
 
 const root = mkdtempSync(join(tmpdir(), "hollr-plugins-"));
@@ -236,5 +238,99 @@ describe("plugin host", () => {
     expect(await gateRun('{"op":"api","id":"apidemo","path":"/x"}')).toMatchObject({
       error: expect.stringContaining("Ungültiger Plugin-Pfad"),
     });
+  });
+});
+
+describe("plugin updates", () => {
+  const sh = (cwd: string, ...args: string[]) => {
+    const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd });
+    if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+    return r.stdout.toString().trim();
+  };
+  const manifest = (version: string) =>
+    JSON.stringify({ id: "upd", name: "Upd", version, entry: "server.ts" });
+  let up = "";
+  let author = "";
+  let here = "";
+
+  beforeAll(() => {
+    up = join(root, "up.git");
+    author = join(root, "author");
+    here = join(root, "here");
+    sh(root, "init", "--quiet", "--bare", "-b", "main", up);
+    sh(root, "clone", "--quiet", up, author);
+    sh(author, "checkout", "--quiet", "-b", "main");
+    mkdirSync(join(author, "plugins", "upd"), { recursive: true });
+    writeFileSync(join(author, "plugins", "upd", "hollr-plugin.json"), manifest("1.0.0"));
+    writeFileSync(join(author, "plugins", "upd", "server.ts"), SERVER);
+    writeFileSync(join(author, "README"), "a\n");
+    sh(author, "add", ".");
+    sh(author, "commit", "--quiet", "-m", "one");
+    sh(author, "push", "--quiet", "-u", "origin", "main");
+    sh(root, "clone", "--quiet", up, here);
+    linkPlugin(join(here, "plugins", "upd"));
+  });
+
+  test("up to date: no update; a plugin outside git says so", async () => {
+    const all = await pluginUpdates();
+    expect(all.upd).toEqual({
+      version: "1.0.0",
+      latest: "1.0.0",
+      behind: 0,
+      available: false,
+      blocked: null,
+      source: "origin/main",
+    });
+    expect(all.demo?.blocked).toBe("kein Git-Ordner");
+    expect(all.demo?.available).toBe(false);
+  });
+
+  test("upstream commits to the plugin folder: version, count, available; others don't count", async () => {
+    writeFileSync(join(author, "plugins", "upd", "hollr-plugin.json"), manifest("1.1.0"));
+    sh(author, "commit", "--quiet", "-am", "bump");
+    writeFileSync(join(author, "README"), "b\n");
+    sh(author, "commit", "--quiet", "-am", "elsewhere");
+    sh(author, "push", "--quiet");
+    expect((await pluginUpdates()).upd).toMatchObject({
+      version: "1.0.0",
+      latest: "1.1.0",
+      behind: 1,
+      available: true,
+      blocked: null,
+    });
+    // the gate answers the same
+    expect(await gateRun('{"op":"updates"}')).toMatchObject({ updates: { upd: { latest: "1.1.0", available: true } } });
+  });
+
+  test("local changes in the plugin folder block it", async () => {
+    writeFileSync(join(here, "plugins", "upd", "server.ts"), `${SERVER}\n// mine\n`);
+    const u = (await pluginUpdates()).upd;
+    expect(u?.available).toBe(false);
+    expect(u?.blocked).toContain("lokale Änderungen");
+    await expect(updatePlugin("upd")).rejects.toThrow("lokale Änderungen");
+    sh(here, "checkout", "--quiet", "--", ".");
+  });
+
+  test("update fast-forwards the checkout and reports the new version", async () => {
+    expect(await updatePlugin("upd")).toEqual({
+      version: "1.1.0",
+      latest: "1.1.0",
+      behind: 0,
+      available: false,
+      blocked: null,
+      source: "origin/main",
+    });
+    expect(listPlugins().find((p) => p.id === "upd")?.version).toBe("1.1.0");
+    await expect(updatePlugin("upd")).rejects.toThrow("schon aktuell");
+  });
+
+  test("a diverged branch is not fast-forwarded", async () => {
+    writeFileSync(join(author, "plugins", "upd", "hollr-plugin.json"), manifest("1.2.0"));
+    sh(author, "commit", "--quiet", "-am", "theirs");
+    sh(author, "push", "--quiet");
+    writeFileSync(join(here, "README"), "mine\n");
+    sh(here, "commit", "--quiet", "-am", "mine");
+    const u = (await pluginUpdates()).upd;
+    expect(u).toMatchObject({ behind: 1, available: false, blocked: "Branch weicht vom Upstream ab" });
   });
 });

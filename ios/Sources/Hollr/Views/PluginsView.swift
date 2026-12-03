@@ -24,6 +24,35 @@ extension HollrClient {
         return try await fs(server, ["op": "list"], as: R.self, command: "plugins").plugins
     }
 
+    /// What `hollr plugin update` would bring (manifest versions, upstream commits), or why it can't.
+    struct PluginUpdate: Decodable, Hashable {
+        let version: String
+        /// manifest version on the upstream branch; nil when unknown
+        let latest: String?
+        /// upstream commits touching the plugin folder that are not here yet
+        let behind: Int
+        let available: Bool
+        /// German, short: why the update can't run
+        let blocked: String?
+        let source: String?
+    }
+
+    /// The update state of every plugin (the server fetches each checkout's upstream); nil = hollr there answers
+    /// unknown ops with the list, so it can't update plugins yet.
+    static func pluginUpdates(_ server: Server) async throws -> [String: PluginUpdate]? {
+        struct R: Decodable { let updates: [String: PluginUpdate]? }
+        return try await fs(server, ["op": "updates"], as: R.self, command: "plugins", seconds: 45).updates
+    }
+
+    /// Fast-forwards the plugin's checkout and stops its process (the next open starts the new code).
+    static func updatePlugin(_ server: Server, id: String) async throws -> PluginUpdate {
+        struct R: Decodable { let update: PluginUpdate? }
+        guard let update = try await fs(server, ["op": "update", "id": id], as: R.self, command: "plugins", seconds: 90).update else {
+            throw HollrError.server(PluginUpdate.unsupported)
+        }
+        return update
+    }
+
     /// Starts the plugin's web UI on the server if needed; the URL carries the access token in its fragment.
     static func openPlugin(_ server: Server, id: String) async throws -> URL {
         struct R: Decodable { let port: Int; let url: String }
@@ -33,7 +62,32 @@ extension HollrClient {
     }
 }
 
+extension HollrClient.PluginUpdate {
+    static var unsupported: String {
+        String(localized: "Hollr auf diesem Server kann Plugins noch nicht aktualisieren – in Werkzeuge aktualisieren.")
+    }
+
+    /// the newer manifest version upstream names, else nil (the pill then counts the changes)
+    var newVersion: String? {
+        guard let latest, latest != version else { return nil }
+        return latest
+    }
+}
+
 typealias PluginInfo = HollrClient.PluginInfo
+typealias PluginUpdate = HollrClient.PluginUpdate
+
+/// A plugin updated from the list: its process was stopped, so the PluginView of that server+id reloads.
+@MainActor @Observable
+final class PluginUpdated {
+    static let shared = PluginUpdated()
+
+    private(set) var event: (server: Server.ID, plugin: String, serial: Int)?
+
+    func post(server: Server.ID, plugin: String) {
+        event = (server, plugin, (event?.serial ?? 0) + 1)
+    }
+}
 
 /// Any JSON value, for answers the app passes through without knowing their shape.
 struct AnyJSON: Decodable {
@@ -121,15 +175,28 @@ struct PluginRoute: Hashable {
     var repo: String? = nil
 }
 
-/// The plugins of every paired server; a plugin opens its own web UI (PluginView).
+/// The plugins of every paired server; a plugin opens its own web UI (PluginView). Updates are asked for after
+/// the list (the server fetches git upstreams), so the list never waits for them.
 struct PluginsView: View {
     @Environment(ServerStore.self) private var store
     @State private var loads: [Server.ID: Load] = [:]
+    @State private var updates: [Server.ID: Updates] = [:]
+    /// row keys (`server|plugin`) with an update running
+    @State private var updating: Set<String> = []
+    /// row key → version just updated to, shown for a few seconds
+    @State private var updated: [String: String] = [:]
+    @State private var updateErrors: [String: String] = [:]
 
     private enum Load {
         case loaded([PluginInfo])
         case tooOld
         case failed(String)
+    }
+
+    private enum Updates {
+        case known([String: PluginUpdate])
+        /// hollr there answers `updates` with the plain list
+        case unsupported
     }
 
     var body: some View {
@@ -161,14 +228,74 @@ struct PluginsView: View {
         case let .loaded(plugins):
             // ids unique in the whole List: the same plugin can be linked on several servers
             ForEach(plugins.map { PluginItem(id: "\(server.id.uuidString)|\($0.id)", plugin: $0) }) { item in
-                if item.plugin.error == nil {
-                    NavigationLink(value: SettingsRoute.plugin(PluginRoute(server: server, plugin: item.plugin))) { PluginRow(plugin: item.plugin) }
+                let update = updateInfo(server, item.plugin.id)
+                let extra = hasUpdateRow(item.id, update)
+                Group {
+                    if item.plugin.error == nil {
+                        NavigationLink(value: SettingsRoute.plugin(PluginRoute(server: server, plugin: item.plugin))) { PluginRow(plugin: item.plugin) }
+                    } else {
+                        PluginRow(plugin: item.plugin)
+                    }
+                }
+                .listRowBackground(Theme.card)
+                .listRowSeparator(extra ? .hidden : .automatic, edges: .bottom)
+                // own row under the plugin: its button doesn't fight the NavigationLink for taps
+                if extra {
+                    updateRow(server, item, update)
                         .listRowBackground(Theme.card)
-                } else {
-                    PluginRow(plugin: item.plugin).listRowBackground(Theme.card)
+                        .listRowSeparator(.hidden, edges: .top)
                 }
             }
+            if case .unsupported = updates[server.id] {
+                FootNote(PluginUpdate.unsupported)
+            }
         }
+    }
+
+    private func updateInfo(_ server: Server, _ id: String) -> PluginUpdate? {
+        guard case let .known(map) = updates[server.id] else { return nil }
+        return map[id]
+    }
+
+    private func hasUpdateRow(_ key: String, _ update: PluginUpdate?) -> Bool {
+        if updated[key] != nil || updateErrors[key] != nil { return true }
+        guard let update else { return false }
+        return update.available || (update.behind > 0 && update.blocked != nil)
+    }
+
+    @ViewBuilder private func updateRow(_ server: Server, _ item: PluginItem, _ update: PluginUpdate?) -> some View {
+        VStack(alignment: .leading, spacing: Gap.xs) {
+            if let version = updated[item.id] {
+                Text("Aktualisiert auf v\(version)").font(Typo.sm).foregroundStyle(Theme.green)
+            } else if let update, update.available {
+                let running = updating.contains(item.id)
+                HStack(spacing: Gap.s) {
+                    UpdatePill(update: update)
+                    Spacer(minLength: 0)
+                    Button { Task { await runUpdate(server, item) } } label: {
+                        HStack(spacing: 6) {
+                            if running { Spinner(color: Theme.onAccent, size: 13) }
+                            running ? Text("Aktualisiert …") : Text("Aktualisieren")
+                        }
+                    }
+                    .buttonStyle(.hollr(.primary, small: true))
+                    .disabled(running)
+                }
+            } else if let update, update.behind > 0, let blocked = update.blocked {
+                Group {
+                    if let version = update.newVersion {
+                        Text("Update v\(version) nicht möglich: \(blocked)")
+                    } else {
+                        Text("Update nicht möglich: \(blocked)")
+                    }
+                }
+                .font(Typo.sm).foregroundStyle(Theme.orange.opacity(0.8))
+            }
+            if updated[item.id] == nil, let error = updateErrors[item.id] {
+                Text(error).font(Typo.sm).foregroundStyle(Theme.red)
+            }
+        }
+        .padding(.vertical, 2)
     }
 
     private struct PluginItem: Identifiable {
@@ -185,20 +312,81 @@ struct PluginsView: View {
     }
 
     private func reload() async {
-        await withTaskGroup(of: (Server.ID, Load).self) { group in
+        await withTaskGroup(of: (Server, Load).self) { group in
             for server in store.servers {
-                group.addTask {
-                    do {
-                        return (server.id, .loaded(try await HollrClient.plugins(server)))
-                    } catch HollrError.server("not_allowed") {
-                        return (server.id, .tooOld)
-                    } catch {
-                        return (server.id, .failed(error.localizedDescription))
-                    }
-                }
+                group.addTask { (server, await Self.load(server)) }
             }
-            for await (id, load) in group { loads[id] = load }
+            for await (server, load) in group {
+                loads[server.id] = load
+                if case let .loaded(plugins) = load, !plugins.isEmpty { Task { await checkUpdates(server) } }
+            }
         }
+    }
+
+    nonisolated private static func load(_ server: Server) async -> Load {
+        do {
+            return .loaded(try await HollrClient.plugins(server))
+        } catch HollrError.server("not_allowed") {
+            return .tooOld
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    private func checkUpdates(_ server: Server) async {
+        do {
+            updates[server.id] = try await HollrClient.pluginUpdates(server).map(Updates.known) ?? .unsupported
+        } catch {
+            // no answer this time: no update UI; the list itself shows a server that is down
+            updates[server.id] = nil
+        }
+    }
+
+    private func runUpdate(_ server: Server, _ item: PluginItem) async {
+        updating.insert(item.id)
+        updateErrors[item.id] = nil
+        do {
+            let result = try await HollrClient.updatePlugin(server, id: item.plugin.id)
+            updating.remove(item.id)
+            if case var .known(map) = updates[server.id] {
+                map[item.plugin.id] = result
+                updates[server.id] = .known(map)
+            }
+            updated[item.id] = result.version
+            PluginUpdated.shared.post(server: server.id, plugin: item.plugin.id)
+            loads[server.id] = await Self.load(server)
+            await checkUpdates(server)
+            try? await Task.sleep(for: .seconds(4))
+            if updated[item.id] == result.version { updated[item.id] = nil }
+        } catch {
+            updating.remove(item.id)
+            if case let HollrError.server(message) = error, message == PluginUpdate.unsupported {
+                updates[server.id] = .unsupported
+            }
+            updateErrors[item.id] = error.localizedDescription
+        }
+    }
+}
+
+/// „Update v0.4.0“, or the number of upstream changes when the manifest version didn't move.
+private struct UpdatePill: View {
+    let update: PluginUpdate
+
+    var body: some View {
+        Group {
+            if let version = update.newVersion {
+                Text("Update v\(version)")
+            } else if update.behind == 1 {
+                Text("Update · 1 Änderung")
+            } else {
+                Text("Update · \(update.behind) Änderungen")
+            }
+        }
+        .font(Typo.xs.weight(.semibold))
+        .foregroundStyle(Theme.accent)
+        .lineLimit(1)
+        .padding(.horizontal, 8).padding(.vertical, 1)
+        .background(Theme.accent.opacity(0.18), in: Capsule())
     }
 }
 
@@ -208,6 +396,9 @@ private struct PluginRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(plugin.name).font(Typo.md).foregroundStyle(plugin.error == nil ? Theme.fg : Theme.dim)
+            if let version = plugin.version {
+                Text(verbatim: "v\(version)").font(Typo.sm).foregroundStyle(Theme.dim)
+            }
             if let error = plugin.error {
                 Text(error).font(Typo.sm).foregroundStyle(Theme.red)
             } else if let description = plugin.description {
@@ -271,6 +462,11 @@ struct PluginView: View {
             var data: [String: Any] = ["ticket": event.ticket]
             if let repo = event.repo { data["repo"] = repo }
             model.replyToHost(["hollr": 1, "event": "open", "data": data])
+        }
+        // this plugin was updated from the list: its old process is gone, open the new one
+        .onChange(of: PluginUpdated.shared.event?.serial) { _, _ in
+            guard let event = PluginUpdated.shared.event, event.server == server.id, event.plugin == plugin.id else { return }
+            Task { await open() }
         }
     }
 

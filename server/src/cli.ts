@@ -121,14 +121,16 @@ import {
   loadRegistry,
   openPlugin,
   pluginApi,
+  pluginUpdates,
   runningPid,
   stopPlugin,
   unlinkPlugin,
+  updatePlugin,
 } from "./plugins";
 import { usageHistory } from "./usagehistory";
 import { runWatch } from "./watch";
 
-export const VERSION = "0.63.0";
+export const VERSION = "0.63.1";
 
 const PANE_RE = /^[\w-]+:[\w-]+$/;
 
@@ -194,7 +196,7 @@ async function sessionNew(args: string[]): Promise<number> {
   return 0;
 }
 
-function pluginCmd(args: string[]): number {
+async function pluginCmd(args: string[]): Promise<number> {
   const [sub = "", arg = ""] = args;
   if (sub === "link" && arg) {
     const m = linkPlugin(arg);
@@ -213,6 +215,11 @@ function pluginCmd(args: string[]): number {
     console.log(ok ? `Plugin ${arg} gestoppt.` : `Plugin ${arg} lief nicht.`);
     return 0;
   }
+  if (sub === "update" && arg) {
+    const u = await updatePlugin(arg);
+    console.log(`Plugin ${arg} aktualisiert auf ${u.version} (${u.source}).`);
+    return 0;
+  }
   if (sub === "list") {
     const infos = new Map(listPlugins().map((p) => [p.id, p]));
     const reg = loadRegistry();
@@ -224,7 +231,7 @@ function pluginCmd(args: string[]): number {
     }
     return 0;
   }
-  console.log("hollr plugin link <ordner> | unlink <id> | list | stop <id>");
+  console.log("hollr plugin link <ordner> | unlink <id> | list | stop <id> | update <id>");
   return 2;
 }
 
@@ -613,6 +620,7 @@ async function gate(): Promise<number> {
       return 0;
     }
     case "plugins": {
+      // {"op": list (default) | open | api | updates | update}
       const req = JSON.parse((await readStdinLine()) || "{}") as {
         op?: string;
         id?: string;
@@ -627,6 +635,11 @@ async function gate(): Promise<number> {
           // read-only proxy to the plugin's /api (not logged: the palette asks per keystroke)
           if ((req.method ?? "GET") !== "GET") throw new Error("Nur GET ist erlaubt");
           json(await pluginApi(req.id ?? "", req.path ?? "", hollrCli()));
+        } else if (req.op === "updates") {
+          json({ updates: await pluginUpdates() });
+        } else if (req.op === "update") {
+          log("gate", `plugins update ${req.id}`);
+          json({ update: await updatePlugin(req.id ?? "") });
         } else json({ plugins: listPlugins() });
       } catch (err) {
         json({ error: err instanceof Error ? err.message : String(err) });
@@ -1312,7 +1325,7 @@ async function main(argv: string[]): Promise<number> {
   hollr push setup <key.p8> <KEY_ID> <TEAM_ID>                  Push-Mitteilungen einrichten
   hollr push [status|test]                                      Push prüfen
   hollr watch                                                   Wächter (läuft als systemd-Dienst)
-  hollr plugin link|unlink|list|stop …                          Plugins verwalten
+  hollr plugin link|unlink|list|stop|update …                   Plugins verwalten
   hollr session new --kind K --cwd D --label L [--prompt T]     neue Agent-Sitzung in herdr`);
       return cmd === "help" || cmd === "--help" ? 0 : 2;
   }

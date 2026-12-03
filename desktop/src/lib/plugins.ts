@@ -1,5 +1,6 @@
-// Plugins on a server (`plugins` gate, server/src/plugins.ts): list them, start one's web UI.
+// Plugins on a server (`plugins` gate, server/src/plugins.ts): list them, start one's web UI, update them.
 import { gate } from "./api";
+import { t } from "./i18n";
 import { settings } from "./settings.svelte";
 
 // ---- pinned plugins: shown as their own entries in the sidebar's top navigation
@@ -28,6 +29,50 @@ export const listPlugins = (server: string) =>
 /** Starts the plugin if needed; `url` is http://localhost:<port>/#token=… on the server. */
 export const openPlugin = (server: string, id: string) =>
   gate<{ port: number; url: string }>(server, "plugins", { op: "open", id });
+
+/** A plugin's git checkout against its upstream (`plugins` gate, op `updates`/`update`). */
+export interface PluginUpdate {
+  /** installed manifest version */
+  version: string;
+  /** manifest version on the upstream branch; null when unknown */
+  latest: string | null;
+  /** upstream commits touching the plugin folder that are not here yet */
+  behind: number;
+  /** behind > 0 and nothing blocks the update */
+  available: boolean;
+  /** German, short: why it can't be updated */
+  blocked: string | null;
+  /** the upstream, e.g. "origin/main" */
+  source: string | null;
+}
+
+export const OLD_SERVER = "Hollr auf diesem Server kann Plugins noch nicht aktualisieren – in Werkzeuge aktualisieren.";
+
+/** Fetches every plugin checkout's upstream (slow: git). null = the server's hollr is too old for updates
+ *  (it answers unknown ops with the plugin list). */
+export const pluginUpdates = (server: string) =>
+  gate<{ updates?: Record<string, PluginUpdate> }>(server, "plugins", { op: "updates" }, true).then((r) => r.updates ?? null);
+
+type Updated = (server: string, id: string) => void;
+const updatedListeners = new Set<Updated>();
+
+/** Called after every successful update (to reload that plugin's open page); returns the unsubscribe. */
+export function onPluginUpdated(fn: Updated): () => void {
+  updatedListeners.add(fn);
+  return () => updatedListeners.delete(fn);
+}
+
+/** Fast-forwards the plugin's checkout and stops it, so the next open runs the new code. Throws the German reason. */
+export async function updatePlugin(server: string, id: string): Promise<PluginUpdate> {
+  const r = await gate<{ update?: PluginUpdate }>(server, "plugins", { op: "update", id }, true);
+  if (!r.update) throw new Error(t(OLD_SERVER));
+  for (const fn of updatedListeners) fn(server, id);
+  return r.update;
+}
+
+/** „Update v0.4.0“, or „Update · 3 Änderungen“ when the upstream's version is unknown or unchanged */
+export const updateLabel = (u: PluginUpdate) =>
+  u.latest && u.latest !== u.version ? t("Update v{v}", { v: u.latest }) : t("Update · {n} Änderungen", { n: u.behind });
 
 /** per server for this app session: whether it lists the Sandcastle plugin (the board) */
 const hasBoard = new Map<string, Promise<boolean>>();

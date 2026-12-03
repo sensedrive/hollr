@@ -411,6 +411,130 @@ export function stopPlugin(id: string): boolean {
   }
 }
 
+// ── updates: fast-forward the git checkout a plugin folder lives in ─────────────────────────────────
+
+/** What the apps show per plugin: its version, the upstream's, and whether „Aktualisieren“ can run. */
+export interface PluginUpdate {
+  version: string;
+  /** manifest version on the upstream branch; null when unknown */
+  latest: string | null;
+  /** upstream commits touching the plugin folder that are not here yet */
+  behind: number;
+  available: boolean;
+  /** why it can't update – German, short */
+  blocked: string | null;
+  /** the upstream, e.g. "origin/main" */
+  source: string | null;
+}
+
+async function git(cwd: string, args: string[], timeoutMs = 30_000) {
+  const proc = Bun.spawn(["git", ...args], {
+    cwd,
+    env: { ...Bun.env, GIT_TERMINAL_PROMPT: "0" },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const timer = setTimeout(() => proc.kill(), timeoutMs);
+  try {
+    const [out, err, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    return { ok: code === 0, out: out.trim(), err: err.trim().split("\n")[0] ?? "" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The `version` of a manifest's text; null when it is not a manifest with a version. */
+function versionOf(text: string): string | null {
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const v = parsed && typeof parsed === "object" && "version" in parsed ? parsed.version : undefined;
+  return nonEmpty(v) ? v : null;
+}
+
+/**
+ * The update state of a plugin folder: its checkout's upstream (fetched first when `fetch`), the commits there that
+ * touch the folder, the manifest version they bring, and what would stop a fast-forward.
+ */
+async function checkUpdate(dir: string, version: string, fetch: boolean): Promise<PluginUpdate> {
+  const none = (blocked: string, source: string | null = null): PluginUpdate => ({
+    version,
+    latest: null,
+    behind: 0,
+    available: false,
+    blocked,
+    source,
+  });
+  const prefix = await git(dir, ["rev-parse", "--show-prefix"]);
+  if (!prefix.ok) return none("kein Git-Ordner");
+  const upstream = await git(dir, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+  if (!upstream.ok || !upstream.out) return none("kein Upstream-Branch");
+  const source = upstream.out;
+  let blocked: string | null = null;
+  if (fetch) {
+    const remote = source.split("/")[0] ?? "origin";
+    const fetched = await git(dir, ["fetch", "--quiet", "--no-tags", remote]);
+    if (!fetched.ok) blocked = `Abruf fehlgeschlagen: ${fetched.err || "keine Antwort"}`;
+  }
+  const [behind, behindAll, ahead, latest, dirty] = await Promise.all([
+    git(dir, ["rev-list", "--count", "HEAD..@{u}", "--", "."]),
+    git(dir, ["rev-list", "--count", "HEAD..@{u}"]),
+    git(dir, ["rev-list", "--count", "@{u}..HEAD"]),
+    git(dir, ["show", `@{u}:${prefix.out}${MANIFEST}`]),
+    git(dir, ["status", "--porcelain", "--", "."]),
+  ]);
+  const behindN = Number(behind.out) || 0;
+  if (!blocked && dirty.ok && dirty.out)
+    blocked = `lokale Änderungen im Plugin-Ordner (${prefix.out || "."})`;
+  if (!blocked && Number(ahead.out) > 0 && Number(behindAll.out) > 0)
+    blocked = "Branch weicht vom Upstream ab";
+  return {
+    version,
+    latest: latest.ok ? versionOf(latest.out) : null,
+    behind: behindN,
+    available: behindN > 0 && !blocked,
+    blocked,
+    source,
+  };
+}
+
+/** The update state of every linked plugin, checked in parallel; one plugin's trouble stays in its entry. */
+export async function pluginUpdates(): Promise<Record<string, PluginUpdate>> {
+  const entries = await Promise.all(
+    loadRegistry().map(async ({ id, dir }): Promise<[string, PluginUpdate]> => {
+      try {
+        return [id, await checkUpdate(dir, readManifest(dir).version, true)];
+      } catch (err) {
+        const blocked = err instanceof Error ? err.message : String(err);
+        return [id, { version: "", latest: null, behind: 0, available: false, blocked, source: null }];
+      }
+    }),
+  );
+  return Object.fromEntries(entries);
+}
+
+/**
+ * Brings a plugin to its upstream: fast-forwards the whole checkout it lives in (never a merge commit, never over
+ * local changes in the plugin folder), then stops the plugin so the next open starts the new code.
+ */
+export async function updatePlugin(id: string): Promise<PluginUpdate> {
+  const { dir, manifest } = entryOf(id);
+  const before = await checkUpdate(dir, manifest.version, true);
+  if (!before.available) throw new Error(before.blocked ?? "Das Plugin ist schon aktuell.");
+  const merged = await git(dir, ["merge", "--ff-only", "--quiet", "@{u}"], 120_000);
+  if (!merged.ok) throw new Error(`Aktualisieren fehlgeschlagen: ${merged.err || "git merge"}`);
+  stopPlugin(id);
+  return checkUpdate(dir, readManifest(dir).version, false);
+}
+
 // ── macOS: plugins as launchd jobs in the GUI session ───────────────────────────────────────────────
 
 const launchdLabel = (id: string) => `app.hollr.plugin.${id}`;

@@ -10,6 +10,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 86, date: "03.12.2026", items: [
+            ("arrow.down.circle", String(localized: "Plugins aktualisieren: Einstellungen › Plugins zeigt die Version jedes Plugins; gibt es eine neuere, holt „Aktualisieren“ sie direkt auf den Server.")),
+            ("rectangle.split.3x1", String(localized: "Sandcastle: der neue Laufplan – Spuren nebeneinander bauen gleichzeitig, Stories ziehst du aus „Bereit“ hinein oder auf eine andere Spur; auf einer freien startet sie sofort.")),
+        ]),
         ReleaseNote(build: 85, date: "02.12.2026", items: [
             ("trash.slash", String(localized: "Sicherer: Hollr löscht keine Ordner mehr – „Ordner komplett löschen“ ist weg, ein Space lässt sich nur noch schließen. Worktrees lassen sich weiter entfernen.")),
         ]),

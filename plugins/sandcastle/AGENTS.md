@@ -13,6 +13,8 @@
 - Data contracts: server gate `sandcastle` (`server/src/sandcastle.ts`) for per-machine runs, run tracks („Spuren“,
   queue files with `tracks`), logs and setup; this plugin's server does GitHub and JIRA only. Only the user's own
   action (drag, „Einplanen auf ▾“, the story menu) puts a story into a track – nothing is planned automatically.
+- `hollr-plugin.json` `version`: raise it with every change a user would notice. The apps show it in Plugins and
+  offer „Aktualisieren“ when the checkout's upstream carries a newer one (gate `plugins` op `updates`/`update`).
 
 ## Recto ledger (Laufplan)
 

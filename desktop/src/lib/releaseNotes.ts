@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 111,
+    version: "0.63.1",
+    date: "03.12.2026",
+    items: [
+      { icon: "⬆️", text: "Plugins aktualisieren: Die Plugin-Liste zeigt die Version jedes Plugins; gibt es eine neuere, holt „Aktualisieren“ sie direkt auf den Server. Eine offene Plugin-Seite zeigt das Update auch im Kopf und lädt danach neu." },
+    ],
+  },
+  {
     build: 110,
     version: "0.63.0",
     date: "02.12.2026",
