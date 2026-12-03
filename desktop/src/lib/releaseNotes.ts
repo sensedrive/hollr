@@ -12,6 +12,16 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 113,
+    version: "0.65.0",
+    date: "03.12.2026",
+    items: [
+      { icon: "📥", text: "Inbox und Übersicht sind ein Tab: Braucht dich, Neu fertig, Arbeitet gerade und Ruhig. Der Maschinen-Umschalter kennt „Alle“ und gilt für Inbox, Läufe & Grills, Chats und Spaces." },
+      { icon: "🏰", text: "Läufe & Grills: Was auf dich wartet steht oben, darunter Läufe und Grills getrennt, mit Fortschritt und aufgeräumten Titeln." },
+      { icon: "✅", text: "Ein beendeter Lauf steht nicht mehr unter „Läuft“, auch wenn seine Sitzung noch beschäftigt ist. Ein abgebrochener Lauf ohne PR steht als „abgebrochen“ unter den erledigten. Braucht Hollr 0.65 auf dem Server." },
+    ],
+  },
+  {
     build: 112,
     version: "0.64.0",
     date: "03.12.2026",

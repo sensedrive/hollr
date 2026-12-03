@@ -193,6 +193,12 @@ export default {
     "Context next to the session: a Sandcastle session shows ticket, PR with failed checks, test server, run and grill steps on the right – with jumps to the PR, run plan and ticket.",
   "Dateivorschau: HTML-Dateien erscheinen als Seite (ohne Skripte, umschaltbar auf den Quelltext), PDFs Seite für Seite mit Zoom. PDFs brauchen Hollr 0.64 auf dem Server.":
     "File preview: HTML files show as a page (without scripts, switchable to the source), PDFs page by page with zoom. PDFs need Hollr 0.64 on the server.",
+  "Inbox und Übersicht sind ein Tab: Braucht dich, Neu fertig, Arbeitet gerade und Ruhig. Der Maschinen-Umschalter kennt „Alle“ und gilt für Inbox, Läufe & Grills, Chats und Spaces.":
+    "Inbox and overview are one tab: Needs you, Newly done, Working now and Quiet. The machine switcher knows “All” and applies to the Inbox, Runs & Grills, Chats and Spaces.",
+  "Läufe & Grills: Was auf dich wartet steht oben, darunter Läufe und Grills getrennt, mit Fortschritt und aufgeräumten Titeln.":
+    "Runs & Grills: what waits for you is on top, below it runs and grills apart, with progress and tidied titles.",
+  "Ein beendeter Lauf steht nicht mehr unter „Läuft“, auch wenn seine Sitzung noch beschäftigt ist. Ein abgebrochener Lauf ohne PR steht als „abgebrochen“ unter den erledigten. Braucht Hollr 0.65 auf dem Server.":
+    "A finished run no longer shows as running, even while its session is still busy. An aborted run without a PR shows as “aborted” among the done ones. Needs Hollr 0.65 on the server.",
   "Plugins aktualisieren: Die Plugin-Liste zeigt die Version jedes Plugins; gibt es eine neuere, holt „Aktualisieren“ sie direkt auf den Server. Eine offene Plugin-Seite zeigt das Update auch im Kopf und lädt danach neu.":
     "Update plugins: the plugin list shows each plugin's version; when there is a newer one, “Update” brings it to the server right away. An open plugin page shows the update in its header too and reloads afterwards.",
   "Sandcastle: der neue Laufplan. Jede Spalte ist eine Spur auf einer Maschine – Spalten nebeneinander bauen gleichzeitig, untereinander nacheinander. Stories ziehst du aus „Bereit“ hinein, sortierst sie um oder ziehst sie auf eine andere Spur; auf einer freien startet sie sofort. Eine Maschine kann mehrere Spuren haben (＋ im Spaltenkopf).":
