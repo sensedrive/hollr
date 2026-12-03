@@ -67,6 +67,25 @@ describe("Sandcastle entries", () => {
     ]);
     expect(all.review.map((e) => e.key)).toEqual(["mm|w1", "wk|w1"]);
   });
+
+  test("a run whose flow ended is through: a session still spinning keeps it out of Läuft, no PR means done", () => {
+    const ended = (id: string, kind: "session" | "worktree", outcome: "ok" | "aborted") => ({ ...run(id, kind), outcome });
+    const by = bySection(hollrEntries("wk", [
+      // the flow ended ok and the PR is merged, but the session still waits on a watcher it never stopped
+      sp({ id: "w1", label: "Sandcastle tendr · PR 3772 · TENDR-1128 TENDR-1110", origin: "sandcastle", status: "working", run: ended("r1", "session", "ok"), pr: pr(3772, "merged") }),
+      sp({ id: "w2", label: "PR 3772 · TENDR-1128 TENDR-1110", origin: "sandcastle", isWorktree: true, run: ended("r1", "worktree", "ok"), pr: pr(3772, "merged") }),
+      // aborted before it had a PR
+      sp({ id: "w3", label: "TENDR-1113 TENDR-1130", origin: "sandcastle", isWorktree: true, run: ended("r2", "worktree", "aborted") }),
+      // still going
+      sp({ id: "w4", label: "Sandcastle tendr · TENDR-1150", origin: "sandcastle", status: "working", run: run("r3", "session") }),
+      // through, but its session asks you something
+      sp({ id: "w5", label: "Sandcastle tendr · PR 3900", origin: "sandcastle", status: "blocked", run: ended("r4", "session", "ok"), pr: pr(3900, "open") }),
+    ], status));
+    expect(names(by.done)).toEqual(["PR 3772 · TENDR-1128 TENDR-1110", "TENDR-1113 TENDR-1130"]);
+    expect(by.done.map((e) => e.outcome)).toEqual(["ok", "aborted"]);
+    expect(names(by.active)).toEqual(["TENDR-1150"]);
+    expect(names(by.waiting)).toEqual(["PR 3900"]);
+  });
 });
 
 describe("what the gate adds", () => {

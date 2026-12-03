@@ -72,8 +72,11 @@
       return { text: t("läuft"), tone: "working" };
     }
     if (e.section === "review") return { text: t("offen"), tone: "result" };
-    if (e.section === "done")
-      return e.pr?.state === "closed" ? { text: t("geschlossen"), tone: "dim" } : e.pr ? { text: t("gemergt"), tone: "success" } : { text: t("fertig"), tone: "success" };
+    if (e.section === "done") {
+      if (e.pr?.state === "closed") return { text: t("geschlossen"), tone: "dim" };
+      if (e.pr) return { text: t("gemergt"), tone: "success" };
+      return e.outcome === "aborted" || e.outcome === "failed" ? { text: t("abgebrochen"), tone: "dim" } : { text: t("fertig"), tone: "success" };
+    }
     return null;
   }
   /** a grill's seven steps (`ticks`: the step it is at), a run's bar (`pct`: children merged, else its stage) */

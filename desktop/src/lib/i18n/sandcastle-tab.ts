@@ -12,6 +12,7 @@ export default {
   Ältere: "Older",
   "Ältere Sitzungen": "Older sessions",
   gemergt: "merged",
+  abgebrochen: "aborted",
   "Neues Ergebnis": "New result",
   "{n} bauen": "{n} building",
   "1 läuft": "1 running",

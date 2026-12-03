@@ -7,6 +7,8 @@
 //   done    – the PR is merged or closed, the grill finished (the server tidies these up, spacetidy.ts)
 //   older   – „Sandcastle …“ sessions no run is known for any more
 // The list shows them by kind (byKind): what waits for you on top, then the runs, then the grills.
+// A run whose flow ended (its spaces' `run.outcome`) is through: a session of it that still works – spinning on a
+// watcher it never stopped, a follow-up – no longer makes it run, and without a PR it is done (aborted or not).
 // The server's `sandcastle` gate (op status) adds what the spaces don't know: a grill's step, a run's progress.
 import type { FullSpace } from "./spaces";
 
@@ -60,6 +62,8 @@ export interface HollrEntry {
   name: string;
   project?: string;
   section: HollrSection;
+  /** the run's flow ended with this */
+  outcome?: "ok" | "failed" | "aborted";
   run?: LiveRun;
   grill?: LiveGrill;
 }
@@ -102,8 +106,9 @@ export function hollrEntries(
       ?? live?.grills.find((g) => g.n !== null && label.endsWith(`#${g.n}`));
 
     const statuses = sorted.map(statusOf);
+    const outcome = sorted.find((s) => s.run?.outcome)?.run?.outcome;
     const waiting = statuses.includes("blocked") || grill?.status === "waiting" || run?.status === "waiting";
-    const working = statuses.includes("working") || grill?.status === "running" || run?.status === "running";
+    const working = (!outcome && statuses.includes("working")) || grill?.status === "running" || run?.status === "running";
     const byPr: HollrSection | null =
       pr?.state === "merged" || pr?.state === "closed" ? "done" : pr ? "review" : null;
     const grillDone = statusOf(primary) === "done" || grill?.status === "done" || grill?.status === "ended";
@@ -113,12 +118,13 @@ export function hollrEntries(
         ? "active"
         : kind === "grill"
           ? grillDone ? "done" : "active"
-          : (byPr ?? (kind === "run" ? "active" : "older"));
+          : (byPr ?? (kind === "run" ? (outcome ? "done" : "active") : "older"));
     const project = sorted.map(projectOf).find(Boolean);
     const name = label.replace(/^Sandcastle \S+(?: · )?/, "").replace(/^(?:Auto-)?Grill /, "");
     return {
       key: `${server}|${primary.id}`, server, kind, spaces: sorted, primary,
-      worktree: worktree !== primary ? worktree : undefined, pr, name: name || (project ?? primary.label), project, section, run, grill,
+      worktree: worktree !== primary ? worktree : undefined, pr, name: name || (project ?? primary.label), project, section,
+      ...(outcome ? { outcome } : {}), run, grill,
     };
   });
 }

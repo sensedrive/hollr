@@ -20,8 +20,9 @@ export type FullSpace = Space & {
   origin?: "sandcastle" | "grill" | "chat";
   /** a Sandcastle space's pull request (its run's); `state` once GitHub answered */
   pr?: { n: number; url: string; state?: "open" | "merged" | "closed"; title?: string; mergedAt?: string };
-  /** the Sandcastle run it belongs to: a run's session and worktree share the id (hollrGroups.ts) */
-  run?: { id: string; project: string; kind: "session" | "worktree" };
+  /** the Sandcastle run it belongs to: a run's session and worktree share the id (hollrGroups.ts); `outcome` once
+   *  the run's flow ended (server spacetidy.ts) */
+  run?: { id: string; project: string; kind: "session" | "worktree"; outcome?: "ok" | "failed" | "aborted" };
   git?: Space["git"] & { lastCommit?: { hash: string; subject: string; at: number } };
 };
 

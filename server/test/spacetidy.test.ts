@@ -8,9 +8,9 @@ import {
   type PrState,
   planTidy,
   runStartLabel,
-  ticketTitle,
   type TidyInput,
   type TidySpace,
+  ticketTitle,
 } from "../src/spacetidy";
 
 const NOW = Date.parse("2026-12-02T12:00:00Z");
@@ -233,6 +233,37 @@ describe("run spaces", () => {
     expect(later.prs.map((p) => [p.ws, p.pr.n])).toEqual([
       ["w4", 3772],
       ["w3", 3772],
+    ]);
+  });
+
+  test("the link carries the flow's outcome; a stored session link learns it once the flow ended", () => {
+    const spaces = [
+      space({ id: "w3", label: "Sandcastle tendr", root: "/p/tendr", origin: "sandcastle" }),
+      space({
+        id: "w4",
+        label: "queue-2026-12-01-2126",
+        root: "/wt/feature-queue-2026-12-01-2126",
+        isWorktree: true,
+      }),
+    ];
+    const flows = [
+      { project: "tendr", slug: "o/r", flow: { ...queueFlow, outcome: "aborted" as const } },
+    ];
+    const link = (kind: "session" | "worktree") => ({ id: queueFlow.id, project: "tendr", kind });
+    const ended = (kind: "session" | "worktree") => ({
+      ...link(kind),
+      outcome: "aborted" as const,
+    });
+    // the session's agent is gone: only the stored link knows the run
+    const links = new Map([["w3", link("session")]]);
+    expect(planTidy(input({ spaces, flows, links })).runs).toEqual([
+      { ws: "w4", run: ended("worktree") },
+      { ws: "w3", run: ended("session") },
+    ]);
+    // already learned: nothing to write for the session
+    const known = new Map([["w3", ended("session")]]);
+    expect(planTidy(input({ spaces, flows, links: known })).runs).toEqual([
+      { ws: "w4", run: ended("worktree") },
     ]);
   });
 });

@@ -26,7 +26,12 @@ export interface SpaceRun {
   id: string;
   project: string;
   kind: "session" | "worktree";
+  /** the flow's outcome once it ended (`flow.ended`): the run is through, whatever its session does afterwards */
+  outcome?: RunOutcome;
 }
+
+export type RunOutcome = "ok" | "failed" | "aborted";
+const OUTCOMES: readonly string[] = ["ok", "failed", "aborted"];
 
 export interface SpaceState {
   origins: Map<string, SpaceOrigin>;
@@ -75,6 +80,7 @@ export function loadSpaceState(): SpaceState {
           id: run.id,
           project: run.project,
           kind: run.kind === "worktree" ? "worktree" : "session",
+          ...(run.outcome && OUTCOMES.includes(run.outcome) ? { outcome: run.outcome } : {}),
         });
     }
   } catch {}

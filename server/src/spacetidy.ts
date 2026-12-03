@@ -4,7 +4,9 @@
  * - a grill's space closes once the grill is done (its flow ended ok) and has been quiet for a few minutes – the
  *   space only (sessions end), never a folder; a space the user added tabs to, is looking at or that still works stays;
  * - a run's worktree (its batch flow's `worktree`) counts as a run space: listed under „Sandcastle & Grills“;
- * - a run's session and worktree are linked by the run (its flow id), so the apps show them as one entry;
+ * - a run's session and worktree are linked by the run (its flow id), so the apps show them as one entry; the link
+ *   carries the flow's outcome once it ended, so the apps file a run that is through – aborted without a PR, or with a
+ *   session still spinning on a watcher it never stopped – under done instead of running;
  * - run spaces carry their tickets and pull request in the name (`Sandcastle tendr · PR 3772 · TENDR-1110 TENDR-1128`,
  *   `PR 3717 · TENDR-1111 Stopps als erster Abschnitt`) – only while they still have the name herdr or Hollr gave them;
  * - a day after its PR was merged, a run tidies up: its worktree is removed with its local branch (the gate first
@@ -154,6 +156,13 @@ export function runWorktreeLabel(
 }
 
 const runId = (f: Flow) => f.id || f.file;
+/** A space's link to its run, with the flow's outcome once it ended. */
+const linkTo = (f: Flow, project: string, kind: SpaceRun["kind"]): SpaceRun => ({
+  id: runId(f),
+  project,
+  kind,
+  ...(f.outcome ? { outcome: f.outcome } : {}),
+});
 
 export function planTidy(a: TidyInput): TidyPlan {
   const plan: TidyPlan = { close: [], remove: [], rename: [], origins: [], prs: [], runs: [] };
@@ -222,7 +231,7 @@ export function planTidy(a: TidyInput): TidyPlan {
     if (!sp || (sp.origin && sp.origin !== "sandcastle")) continue;
     handled.add(sp.id);
     if (sp.origin !== "sandcastle") plan.origins.push({ ws: sp.id, origin: "sandcastle" });
-    plan.runs.push({ ws: sp.id, run: { id: runId(flow), project, kind: "worktree" } });
+    plan.runs.push({ ws: sp.id, run: linkTo(flow, project, "worktree") });
     const known = runPr.get(runId(flow));
     if (known) plan.prs.push({ ws: sp.id, pr: known.pr });
     const branchName = flow.branch?.split("/").pop() ?? "";
@@ -244,7 +253,7 @@ export function planTidy(a: TidyInput): TidyPlan {
     const pr = (r.flow && runPr.get(runId(r.flow))?.pr) ?? prOf(r.flow, r.slug, r.pr);
     if (r.flow)
       sessions.set(sp.id, {
-        run: { id: runId(r.flow), project: r.project, kind: "session" },
+        run: linkTo(r.flow, r.project, "session"),
         pr,
         fresh: true,
       });
@@ -253,9 +262,18 @@ export function planTidy(a: TidyInput): TidyPlan {
       `Sandcastle ${r.project}`,
     ]);
   }
+  // a stored link learns its flow's outcome once the flow ended (the session's agent may be long gone)
+  const flowById = new Map(a.flows.map(({ flow }) => [runId(flow), flow]));
   for (const [ws, run] of a.links)
-    if (run.kind === "session" && byId.has(ws) && !handled.has(ws) && !sessions.has(ws))
-      sessions.set(ws, { run, pr: runPr.get(run.id)?.pr ?? null, fresh: false });
+    if (run.kind === "session" && byId.has(ws) && !handled.has(ws) && !sessions.has(ws)) {
+      const flow = flowById.get(run.id);
+      const now = flow ? linkTo(flow, run.project, "session") : run;
+      sessions.set(ws, {
+        run: now,
+        pr: runPr.get(run.id)?.pr ?? null,
+        fresh: now.outcome !== run.outcome,
+      });
+    }
   for (const [ws, s] of sessions) {
     if (s.fresh) plan.runs.push({ ws, run: s.run });
     if (s.pr) plan.prs.push({ ws, pr: s.pr });
