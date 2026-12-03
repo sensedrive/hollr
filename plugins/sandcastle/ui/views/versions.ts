@@ -1,68 +1,111 @@
 /**
- * Versionen (design v36, `screen:versionen`): a matrix projects × machines – does the machine's lul-workr carry the
- * project's loop (passt / Update verfügbar / Bereich nicht erfüllt), or is the loop still forked, the project not
- * checked out there, the machine offline. Per machine its installed version and „Aktualisieren“ (gate `tools`
- * `run lul-workr` on that machine, like the Werkzeuge screen); per forked project the hint to migrate.
- * Narrow: machine cards on top, one card per project below. Rebuilt only when what it shows changed.
+ * Versionen (Recto `sandcastle-versionen`): per machine a lane like the Laufplan's – its lul-workr, what it needs
+ * (aktuell / Update / Update nötig / läuft / fehlgeschlagen / keine Antwort / offline) and its one action
+ * („Aktualisieren“ = gate `tools` `run lul-workr` on that machine, like the Werkzeuge screen) – and one compact state
+ * pill per project, beside a column of the projects with their range. The head says at a glance which machine needs
+ * what and which project's range is not met. Narrow: one card per machine, its projects as rows.
+ * Rebuilt only when what it shows changed; the legend is folded („Zustände erklärt“).
  */
 import { tools } from "../api";
 import { fill, h, icon } from "../dom";
 import { ICON } from "../icons";
 import { errorText, hooks, state, toast } from "../state";
-import type { Server, ToolState } from "../types";
-import { type CellState, cellLabel, cellState, type MachineVersions, newer, summary, versionRows } from "../versions";
+import type { Project, Server, ToolState } from "../types";
+import {
+  type AttentionKind,
+  attention,
+  type CellState,
+  cellLabel,
+  cellState,
+  type MachineState,
+  type MachineVersions,
+  machineState,
+  newer,
+  summary,
+  type VersionRow,
+  versionRows,
+} from "../versions";
 
-const CELL_ICON: Record<CellState, string> = {
+const CELL_ICON: Record<CellState, string | null> = {
   ok: ICON.check,
   update: ICON.arrowUp,
   unmet: ICON.x,
   forked: ICON.gitFork,
   none: ICON.minus,
-  absent: ICON.minus,
+  absent: null,
   offline: ICON.wifiOff,
-  unknown: ICON.alert,
+  unknown: ICON.circleHelp,
 };
 
-const LEGEND: [CellState, string][] = [
-  ["ok", "passt"],
-  ["update", "Update verfügbar"],
-  ["unmet", "Bereich nicht erfüllt"],
-  ["forked", "Schleife abgezweigt"],
-  ["absent", "nicht ausgecheckt"],
-  ["offline", "Rechner offline"],
+/** attention kind → the pill look it borrows, and its icon */
+const ATTENTION: Record<Exclude<AttentionKind, "ok">, [string, string]> = {
+  unmet: ["unmet", ICON.x],
+  failed: ["unmet", ICON.circleX],
+  running: ["running", ICON.refresh],
+  update: ["update", ICON.arrowUp],
+  missing: ["unknown", ICON.arrowDown],
+  silent: ["unknown", ICON.circleHelp],
+  offline: ["offline", ICON.wifiOff],
+};
+
+const MACHINE_LABEL: Record<MachineState, string> = {
+  current: "aktuell",
+  update: "Update",
+  needed: "Update nötig",
+  missing: "nicht installiert",
+  running: "läuft …",
+  failed: "Fehler",
+  silent: "keine Antwort",
+  offline: "offline",
+  unknown: "…",
+};
+
+const LEGEND: [CellState, string, string][] = [
+  ["ok", "passt", "erfüllt den Bereich des Projekts"],
+  ["update", "Update", "passt, eine neuere Version ist da"],
+  ["unmet", "nicht erfüllt", "Bereich nicht erfüllt – Rechner aktualisieren"],
+  ["forked", "abgezweigt", "eigene Schleife, noch nicht auf dem Bundle"],
+  ["none", "ohne Bereich", "kein lulWorkr in .lul-workr.json"],
+  ["absent", "nicht ausgecheckt", "Projekt liegt nicht auf dem Rechner"],
+  ["unknown", "unbekannt", "Hollr dort zu alt oder keine Antwort"],
+  ["offline", "offline", "Rechner offline"],
 ];
 
 /** server id → lul-workr in its gate `tools`, or why that didn't answer */
 const toolStates = new Map<string, ToolState | { error: string }>();
-/** machines whose update this page started and still waits for */
+/** machines whose update runs (started here or seen running) and is still waited for */
 const updating = new Set<string>();
 let lastTools = 0;
 
 let root: HTMLElement | null = null;
-let summaryEl: HTMLElement;
-let errorEl: HTMLElement;
-let matrixEl: HTMLElement;
+let headEl: HTMLElement;
+let gridEl: HTMLElement;
+let legendEl: HTMLElement;
 let statusEl: HTMLElement;
 let sig = "";
 
 export function versionsView(): HTMLElement {
   if (root) return root;
-  summaryEl = h("p", { class: "vm-summary" });
-  errorEl = h("div", { class: "vm-error-host" });
-  matrixEl = h("div", { class: "vm" });
+  headEl = h("header", { class: "vm-head" });
+  gridEl = h("div", { class: "vm-grid" });
   statusEl = h("span", { class: "sr", role: "status" });
-  const legend = h(
-    "ul",
-    { class: "vm-legend", "aria-label": "Legende der Zustände" },
-    ...LEGEND.map(([s, text]) => h("li", {}, h("span", { class: "vm-cell", "data-state": s }, icon(CELL_ICON[s], "vm-ic"), text))),
+  // kept across re-renders: an open legend stays open
+  legendEl = h(
+    "details",
+    { class: "vm-legend" },
+    h("summary", { class: "vm-legend-toggle" }, icon(ICON.chevRight, "vm-ic vm-chev"), "Zustände erklärt"),
+    h(
+      "ul",
+      { class: "vm-legend-list", "aria-label": "Zustände" },
+      ...LEGEND.map(([s, label, text]) => h("li", {}, pill(s, label), h("span", { class: "vm-legend-text" }, text))),
+    ),
   );
   root = h(
     "div",
     { class: "vm-page" },
-    h("header", { class: "vm-intro" }, h("h2", { class: "vm-heading" }, "lul-workr-Versionen"), summaryEl),
-    errorEl,
-    legend,
-    matrixEl,
+    headEl,
+    h("p", { class: "vm-hint" }, icon(ICON.arrowRight, "vm-ic"), "Jeder Rechner hat sein eigenes lul-workr – ein Update gilt für alle Projekte darauf."),
+    gridEl,
     statusEl,
   );
   return root;
@@ -110,7 +153,9 @@ async function loadTools(s: Server): Promise<void> {
     const t = (await tools.list(s.id)).find((x) => x.name === "lul-workr");
     if (!t) throw new Error("Werkzeug lul-workr unbekannt (Hollr zu alt)");
     toolStates.set(s.id, t);
-    if (updating.has(s.id) && !t.running) finished(s, t);
+    // an update started elsewhere (Werkzeuge, another device) is followed like one started here
+    if (t.running) updating.add(s.id);
+    else if (updating.has(s.id)) finished(s, t);
   } catch (err) {
     toolStates.set(s.id, { error: errorText(err) });
   } finally {
@@ -119,10 +164,12 @@ async function loadTools(s: Server): Promise<void> {
   hooks.render();
 }
 
+const lastLine = (log?: string) => log?.trim().split("\n").pop() ?? "";
+
 function finished(s: Server, t: ToolState): void {
   updating.delete(s.id);
   if (t.exit) {
-    const last = t.log?.trim().split("\n").pop() ?? "";
+    const last = lastLine(t.log);
     toast(`lul-workr auf ${s.label}: Aktualisierung fehlgeschlagen (Exit ${t.exit})${last ? ` – ${last}` : ""}`);
   } else toast(`lul-workr auf ${s.label} ist jetzt ${t.version ?? "aktualisiert"}.`, "info");
   statusEl.textContent = "";
@@ -147,50 +194,128 @@ async function update(s: Server): Promise<void> {
   hooks.render();
 }
 
-function machineHead(m: MachineVersions): HTMLElement {
-  const s = m.server;
-  const t = tool(s.id);
-  const busy = updating.has(s.id) || !!t?.running;
-  const hasNew = newer(m.latest, m.installed);
-  const host = state.statuses.get(s.id)?.machine.host ?? "";
+function pill(s: string, text: string, ic: string | null = CELL_ICON[s as CellState] ?? null, title?: string): HTMLElement {
+  return h("span", { class: "vm-pill", "data-state": s, title }, ic ? icon(ic, "vm-ic") : null, text);
+}
+
+interface Lane {
+  m: MachineVersions;
+  state: MachineState;
+  cells: CellState[];
+}
+
+function laneHead(l: Lane): HTMLElement {
+  const s = l.m.server;
+  const host = state.statuses.get(s.id)?.machine.host;
   // why the newest release is unknown (gh missing, an older Hollr without gate `tools` for plugins …)
   const asked = toolStates.get(s.id);
-  const unknownLatest = asked && "error" in asked ? `Neueste Version unbekannt: ${asked.error}` : t?.latestError;
-  const version = !s.online
-    ? "offline · Version unbekannt"
-    : m.error
-      ? "keine Antwort"
-      : m.installed === null
-        ? "lul-workr nicht installiert"
-        : m.installed === undefined
-          ? "lul-workr …"
+  const unknownLatest = asked && "error" in asked ? `Neueste Version unbekannt: ${asked.error}` : tool(s.id)?.latestError;
+  const { installed, latest } = l.m;
+  const version =
+    l.state === "offline" || (l.state === "silent" && !installed)
+      ? [h("span", {}, "Version unbekannt")]
+      : installed === null
+        ? [h("span", {}, "lul-workr fehlt")]
+        : installed === undefined
+          ? [h("span", {}, "lul-workr …")]
           : [
-              "lul-workr ",
-              h("span", { class: "vm-num" }, m.installed),
-              hasNew ? h("span", { class: "vm-new" }, icon(ICON.arrowUp, "vm-ic"), `neu: ${m.latest}`) : null,
+              h("span", {}, "lul-workr"),
+              h("b", { class: "vm-num" }, installed),
+              newer(latest, installed) ? h("span", { class: "vm-new" }, icon(ICON.arrowRight, "vm-ic"), latest) : null,
             ];
   return h(
+    "header",
+    { class: "vm-lane-head" },
+    h(
+      "span",
+      { class: "vm-lane-row" },
+      h("span", { class: "vm-dot", "aria-hidden": "true" }),
+      h("b", { class: "vm-lane-name", title: host && host !== s.label ? `${s.label} · ${host}` : host }, s.label),
+      h("span", { class: "vm-lane-state" }, MACHINE_LABEL[l.state]),
+    ),
+    h("span", { class: "vm-version", title: unknownLatest }, ...version),
+  );
+}
+
+function laneFoot(l: Lane): HTMLElement | null {
+  const s = l.m.server;
+  const t = tool(s.id);
+  const label = `lul-workr auf ${s.label} aktualisieren`;
+  const latest = l.m.latest;
+  switch (l.state) {
+    case "offline":
+      return null;
+    case "silent":
+      return h("footer", { class: "vm-lane-foot" }, h("button", { class: "btn small vm-wide", onclick: () => hooks.refresh() }, icon(ICON.refresh, "vm-ic"), "Erneut abfragen"));
+    case "running":
+      return h(
+        "footer",
+        { class: "vm-lane-foot" },
+        h(
+          "div",
+          { class: "vm-run" },
+          h("span", { class: "vm-run-title" }, icon(ICON.refresh, "vm-ic vm-spin"), latest ? `Aktualisiert auf ${latest} …` : "Aktualisiert …"),
+          h("span", { class: "vm-bar", role: "progressbar", "aria-label": `Aktualisierung auf ${s.label} läuft` }),
+          h("span", { class: "vm-log" }, lastLine(t?.log) || "startet …"),
+        ),
+      );
+    case "failed":
+      return h(
+        "footer",
+        { class: "vm-lane-foot" },
+        h(
+          "div",
+          { class: "vm-run" },
+          h("span", { class: "vm-fail-title" }, icon(ICON.x, "vm-ic"), `Fehlgeschlagen · Exit ${t?.exit}`),
+          lastLine(t?.log) ? h("span", { class: "vm-log wrap", title: t?.log }, lastLine(t?.log)) : null,
+          h("button", { class: "btn small vm-wide", "aria-label": label, onclick: () => update(s) }, icon(ICON.refresh, "vm-ic"), "Erneut versuchen"),
+        ),
+      );
+    case "update":
+    case "needed":
+    case "missing":
+      return h(
+        "footer",
+        { class: "vm-lane-foot" },
+        h(
+          "button",
+          { class: "btn primary small vm-wide", "aria-label": label, onclick: () => update(s) },
+          icon(l.state === "missing" ? ICON.arrowDown : ICON.arrowUp, "vm-ic"),
+          l.state === "missing" ? "Installieren" : "Aktualisieren",
+        ),
+      );
+    default:
+      return h(
+        "footer",
+        { class: "vm-lane-foot" },
+        h("button", { class: "btn ghost small", "aria-label": label, onclick: () => update(s) }, icon(ICON.refresh, "vm-ic"), "Aktualisieren"),
+      );
+  }
+}
+
+function cell(r: VersionRow, l: Lane, i: number, p: Project | undefined): HTMLElement {
+  const s = l.cells[i] ?? "unknown";
+  const title =
+    s === "forked"
+      ? "Eigene Schleife – umstellen mit lul-workr project migrate"
+      : s === "unknown"
+        ? (l.m.error ?? "Hollr auf diesem Rechner kennt den lulWorkr-Bereich nicht (zu alt)")
+        : undefined;
+  return h("div", { class: "vm-cell", "data-state": s }, h("span", { class: "vm-cell-name" }, r.name), pill(s, cellLabel(s, p, l.m), CELL_ICON[s], title));
+}
+
+function projectRow(r: VersionRow): HTMLElement {
+  return h(
     "div",
-    { class: "vm-machine", "data-offline": !s.online || m.error ? "true" : undefined },
-    h("span", { class: "vm-machine-name" }, icon(ICON.server, "vm-ic"), s.label),
-    h("span", { class: "vm-host" }, host),
-    h("span", { class: "vm-version", title: unknownLatest }, ...(Array.isArray(version) ? version : [version])),
-    s.online && !m.error
-      ? h(
-          "span",
-          { class: "vm-update" },
-          h(
-            "button",
-            {
-              class: `btn${hasNew && !busy ? " primary" : ""}`,
-              disabled: busy,
-              "aria-label": busy ? `Aktualisierung auf ${s.label} läuft` : `lul-workr auf ${s.label} aktualisieren`,
-              onclick: () => update(s),
-            },
-            busy ? "läuft …" : "Aktualisieren",
-          ),
-        )
-      : null,
+    { class: "vm-prow" },
+    h("b", { class: "vm-prow-name" }, r.name),
+    r.mode === "forked"
+      ? h("span", { class: "vm-prow-hint" }, "abgezweigt – umstellen: ", h("code", {}, "lul-workr project migrate"))
+      : r.mode === "bundle"
+        ? h("span", { class: "vm-prow-hint" }, "Bundle · ", h("code", {}, r.range ?? ""))
+        : r.mode === "none"
+          ? h("span", { class: "vm-prow-hint" }, "ohne Schleife, ohne Bereich")
+          : null,
   );
 }
 
@@ -199,51 +324,60 @@ export function renderVersions(): void {
   const ms = machines();
   const rows = versionRows(state.machineProjects);
   const projectOn = (server: string, slug: string) => state.machineProjects.get(server)?.find((p) => p.slug === slug && !p.error);
-  const cells = rows.map((r) => ms.map((m) => cellState(projectOn(m.server.id, r.slug), m)));
+  const lanes: Lane[] = ms.map((m) => {
+    const cells = rows.map((r) => cellState(projectOn(m.server.id, r.slug), m));
+    const t = tool(m.server.id);
+    return { m, cells, state: machineState(m, cells, updating.has(m.server.id) || !!t?.running, t?.exit) };
+  });
   const loading = !rows.length && ms.some((m) => m.server.online && !state.machineProjects.has(m.server.id) && !m.error);
-  const failing = ms.find((m) => m.server.online && m.error);
   const next = JSON.stringify([
-    ms.map((m) => [m.server, m.installed, m.latest, m.error, updating.has(m.server.id), toolStates.get(m.server.id), state.statuses.get(m.server.id)?.machine.host]),
+    lanes.map((l) => [l.m, l.state, l.cells, toolStates.get(l.m.server.id), state.statuses.get(l.m.server.id)?.machine.host]),
     rows,
-    cells,
     loading,
   ]);
   if (next === sig) return;
   sig = next;
 
-  const unmet = cells.flat().filter((c) => c === "unmet").length;
-  summaryEl.textContent = loading ? "Frage die Rechner nach ihrer lul-workr-Version …" : summary(rows, unmet);
+  const latest = ms.reduce<string | undefined>((a, m) => (newer(m.latest, a) || !a ? (m.latest ?? a) : a), undefined);
+  const items = loading ? [] : attention(rows, lanes.map((l) => ({ label: l.m.server.label, state: l.state, cells: l.cells })));
   fill(
-    errorEl,
-    failing && !loading
+    headEl,
+    h(
+      "div",
+      { class: "vm-title" },
+      h("span", { class: "vm-title-row" }, h("h2", { class: "vm-heading" }, "lul-workr-Versionen"), latest ? h("span", { class: "vm-latest" }, `neueste ${latest}`) : null),
+      h("p", { class: "vm-summary" }, loading ? "Frage die Rechner nach ihrer lul-workr-Version …" : summary(rows)),
+    ),
+    items.length
       ? h(
-          "div",
-          { class: "vm-error", role: "alert" },
-          icon(ICON.alert, "vm-error-ic"),
-          h(
-            "div",
-            { class: "vm-error-body" },
-            h("p", { class: "vm-error-title" }, `${failing.server.label} antwortet nicht – seine Spalte zeigt keinen Stand.`),
-            h("p", { class: "vm-error-text" }, h("code", {}, failing.error ?? "")),
+          "ul",
+          { class: "vm-attention", "aria-label": "Auf einen Blick" },
+          ...items.map((a) =>
+            h(
+              "li",
+              {},
+              a.kind === "ok"
+                ? h("span", { class: "vm-allgood" }, icon(ICON.check, "vm-ic"), a.text)
+                : pill(ATTENTION[a.kind][0], a.text, ATTENTION[a.kind][1]),
+            ),
           ),
-          h("button", { class: "btn", onclick: () => hooks.refresh() }, "Erneut abfragen"),
         )
       : null,
   );
 
   if (loading) {
     fill(
-      matrixEl,
+      gridEl,
       h(
         "div",
         { class: "vm-skeleton", "aria-busy": "true" },
         h("span", { class: "sr", role: "status" }, "Versionen werden von den Rechnern geladen …"),
-        ...Array.from({ length: 8 }, () =>
+        ...Array.from({ length: 6 }, () =>
           h(
             "div",
-            { class: "vm-skeleton-row", style: `--vm-cols: ${Math.max(ms.length, 1)}` },
-            h("span", { class: "vm-bar wide" }),
-            ...ms.map(() => h("span", { class: "vm-bar" })),
+            { class: "vm-skeleton-row", style: `--vm-lanes: ${Math.max(ms.length, 1)}` },
+            h("span", { class: "vm-sk wide" }),
+            ...ms.map(() => h("span", { class: "vm-sk" })),
           ),
         ),
       ),
@@ -252,7 +386,7 @@ export function renderVersions(): void {
   }
   if (!rows.length) {
     fill(
-      matrixEl,
+      gridEl,
       h(
         "div",
         { class: "vm-empty" },
@@ -262,59 +396,39 @@ export function renderVersions(): void {
     );
     return;
   }
-  const off = (m: MachineVersions) => (!m.server.online || m.error ? "true" : undefined);
+  gridEl.style.setProperty("--vm-rows", String(rows.length));
+  gridEl.style.setProperty("--vm-lanes", String(lanes.length));
   fill(
-    matrixEl,
-    h("ul", { class: "vm-machines", "aria-label": "Rechner" }, ...ms.map((m) => h("li", { class: "vm-machine-card" }, machineHead(m)))),
+    gridEl,
     h(
-      "div",
-      { class: "vm-scroll" },
+      "section",
+      { class: "vm-projects", "aria-label": "Projekte" },
       h(
-        "table",
-        { class: "vm-table" },
-        h("caption", { class: "sr" }, "lul-workr-Version je Projekt und Rechner"),
-        h(
-          "thead",
-          { class: "vm-thead" },
-          h(
-            "tr",
-            {},
-            h("th", { scope: "col", class: "vm-corner" }, "Projekt"),
-            ...ms.map((m) => h("th", { scope: "col", class: "vm-col", "data-offline": off(m) }, machineHead(m))),
-          ),
-        ),
-        h(
-          "tbody",
-          {},
-          ...rows.map((r, i) =>
-            h(
-              "tr",
-              { class: "vm-row" },
-              h(
-                "th",
-                { scope: "row", class: "vm-project" },
-                h("span", { class: "vm-project-name" }, r.name),
-                r.mode === "forked"
-                  ? h("span", { class: "vm-hint" }, "Umstellen: ", h("code", {}, "lul-workr project migrate"))
-                  : r.mode === "bundle"
-                    ? h("span", { class: "vm-hint" }, "Bundle · lulWorkr ", h("code", {}, r.range ?? ""))
-                    : r.mode === "none"
-                      ? h("span", { class: "vm-hint" }, "ohne Schleife und ohne lulWorkr-Bereich")
-                      : null,
-              ),
-              ...ms.map((m, j) => {
-                const s = cells[i]?.[j] ?? "unknown";
-                return h(
-                  "td",
-                  { class: "vm-td", "data-offline": s === "offline" || s === "unknown" ? "true" : undefined },
-                  h("span", { class: "vm-td-machine" }, m.server.label),
-                  h("span", { class: "vm-cell", "data-state": s }, icon(CELL_ICON[s], "vm-ic"), cellLabel(s, projectOn(m.server.id, r.slug), m)),
-                );
-              }),
-            ),
-          ),
-        ),
+        "header",
+        { class: "vm-col-head" },
+        h("span", { class: "vm-lane-row" }, h("b", { class: "vm-lane-name" }, "Projekte"), h("span", { class: "vm-count" }, rows.length)),
+        h("span", { class: "vm-col-sub" }, "Bereich aus .lul-workr.json"),
       ),
+      ...rows.map(projectRow),
     ),
+    ...lanes.map((l) => {
+      const blank = l.state === "offline" || l.state === "silent";
+      return h(
+        "section",
+        { class: "vm-lane", "data-state": l.state, "aria-label": `Rechner ${l.m.server.label}` },
+        laneHead(l),
+        ...(blank
+          ? [
+              h(
+                "p",
+                { class: "vm-note" },
+                l.state === "offline" ? "Offline – der Stand kommt, sobald der Rechner wieder da ist." : `${l.m.error} – die Spalte zeigt keinen Stand.`,
+              ),
+            ]
+          : rows.map((r, i) => cell(r, l, i, projectOn(l.m.server.id, r.slug)))),
+        laneFoot(l),
+      );
+    }),
+    legendEl,
   );
 }

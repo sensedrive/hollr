@@ -1,40 +1,63 @@
 /**
- * Ticket details in the shared side panel: JIRA status with its transitions, product labels (written to JIRA),
- * assignee, epic, description, comments; „Sandcastle“ (where the Laufplan has it: „Einplanen auf ▾ <Spur>“ /
- * „Aus dem Plan nehmen“), „Bau“ (story, children with run phase and machine, the grill of the ticket) and „Abgleich“ (drift, „Angleichen“). Text and comments load once per
- * opening; the live blocks follow every poll and rebuild only when what they show changed.
+ * Ticket details in the shared side panel (Recto `sandcastle-details*`, a sheet on phones): key, title, one meta line
+ * (JIRA status as a pill that opens the transitions, assignee, epic), label chips, then ONE „Nächster Schritt“ card
+ * that follows the ticket's stage – grill it (start or live grill), plan it („Einplanen auf ▾“), where the Laufplan
+ * has it, its run, what got built – a drift banner only when JIRA and GitHub disagree, the GitHub family and pull
+ * requests as compact lists, and „Beschreibung · Kommentare“ as tabs. Text and comments load once per opening; the
+ * live parts follow every poll and rebuild only when what they show changed.
  */
 import { applyTicketDrift, editTicketLabels, planStory, removeFromPlan, transitionTicket } from "../actions";
 import { api } from "../api";
 import { derive, type Derived } from "../derive";
-import { fill, fmtDate, h, html, icon } from "../dom";
+import { fill, fmtDate, h, icon } from "../dom";
+import { isLiveGrill } from "../grill";
 import { ICON } from "../icons";
 import { PHASE_TEXT } from "../model";
-import { allTracks, storyPlaces, trackLabel, trackName } from "../plan";
-import { errorText, hooks, serverLabel, state, toast } from "../state";
-import { actionable, applyHint, buildLine, driftText, INFO_KINDS, jiraLabel, liveState, memberPhase, openChildren, ticketFacets, typeIcon } from "../tickets";
+import { allTracks, storyPlaces, type TrackState, trackLabel, trackName } from "../plan";
+import { errorText, hooks, serverLabel, state } from "../state";
+import { actionable, applyHint, buildLine, driftText, INFO_KINDS, initials, jiraLabel, liveState, memberPhase, openChildren, ticketFacets, typeIcon } from "../tickets";
 import type { Comment, FamilyMember, JiraIssueDetail, JiraTicket } from "../types";
 import { grillBlock, grillBlockSig } from "./grilling";
-import { claimPanel, closeSidebar, commentList, extLink, externalLinks, openIssue, prListEl } from "./sidebar";
+import { menuRow, popover } from "./menu";
+import {
+  addChip,
+  claimPanel,
+  detPill,
+  detSection,
+  headRow,
+  labelChip,
+  memberRow,
+  metaLine,
+  prListEl,
+  resetTextTab,
+  sheetHandle,
+  textTabs,
+} from "./sidebar";
 
 let shown: string | null = null;
 let detail: JiraIssueDetail | null = null;
 let panel: HTMLElement | null = null;
-let live: HTMLElement | null = null;
+let headHost: HTMLElement | null = null;
+let driftHost: HTMLElement | null = null;
+let stageHost: HTMLElement | null = null;
+let liveHost: HTMLElement | null = null;
+let headSig = "";
+let driftSig = "";
+let stageSig = "";
 let liveSig = "";
-let grillHost: HTMLElement | null = null;
-let grillSig = "";
-/** „Einplanen auf ▾“ open, and the section's last notice – kept across poll rebuilds of the live blocks */
-let sandMenu = false;
-let sandNotice = "";
+/** the card's last notice („Eingeplant am Ende von …“), the open label field, all children shown – kept across polls */
+let notice = "";
+let labelOpen = false;
+let allKids = false;
 
 const release = () => {
   shown = null;
   detail = null;
-  live = null;
-  grillHost = null;
-  sandMenu = false;
-  sandNotice = "";
+  headHost = driftHost = stageHost = liveHost = null;
+  notice = "";
+  labelOpen = false;
+  allKids = false;
+  panel?.classList.remove("det");
 };
 
 const ticketOf = (key: string): JiraTicket | undefined => state.jira?.tickets.find((t) => t.key === key) ?? (detail?.ticket.key === key ? detail.ticket : undefined);
@@ -42,9 +65,12 @@ const ticketOf = (key: string): JiraTicket | undefined => state.jira?.tickets.fi
 export async function openTicketSide(key: string): Promise<void> {
   if (!key) return;
   panel = claimPanel(release);
+  panel.classList.add("det");
   if (shown !== key) {
-    sandMenu = false;
-    sandNotice = "";
+    notice = "";
+    labelOpen = false;
+    allKids = false;
+    resetTextTab();
   }
   shown = key;
   detail = null;
@@ -61,7 +87,7 @@ async function loadDetail(key: string): Promise<void> {
     render(key);
   } catch (err) {
     if (shown !== key || !panel) return;
-    const body = panel.querySelector(".side-static");
+    const body = panel.querySelector(".det-static");
     if (body) fill(body, h("p", { class: "error" }, errorText(err)));
   }
 }
@@ -69,340 +95,374 @@ async function loadDetail(key: string): Promise<void> {
 function render(key: string): void {
   if (!panel) return;
   const t = ticketOf(key);
-  live = h("div", { class: "side-live" });
-  liveSig = "";
-  grillHost = h("div", { class: "side-grill" });
-  grillSig = "";
+  headHost = h("div", { class: "det-top" });
+  driftHost = h("div", { class: "det-live" });
+  stageHost = h("div", { class: "det-live" });
+  liveHost = h("div", { class: "det-live" });
+  headSig = driftSig = stageSig = liveSig = "";
   fill(
     panel,
+    sheetHandle(),
+    headRow(`${t ? `${typeIcon(t.type)} ` : ""}${key}`, t?.type ?? null, t?.url ? { text: "JIRA", url: t.url } : null),
     h(
       "div",
-      { class: "side-head" },
-      h("button", { class: "btn ghost", onclick: closeSidebar }, "✕ Schließen"),
-      t?.url ? extLink(`${key} in JIRA`, t.url, "side-num") : h("span", { class: "side-num" }, key),
-    ),
-    h(
-      "div",
-      { class: "side-body" },
-      h("h2", { class: "side-title" }, t?.summary ?? key),
-      live,
-      grillHost,
-      h("div", { class: "side-static" }, ...staticPart(key)),
+      { class: "det-body" },
+      h("h2", { class: "det-title" }, t?.summary ?? key),
+      headHost,
+      driftHost,
+      stageHost,
+      liveHost,
+      h("div", { class: "det-static" }, detail ? staticPart(key, detail) : h("p", { class: "det-cap" }, "Beschreibung und Kommentare laden …")),
     ),
   );
   renderTicketLive();
 }
 
-function staticPart(key: string): (HTMLElement | null)[] {
-  if (!detail) return [h("p", { class: "muted" }, "Beschreibung und Kommentare laden …")];
-  const d = detail;
-  const list = commentList(d.comments);
-  const comments = list.el;
-  const heading = list.heading;
-  const text = h("textarea", { rows: 3, placeholder: "Kommentar schreiben …" });
-  const send = h("button", { class: "btn primary" }, "Kommentieren");
-  send.addEventListener("click", async () => {
-    const body = text.value.trim();
-    if (!body) return;
-    send.disabled = true;
-    try {
+function staticPart(key: string, d: JiraIssueDetail): HTMLElement {
+  return textTabs({
+    html: d.description.trim() ? d.descriptionHtml : "",
+    empty: "Keine Beschreibung.",
+    comments: d.comments,
+    post: async (body) => {
       const { comment } = await api<{ comment: Comment }>("/api/jira/comment", { slug: state.slug, key, body });
-      text.value = "";
-      if (shown === key) {
-        d.comments.push(comment);
-        list.add(comment);
-      }
-    } catch (err) {
-      toast(errorText(err));
-    } finally {
-      send.disabled = false;
-    }
+      if (shown !== key) return null;
+      d.comments.push(comment);
+      return comment;
+    },
   });
-  return [
-    h(
-      "details",
-      { class: "side-desc", open: d.descriptionHtml.length < 1500 },
-      h("summary", {}, "Beschreibung"),
-      externalLinks(html("markdown", d.description.trim() ? d.descriptionHtml : '<p class="muted">Keine Beschreibung.</p>')),
-    ),
-    h("section", {}, heading, comments, h("div", { class: "comment-form" }, text, send)),
-  ];
 }
 
-/** The blocks that follow polls. Called by app.ts after every render. */
+/** The parts that follow polls. Called by app.ts after every render. */
 export function renderTicketLive(): void {
-  if (shown === null || !live || !panel) return;
+  if (shown === null || !panel || !headHost || !driftHost || !stageHost || !liveHost) return;
   const key = shown;
   const t = ticketOf(key);
   if (!t) return;
   const d = derive();
-  const g = t.family.grill;
-  // an open grill ticket without a story can be grilled whatever the JIRA status – not only in „Zu grillen“
-  const startable = !!g && g.state === "open" && !t.family.story;
-  const gSig = g ? grillBlockSig(d, g.n, startable) : "";
-  if (grillHost && gSig !== grillSig) {
-    grillSig = gSig;
-    fill(grillHost, g ? grillBlock(d, g.n, startable) : null);
-  }
-  const fam = [t.family.story, ...t.family.children].filter((m): m is FamilyMember => !!m).map((m) => [m.n, m.state, d.runs.get(m.n)?.issue.phase, d.trackOf.get(m.n)?.server.id]);
-  const sand = sandFacts(t, d);
-  const sig = JSON.stringify([t, detail?.transitions, fam, state.jira?.fetchedAt, facetLabels().length, sand, sandMenu, sandNotice]);
-  if (sig === liveSig) return;
-  liveSig = sig;
-  const title = panel.querySelector(".side-title");
+  const title = panel.querySelector(".det-title");
   if (title) title.textContent = t.summary;
-  fill(live, metaBlock(t), statusBlock(t), sandBlock(t, sand), labelsBlock(t), buildBlock(t, d), driftBlock(t));
-}
 
-interface SandFacts {
-  /** open children on GitHub: something to build */
-  grilled: boolean;
-  story: boolean;
-  /** every track it can be planned on */
-  tracks: { server: string; track: string; name: string; status: string; disabled: boolean }[];
-  planned: { server: string; track: string; name: string; pos: number; started: boolean } | null;
-}
-
-/** What the „Sandcastle“ section shows: where the Laufplan has the ticket, or the tracks it can be planned on. */
-function sandFacts(t: JiraTicket, d: Derived): SandFacts {
-  const place = storyPlaces(d.plan).get(t.key);
-  const nameOf = (server: string, track: string) => {
-    const m = d.plan.find((x) => x.server.id === server);
-    const tr = m?.tracks.find((x) => x.id === track);
-    return m && tr ? trackName(m, tr) : serverLabel(server);
-  };
-  const tracks = allTracks(d.plan).map((tr) => {
-    const m = d.plan.find((x) => x.server.id === tr.server.id);
-    const waiting = tr.segments.filter((s) => !s.started).length;
-    return {
-      server: tr.server.id,
-      track: tr.id,
-      name: nameOf(tr.server.id, tr.id),
-      status: tr.state === "free" ? "frei – startet sofort" : `${trackLabel(tr)}${waiting ? ` · ${waiting} wartend` : ""}`,
-      disabled: tr.state === "setup" || !!m?.old,
-    };
-  });
-  return {
-    grilled: openChildren(t).length > 0,
-    story: !!t.family.story,
-    tracks,
-    planned: place ? { server: place.track.server.id, track: place.track.id, name: nameOf(place.track.server.id, place.track.id), pos: place.pos, started: place.started } : null,
-  };
-}
-
-function sandBlock(t: JiraTicket, f: SandFacts): HTMLElement {
-  const say = (text: string) => {
-    sandNotice = text;
-    renderTicketLive();
-  };
-  const notice = h("p", { class: "muted small sand-notice", role: "status" }, sandNotice);
-  const q = f.planned;
-  if (q) {
-    return h(
-      "section",
-      { class: "side-sand" },
-      h("h3", {}, "Sandcastle"),
-      h("p", { class: "sand-where" }, q.started ? "Läuft auf " : "Eingeplant auf ", h("b", {}, q.name), ` · Nr. ${q.pos}`),
-      h(
-        "div",
-        { class: "btn-row" },
-        h("button", { class: "btn", onclick: () => hooks.show("plan") }, "Im Laufplan zeigen"),
-        h(
-          "button",
-          { class: "btn", disabled: q.started, onclick: async () => (await removeFromPlan(q.server, q.track, t.key)) && say("Das Ticket ist nicht mehr im Plan.") },
-          "Aus dem Plan nehmen",
-        ),
-      ),
-      notice,
-    );
+  const hSig = JSON.stringify([t.status, t.category, t.assignee, t.epic, t.labels, facetLabels().length, labelOpen]);
+  if (hSig !== headSig) {
+    headSig = hSig;
+    fill(headHost, metaLine(statusButton(t), person(t), epic(t)), labelsRow(t));
+    if (labelOpen) headHost.querySelector("input")?.focus();
   }
-  const reasonId = `sand-reason-${t.key}`;
-  const toggle = h(
+
+  const act = actionable(t);
+  const dSig = JSON.stringify([t.drift, t.derived, t.released, state.jira?.fetchedAt]);
+  if (dSig !== driftSig) {
+    driftSig = dSig;
+    fill(driftHost, act.length ? driftBanner(t) : null);
+  }
+
+  const st = stageOf(t, d);
+  const sSig = st.kind === "grill" ? `grill:${grillBlockSig(d, st.n, st.startable)}` : JSON.stringify([st, notice]);
+  if (sSig !== stageSig) {
+    stageSig = sSig;
+    fill(stageHost, stageCard(t, d, st));
+  }
+
+  const fam = [t.family.grill, t.family.story, ...t.family.children].filter((m): m is FamilyMember => !!m).map((m) => [m.n, m.state, d.runs.get(m.n)?.issue.phase, d.trackOf.get(m.n)?.server.id]);
+  const lSig = JSON.stringify([t.family, t.prs, t.inMain, t.released, fam, allKids, act.length ? "" : [t.drift, state.jira?.fetchedAt]]);
+  if (lSig === liveSig) return;
+  liveSig = lSig;
+  fill(liveHost, githubPart(t, d), t.prs.length ? detSection("Pull Requests", String(t.prs.length), prListEl(t.prs)) : null, act.length ? null : quietDrift(t));
+}
+
+// ---- head: status, assignee, epic, labels
+
+function statusButton(t: JiraTicket): HTMLElement {
+  return h(
     "button",
-    {
-      class: "btn",
-      disabled: !f.grilled,
-      "aria-expanded": f.grilled ? String(sandMenu) : undefined,
-      "aria-describedby": f.grilled ? undefined : reasonId,
-      onclick: () => {
-        sandMenu = !sandMenu;
-        renderTicketLive();
-      },
-    },
-    sandMenu ? "Einplanen auf ▴" : "Einplanen auf ▾",
-  );
-  return h(
-    "section",
-    { class: "side-sand" },
-    h("h3", {}, "Sandcastle"),
-    h("div", { class: "btn-row" }, toggle),
-    f.grilled
-      ? null
-      : h(
-          "p",
-          { class: "muted small sand-reason", id: reasonId },
-          icon(ICON.lock, "sand-lock"),
-          f.story ? "Keine offenen Kinder – nichts mehr zu bauen" : "Erst grillen (Abschnitt „Grillen“) – ohne Story gibt es nichts zu bauen",
-        ),
-    f.grilled && sandMenu
-      ? h(
-          "ul",
-          {
-            class: "sand-menu",
-            "aria-label": "Spur wählen",
-            onkeydown: (e: Event) => {
-              if ((e as KeyboardEvent).key !== "Escape") return;
-              e.stopPropagation();
-              sandMenu = false;
-              renderTicketLive();
-            },
-          },
-          ...f.tracks.map((m) =>
-            h(
-              "li",
-              {},
-              h(
-                "button",
-                {
-                  class: "sand-item",
-                  disabled: m.disabled,
-                  onclick: async () => {
-                    sandMenu = false;
-                    renderTicketLive();
-                    if (await planStory(t.key, m.server, m.track)) say(`Eingeplant am Ende von ${m.name}.`);
-                  },
-                },
-                h("span", { class: "sand-item-name" }, m.name),
-                h("span", { class: "sand-item-status" }, m.status),
-              ),
-            ),
-          ),
-          f.tracks.length ? null : h("li", { class: "muted small" }, "Kein Rechner hat dieses Projekt ausgecheckt."),
-        )
-      : null,
-    notice,
+    { class: "det-status", "data-cat": t.category, "aria-haspopup": "menu", title: "Zustand in JIRA wechseln", onclick: (e: Event) => statusMenu(t, e.currentTarget as Element) },
+    h("span", { class: "det-status-dot" }),
+    t.status,
+    icon(ICON.chevDown, "sc-ico"),
   );
 }
 
-function metaBlock(t: JiraTicket): HTMLElement {
-  return h(
-    "dl",
-    { class: "side-meta" },
-    h("dt", {}, "Ticket"),
-    h("dd", {}, h("b", {}, t.key), " ", h("span", { class: "muted" }, `${typeIcon(t.type)} ${t.type}`)),
-    h("dt", {}, "Zustand"),
-    h("dd", {}, h("span", { class: `jstate cat-${t.category}` }, t.status)),
-    h("dt", {}, "Bearbeiter"),
-    h("dd", {}, t.assignee?.name ?? h("span", { class: "muted" }, "niemand")),
-    t.epic ? h("dt", {}, "Epic") : null,
-    t.epic ? h("dd", {}, `${t.epic.summary || t.epic.key} `, h("span", { class: "muted small" }, t.epic.key)) : null,
-  );
-}
-
-function statusBlock(t: JiraTicket): HTMLElement {
-  const transitions = (detail?.ticket.key === t.key ? detail.transitions : []).filter((x) => x.to !== t.status);
+function statusMenu(t: JiraTicket, anchor: Element): void {
+  const body = h("div", { class: "sc-menu" });
+  let close = () => {};
+  const expected = t.drift.find((x) => x.kind === "state-behind")?.expected;
+  const list = detail?.ticket.key === t.key ? detail.transitions.filter((x) => x.to !== t.status) : null;
   const go = async (to: string) => {
+    close();
     if (await transitionTicket(t.key, to)) await loadDetail(t.key);
   };
+  fill(
+    body,
+    ...(list === null
+      ? [h("p", { class: "det-cap det-pad" }, "Übergänge laden …")]
+      : list.length
+        ? list.map((x) => menuRow(ICON.arrowRight, x.to, { right: x.to === expected ? "von Sandcastle erwartet" : x.name !== x.to ? x.name : "", run: () => go(x.to) }))
+        : [h("p", { class: "det-cap det-pad" }, "Von hier aus erlaubt JIRA keinen Wechsel.")]),
+  );
+  close = popover(anchor, body, { title: h("header", { class: "sc-pop-title" }, h("b", {}, "Zustand in JIRA wechseln"), h("span", { class: "sc-dim" }, t.key)) });
+}
+
+function person(t: JiraTicket): HTMLElement {
+  const a = t.assignee;
+  if (!a) return h("span", { class: "det-cap" }, "niemand zugewiesen");
   return h(
-    "section",
-    {},
-    h("h3", {}, "Zustand wechseln"),
-    detail
-      ? transitions.length
-        ? h("div", { class: "btn-row" }, ...transitions.map((x) => h("button", { class: "btn", title: x.name, onclick: () => go(x.to) }, `→ ${x.to}`)))
-        : h("p", { class: "muted small" }, "Von hier aus erlaubt JIRA keinen Wechsel.")
-      : h("p", { class: "muted small" }, "Übergänge laden …"),
+    "span",
+    { class: "det-person", title: "Bearbeiter" },
+    a.avatarUrl ? h("img", { class: "det-avatar", src: a.avatarUrl, alt: "" }) : h("span", { class: "det-avatar" }, initials(a.name)),
+    a.name,
   );
 }
 
-/** Labels any ticket of the project uses: the choices of „Label hinzufügen“. */
+const epic = (t: JiraTicket) => (t.epic ? h("span", { class: "det-epic", title: "Epic" }, `⚡ ${t.epic.summary || t.epic.key} `, h("span", { class: "det-cap" }, t.epic.key)) : null);
+
+/** Labels any ticket of the project uses: the choices of „+ Label“. */
 const facetLabels = () => (state.jira ? [...ticketFacets(state.jira.tickets).labels.keys()].sort((a, b) => a.localeCompare(b, "de")) : []);
 
-function labelsBlock(t: JiraTicket): HTMLElement {
+function labelsRow(t: JiraTicket): HTMLElement {
+  const chips = t.labels.map((l) => labelChip(l, () => editTicketLabels(t.key, [], [l])));
+  const toggle = (open: boolean) => {
+    labelOpen = open;
+    renderTicketLive();
+  };
+  if (!labelOpen) return h("div", { class: "det-labels" }, ...chips, addChip(() => toggle(true)));
   const listId = "jira-labels";
-  const input = h("input", { type: "text", list: listId, placeholder: "Label in JIRA hinzufügen …", "aria-label": "Label hinzufügen", autocapitalize: "off" });
+  const input = h("input", { class: "det-label-input", type: "text", list: listId, placeholder: "Label in JIRA …", "aria-label": "Label hinzufügen", autocapitalize: "off" });
   const add = () => {
     const name = jiraLabel(input.value);
-    if (!name || t.labels.includes(name)) return;
-    input.value = "";
-    editTicketLabels(t.key, [name], []);
+    if (!name) return toggle(false);
+    if (!t.labels.includes(name)) editTicketLabels(t.key, [name], []);
+    toggle(false);
   };
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
       add();
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      toggle(false);
     }
   });
+  // picking from the list commits at once
   input.addEventListener("change", () => {
-    // picking from the list commits at once
     if (facetLabels().includes(input.value)) add();
   });
+  input.addEventListener("blur", () => {
+    if (!input.value.trim()) toggle(false);
+  });
   return h(
-    "section",
-    { class: "side-labels" },
-    h("h3", {}, "Labels"),
-    h(
-      "div",
-      { class: "chips" },
-      ...t.labels.map((l) => h("span", { class: "chip" }, l, h("button", { class: "chip-x", "aria-label": `${l} entfernen`, onclick: () => editTicketLabels(t.key, [], [l]) }, "×"))),
-      t.labels.length ? null : h("span", { class: "muted small" }, "Keine Labels"),
-    ),
-    h("div", { class: "label-add" }, input, h("button", { class: "btn", onclick: add }, "Hinzufügen")),
+    "div",
+    { class: "det-labels" },
+    ...chips,
+    input,
     h("datalist", { id: listId }, ...facetLabels().filter((l) => !t.labels.includes(l)).map((l) => h("option", { value: l }))),
   );
 }
 
-function memberRow(d: Derived, m: FamilyMember, role: string | null): HTMLElement {
-  const tr = d.runs.get(m.n);
-  const lane = d.trackOf.get(m.n)?.server.id;
-  const phase = tr?.issue.phase;
-  const where = tr && tr.run.status !== "ended" ? serverLabel(tr.server) : lane ? serverLabel(lane) : "";
-  const seg = memberPhase(m, phase);
-  const text = m.state === "closed" ? (role ? "geschlossen" : "gemergt") : phase ? PHASE_TEXT[phase] : lane ? "wartet" : "offen";
-  return h(
-    "button",
-    { class: "fam-row", title: "Issue öffnen", onclick: () => openIssue(m.n) },
-    h("span", { class: "num" }, `#${m.n}`),
-    h("span", { class: "t" }, role ? h("span", { class: "fam-role" }, role) : null, m.title),
-    h("span", { class: `fam-state seg-${seg}` }, where ? `${text} · ${where}` : text),
-  );
+// ---- the „Nächster Schritt“ card
+
+interface TrackChoice {
+  server: string;
+  track: string;
+  name: string;
+  state: TrackState;
+  status: string;
+  disabled: boolean;
 }
 
-function buildBlock(t: JiraTicket, d: Derived): HTMLElement {
+interface Place {
+  server: string;
+  track: string;
+  name: string;
+  pos: number;
+}
+
+type Stage =
+  | { kind: "grill"; n: number; startable: boolean }
+  | { kind: "nogrill" }
+  | { kind: "ready"; tracks: TrackChoice[] }
+  | { kind: "planned"; place: Place }
+  | { kind: "running"; place: Place | null; machine: string; waiting: boolean; round: number | null; doing: string | null }
+  | { kind: "built" };
+
+/** Where the ticket is: a live grill first, then the Laufplan and runs, then what is left to build, else the grill. */
+function stageOf(t: JiraTicket, d: Derived): Stage {
   const f = t.family;
-  const children = f.children.map((c) => ({ n: c.n, seg: memberPhase(c, d.runs.get(c.n)?.issue.phase) }));
-  const live = f.children.map((c) => d.runs.get(c.n)).find((tr) => tr && tr.run.status !== "ended");
-  const line = buildLine({
-    story: f.story?.n ?? null,
-    children,
-    run: live ? { machine: serverLabel(live.server), percent: live.run.progress.percent } : null,
-  });
-  const stand = liveState(t);
+  const g = f.grill;
+  const tg = g ? d.grills.get(g.n) : undefined;
+  // an open grill ticket without a story can be grilled whatever the JIRA status – not only in „Zu grillen“
+  const startable = !!g && g.state === "open" && !f.story;
+  if (g && tg && isLiveGrill(tg.grill)) return { kind: "grill", n: g.n, startable };
+  const nameOf = (server: string, track: string) => {
+    const m = d.plan.find((x) => x.server.id === server);
+    const tr = m?.tracks.find((x) => x.id === track);
+    return m && tr ? trackName(m, tr) : serverLabel(server);
+  };
+  const p = storyPlaces(d.plan).get(t.key);
+  const place = p ? { server: p.track.server.id, track: p.track.id, name: nameOf(p.track.server.id, p.track.id), pos: p.pos } : null;
+  const run = f.children.map((c) => d.runs.get(c.n)).find((tr) => tr && tr.run.status !== "ended");
+  if (run || p?.started)
+    return {
+      kind: "running",
+      place,
+      machine: place?.name ?? (run ? serverLabel(run.server) : ""),
+      waiting: run?.run.status === "waiting",
+      round: run?.run.flow?.iteration?.n ?? null,
+      doing: run?.run.agent?.doing ?? null,
+    };
+  if (place) return { kind: "planned", place };
+  if (openChildren(t).length)
+    return {
+      kind: "ready",
+      tracks: allTracks(d.plan).map((tr) => {
+        const m = d.plan.find((x) => x.server.id === tr.server.id);
+        const waiting = tr.segments.filter((s) => !s.started).length;
+        return {
+          server: tr.server.id,
+          track: tr.id,
+          name: nameOf(tr.server.id, tr.id),
+          state: tr.state,
+          status: tr.state === "free" ? "frei – startet sofort" : `${trackLabel(tr)}${waiting ? ` · ${waiting} wartend` : ""}`,
+          disabled: tr.state === "setup" || !!m?.old,
+        };
+      }),
+    };
+  if (f.story) return { kind: "built" };
+  if (g) return { kind: "grill", n: g.n, startable };
+  return { kind: "nogrill" };
+}
+
+const STEPS = ["Grillen", "Einplanen", "Bauen", "Fertig"];
+
+/** Grillen → Einplanen → Bauen → Fertig, like the Story-Details' round steps. */
+function stepper(at: number, done = false): HTMLElement {
   return h(
-    "section",
-    { class: "side-build" },
-    h("h3", {}, "Bau auf GitHub"),
-    !f.story && !f.children.length && !f.grill && !t.prs.length ? h("p", { class: "muted small" }, "Noch nichts auf GitHub – erst grillen.") : null,
-    line.text ? h("p", { class: "build-text" }, line.text) : null,
-    stand ? h("p", { class: `build-text main-line live-${stand.kind}` }, `Stand: ${stand.stand}`) : null,
-    line.segs.length ? h("span", { class: "segbar" }, ...line.segs.map((s) => h("span", { class: `seg ${s}` }))) : null,
-    h(
-      "div",
-      { class: "fam" },
-      f.grill ? memberRow(d, f.grill, "Grill") : null,
-      f.story ? memberRow(d, f.story, "Story") : null,
-      ...f.children.map((c) => memberRow(d, c, null)),
-    ),
-    t.prs.length ? h("h4", { class: "side-sub" }, "Pull Requests") : null,
-    t.prs.length ? prListEl(t.prs) : null,
+    "ol",
+    { class: "sc-steps det-steps", "aria-label": "Stand des Tickets" },
+    ...STEPS.map((s, i) => {
+      const st = done || i < at ? "done" : i === at ? "active" : "todo";
+      return h("li", { "data-state": st, "aria-current": st === "active" ? "step" : undefined }, h("span", { class: "sc-step-dot" }, st === "done" ? icon(ICON.check, "sc-ico") : null), s);
+    }),
   );
 }
 
-function driftBlock(t: JiraTicket): HTMLElement {
+function kidBar(t: JiraTicket, d: Derived): HTMLElement {
+  const segs = buildLine({ story: null, children: t.family.children.map((c) => ({ n: c.n, seg: memberPhase(c, d.runs.get(c.n)?.issue.phase) })) }).segs;
+  return h("span", { class: "segbar", role: "img", "aria-label": "Fortschritt der Kinder" }, ...segs.map((s) => h("span", { class: `seg ${s}` })));
+}
+
+const merged = (t: JiraTicket) => `${t.family.children.filter((c) => c.state === "closed").length}/${t.family.children.length} gemergt`;
+
+function stageCard(t: JiraTicket, d: Derived, st: Stage): HTMLElement {
+  const say = (text: string) => {
+    notice = text;
+    renderTicketLive();
+  };
+  const note = h("p", { class: "det-cap det-notice", role: "status" }, notice);
+  const card = (at: number, tone: string, ...body: (HTMLElement | null)[]) =>
+    h("section", { class: `det-card${tone ? ` tone-${tone}` : ""}`, "aria-label": "Nächster Schritt" }, stepper(at, at > 3), ...body, note);
+  const title = (text: HTMLElement | string, right?: HTMLElement | null) => h("div", { class: "det-card-title" }, h("b", {}, text), h("span", { class: "sc-grow" }), right ?? null);
+  const showPlan = h("button", { class: "btn", onclick: () => hooks.show("plan") }, icon(ICON.arrowRight, "sc-ico"), "Im Laufplan zeigen");
+  switch (st.kind) {
+    case "grill": {
+      const part = grillBlock(d, st.n, st.startable);
+      const tg = d.grills.get(st.n);
+      const live = tg && isLiveGrill(tg.grill) ? tg.grill.status : null;
+      return card(
+        0,
+        live === "waiting" ? "waiting" : live === "running" ? "working" : "",
+        st.startable && !live ? h("p", { class: "grill-hint" }, "Erst grillen – ohne Story und Kinder gibt es nichts zu bauen.") : null,
+        part ?? h("p", { class: "grill-hint" }, `Grill-Issue #${st.n} ist geschlossen – auf GitHub gibt es keine Story.`),
+      );
+    }
+    case "nogrill":
+      return card(0, "", h("p", { class: "grill-hint" }, "Noch nichts auf GitHub – erst grillen. Ohne Grill-Issue kann hier kein Grill starten."));
+    case "ready": {
+      const f = t.family;
+      const open = openChildren(t).length;
+      const kids = f.children.length;
+      const text = f.story ? `Gegrillt · Story #${f.story.n} ${open === kids ? `mit ${kids === 1 ? "1 Kind" : `${kids} Kindern`}` : `· ${open} von ${kids} Kindern offen`}` : `${open} offene Kinder`;
+      const btn = h("button", { class: "btn primary", "aria-haspopup": "menu", onclick: (e: Event) => planMenu(t, st.tracks, e.currentTarget as Element, say) }, "Einplanen auf", icon(ICON.chevDown, "sc-ico"));
+      return card(
+        1,
+        "",
+        title(h("span", { class: "det-ok" }, icon(ICON.check, "sc-ico"), text)),
+        h("div", { class: "det-actions" }, btn, h("span", { class: "det-cap" }, "ans Ende der Spur · frei = startet sofort")),
+      );
+    }
+    case "planned": {
+      const q = st.place;
+      return card(
+        1,
+        "",
+        title(`Eingeplant · Nr. ${q.pos} auf ${q.name}`, h("span", { class: "det-cap" }, merged(t))),
+        kidBar(t, d),
+        h(
+          "div",
+          { class: "det-actions" },
+          showPlan,
+          h("span", { class: "sc-grow" }),
+          h("button", { class: "btn ghost", onclick: async () => (await removeFromPlan(q.server, q.track, t.key)) && say("Das Ticket ist nicht mehr im Plan.") }, icon(ICON.x, "sc-ico"), "Aus dem Plan nehmen"),
+        ),
+      );
+    }
+    case "running":
+      return card(
+        2,
+        st.waiting ? "waiting" : "working",
+        title(
+          h("span", {}, `${st.waiting ? "Wartet auf dich" : "Läuft"} auf ${st.machine}`, st.round ? h("span", { class: "det-cap" }, ` · Runde ${st.round}`) : null),
+          h("span", { class: "det-cap" }, merged(t)),
+        ),
+        kidBar(t, d),
+        st.doing ? h("p", { class: "sc-now" }, icon(ICON.terminal, "sc-ico"), h("span", {}, h("b", {}, "Gerade: "), st.doing)) : null,
+        st.place ? h("div", { class: "det-actions" }, showPlan) : null,
+      );
+    case "built": {
+      const stand = liveState(t);
+      const kids = t.family.children.length;
+      return card(
+        stand?.kind === "live" ? 4 : 3,
+        "done",
+        title(kids ? `Gebaut · ${merged(t)}` : `Story #${t.family.story?.n} ohne Kinder`, stand ? h("span", { class: `live-hint live-${stand.kind}`, title: stand.tip }, stand.label) : null),
+        h("p", { class: "grill-hint" }, stand ? `Stand: ${stand.stand}` : "Nichts mehr zu bauen."),
+      );
+    }
+  }
+}
+
+function planMenu(t: JiraTicket, tracks: TrackChoice[], anchor: Element, say: (text: string) => void): void {
+  const body = h("div", { class: "sc-menu" });
+  let close = () => {};
+  fill(
+    body,
+    ...tracks.map((m) =>
+      h(
+        "button",
+        {
+          class: "sc-menu-row",
+          disabled: m.disabled,
+          onclick: async () => {
+            close();
+            if (await planStory(t.key, m.server, m.track)) say(`Eingeplant am Ende von ${m.name}.`);
+          },
+        },
+        h("span", { class: "det-dot", "data-state": m.state }),
+        h("span", { class: "sc-grow" }, m.name),
+        h("span", { class: "sc-dim" }, m.status),
+      ),
+    ),
+    tracks.length ? null : h("p", { class: "det-cap det-pad" }, "Kein Rechner hat dieses Projekt ausgecheckt."),
+  );
+  close = popover(anchor, body, { title: h("header", { class: "sc-pop-title" }, h("b", {}, "Einplanen am Ende von …"), h("span", { class: "sc-dim" }, t.key)) });
+}
+
+// ---- drift
+
+const checked = () => (state.jira?.fetchedAt ? `geprüft ${fmtDate(state.jira.fetchedAt)}` : "");
+
+function driftBanner(t: JiraTicket): HTMLElement {
   const act = actionable(t);
   const info = t.drift.filter((x) => INFO_KINDS[x.kind]);
-  const checked = state.jira?.fetchedAt ? fmtDate(state.jira.fetchedAt) : "";
   const apply = h("button", { class: "btn primary", title: applyHint(t) }, "Angleichen");
   apply.addEventListener("click", async () => {
     apply.disabled = true;
@@ -412,12 +472,71 @@ function driftBlock(t: JiraTicket): HTMLElement {
   });
   return h(
     "section",
-    { class: "side-drift" },
-    h("h3", {}, "Abgleich"),
-    !t.drift.length ? h("p", { class: "ok small" }, "✓ JIRA und GitHub stimmen überein.") : null,
-    act.length ? h("ul", { class: "drift-list" }, ...act.map((x) => h("li", {}, driftText(x, t.derived, t.released)))) : null,
+    { class: "det-warn", "aria-label": "Abgleich" },
+    h("p", { class: "det-warn-title" }, icon(ICON.alert, "sc-ico"), "JIRA und GitHub weichen ab"),
+    h("ul", { class: "drift-list" }, ...act.map((x) => h("li", {}, driftText(x, t.derived, t.released)))),
     info.length ? h("ul", { class: "drift-list info" }, ...info.map((x) => h("li", {}, driftText(x, t.derived, t.released)))) : null,
-    act.length ? h("div", { class: "btn-row" }, apply, h("span", { class: "muted small" }, applyHint(t))) : null,
-    checked ? h("p", { class: "muted small" }, `Zuletzt geprüft: ${checked}`) : null,
+    h("div", { class: "det-actions" }, apply, h("span", { class: "det-cap" }, [applyHint(t), checked()].filter(Boolean).join(" · "))),
+  );
+}
+
+/** No actionable drift: one quiet line (and the notes that need nothing). */
+function quietDrift(t: JiraTicket): HTMLElement {
+  const info = t.drift.filter((x) => INFO_KINDS[x.kind]);
+  if (!info.length)
+    return h("div", { class: "det-quiet" }, h("p", { class: "ok" }, icon(ICON.check, "sc-ico"), h("span", {}, ["JIRA und GitHub stimmen überein", checked()].filter(Boolean).join(" · "))));
+  return h("div", { class: "det-quiet" }, ...info.map((x) => h("p", {}, icon(ICON.info, "sc-ico"), h("span", {}, driftText(x, t.derived, t.released)))), checked() ? h("p", {}, checked()) : null);
+}
+
+// ---- GitHub family
+
+const RANK: Readonly<Record<string, number>> = { building: 0, reviewing: 0, failed: 1, "no-commits": 1, planned: 2, queued: 2, merged: 3 };
+const KID_TONE: Readonly<Record<string, string>> = { building: "purple", reviewing: "cyan", merged: "green", failed: "red", "no-commits": "red" };
+/** a story with more children shows this many and „+ N weitere gemergt“ */
+const KIDS_SHOWN = 6;
+
+function githubPart(t: JiraTicket, d: Derived): HTMLElement {
+  const f = t.family;
+  const closed = (m: FamilyMember, role: string) =>
+    memberRow(m.n, m.title, m.state === "closed" ? detPill("geschlossen", "purple") : detPill("offen", "green"), { role, dim: m.state === "closed" });
+  const kids = f.children
+    .map((m) => {
+      const tr = d.runs.get(m.n);
+      const phase = tr?.issue.phase;
+      const lane = d.trackOf.get(m.n)?.server.id;
+      const where = tr && tr.run.status !== "ended" ? serverLabel(tr.server) : lane ? serverLabel(lane) : "";
+      const seg = memberPhase(m, phase);
+      const text = m.state === "closed" ? "✓ gemergt" : phase ? PHASE_TEXT[phase] : lane ? "wartet" : "offen";
+      const ico = phase === "building" ? ICON.hammer : phase === "reviewing" ? ICON.search : undefined;
+      const pill = detPill(where && m.state !== "closed" ? `${text} · ${where}` : text, KID_TONE[seg] ?? "", ico);
+      return { seg, row: memberRow(m.n, m.title, pill, { dim: seg === "merged", live: seg === "building" || seg === "reviewing" }) };
+    })
+    .sort((a, b) => (RANK[a.seg] ?? 2) - (RANK[b.seg] ?? 2));
+  const hidden = allKids || kids.length <= KIDS_SHOWN ? 0 : kids.length - Math.max(KIDS_SHOWN, kids.filter((k) => k.seg !== "merged").length);
+  // the run itself stands in the card above
+  const line = buildLine({ story: null, children: kids.map((k, i) => ({ n: i, seg: k.seg })) });
+  const stand = liveState(t);
+  const note = [f.children.length ? line.text : f.story ? "" : "noch keine Story", stand?.label].filter(Boolean).join(" · ");
+  const empty = !f.story && !f.children.length && !f.grill;
+  return detSection(
+    "Auf GitHub",
+    note,
+    empty ? h("p", { class: "det-cap det-pad" }, "Noch nichts auf GitHub – erst grillen.") : null,
+    f.grill ? closed(f.grill, "Grill") : null,
+    f.story ? closed(f.story, "Story") : null,
+    ...kids.slice(0, kids.length - hidden).map((k) => k.row),
+    hidden
+      ? h(
+          "button",
+          {
+            class: "det-more",
+            onclick: () => {
+              allKids = true;
+              renderTicketLive();
+            },
+          },
+          `+ ${hidden} weitere gemergt`,
+        )
+      : null,
   );
 }

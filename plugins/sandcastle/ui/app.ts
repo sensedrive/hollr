@@ -7,7 +7,7 @@
 import { writing } from "./actions";
 import { api, type HostTheme, hostEvents, hostTheme, initToken, sc, servers } from "./api";
 import { dragging } from "./drag";
-import { fill, h, reconcile } from "./dom";
+import { fill, h, icon, reconcile } from "./dom";
 import { readHash } from "./filter";
 import { dropOpen, keyProject, type OpenTarget, parseOpen, readOpen, ticketOfIssue } from "./grill";
 import {
@@ -24,6 +24,7 @@ import {
   toast,
   type View,
 } from "./state";
+import { ICON } from "./icons";
 import { applyTheme } from "./theme";
 import type { BoardData, JiraBoardData, Project, QueueState, Server, Status } from "./types";
 import { activeTokens, filterBar, setQuery, toggleToken } from "./views/filterbar";
@@ -33,7 +34,7 @@ import { followLog, renderRuns, runsView } from "./views/runs";
 import { closeSidebar, openIssue, renderLive } from "./views/sidebar";
 import { clearTicketCards } from "./views/ticketcard";
 import { openTicketSide, renderTicketLive } from "./views/ticketside";
-import { renderTickets, ticketsView, ticketsVisible } from "./views/tickets";
+import { renderTickets, ticketsCountText, ticketsView, ticketsVisible } from "./views/tickets";
 import { loadVersionTools, renderVersions, versionsView } from "./views/versions";
 
 initToken();
@@ -59,8 +60,13 @@ const pills = h("div", { class: "mchips" });
 const driftChip = h("button", { class: "drift-chip", hidden: true, title: "Nur Tickets mit Abweichungen zeigen", onclick: () => toggleDrift() });
 const reload = h("button", { class: "btn icon", title: "Neu laden", "aria-label": "Neu laden", onclick: () => refreshAll(true) }, "↻");
 // JIRA has no create API here yet: the design's button, disabled
-const newTicketBtn = h("button", { class: "btn primary", "aria-label": "Neues Ticket", disabled: true, title: "kommt noch" }, "+", h("span", { class: "wide-only" }, " Neues Ticket"));
-const bar = filterBar(() => ticketsVisible(), [newTicketBtn]);
+const newTicketBtn = h(
+  "button",
+  { class: "btn primary qf-btn", "aria-label": "Neues Ticket", disabled: true, title: "kommt noch" },
+  icon(ICON.plus, "qf-ico"),
+  h("span", { class: "wide-only" }, "Neues Ticket"),
+);
+const bar = filterBar(() => ticketsVisible(), ticketsCountText, [newTicketBtn]);
 const ticketsHost = h("div", { class: "view" });
 const ticketsWrap = h("div", { class: "view" }, bar.el, ticketsHost);
 const planHost = h("div", { class: "view" });
@@ -172,8 +178,9 @@ function renderHead(): void {
   const drift = state.jira?.counts.drift ?? 0;
   driftChip.hidden = !drift;
   driftChip.classList.toggle("on", activeTokens().some((t) => t.kind === "drift"));
-  const driftText = `⚠ ${drift} ${drift === 1 ? "Abweichung" : "Abweichungen"}`;
-  if (driftChip.textContent !== driftText) driftChip.textContent = driftText;
+  // phones: „⚠ 1“, the word only where there is room
+  const driftWord = ` ${drift === 1 ? "Abweichung" : "Abweichungen"}`;
+  if (driftChip.textContent !== `${drift}${driftWord}`) fill(driftChip, icon(ICON.alert, "drift-ico"), String(drift), h("span", { class: "wide-only" }, driftWord));
   driftChip.title = `${state.jira?.counts.tickets ?? 0} Tickets mit Abweichungen zeigen (drift:)`;
 }
 

@@ -5,12 +5,15 @@
  */
 import { hasHost, openSession } from "../api";
 import type { Derived } from "../derive";
-import { fill, fmtDate, h } from "../dom";
+import { fill, fmtDate, h, icon } from "../dom";
 import { advisorOptions, GRILL_STATUS_TEXT, GRILL_STEP_COUNT, GRILL_STEP_LABELS, type GrillView, grillView, isLiveGrill, modeText } from "../grill";
 import { isStarting, startGrill } from "../grillqueue";
-import { currentProject, laneServers, prefGet, serverLabel, state } from "../state";
+import { ICON } from "../icons";
+import { since } from "../model";
+import { currentProject, hooks, laneServers, prefGet, serverLabel, state } from "../state";
 import type { Family, Grill, Server } from "../types";
 import type { CardGrill } from "./ticketcard";
+import { type StepRow, stepList, waitBanner } from "./runparts";
 
 const CUSTOM = "__custom__";
 
@@ -73,24 +76,25 @@ export function cardGrill(d: Derived, n: number, artifactsOnly = false): CardGri
   return { badge: v.badge, tone: v.tone, where, reason: v.status === "waiting" ? v.reason : null };
 }
 
-// ---- details panel block
+// ---- details panel block (Recto sandcastle-details: the grill state inside the „Nächster Schritt“ card)
 
 /** What the block shows; the panel rebuilds it only when this changes (choices live in `form`). `startable`: offer the start part. */
 export function grillBlockSig(d: Derived, n: number, startable: boolean): string {
   const tg = d.grills.get(n);
-  return JSON.stringify([startable, tg, d.families.get(n), isStarting(n), laneServers().map((s) => [s.id, s.online]), advisorChoices(), hasHost()]);
+  // a live grill shows „seit 12 Min.“: once a minute is enough (the start form never ticks, a half-typed advisor stays)
+  const tick = tg && isLiveGrill(tg.grill) ? Math.floor(Date.now() / 60_000) : 0;
+  return JSON.stringify([startable, tg, d.families.get(n), isStarting(n), laneServers().map((s) => [s.id, s.online]), advisorChoices(), hasHost(), tick]);
 }
 
+/**
+ * The grill part of a details card: a live (or finished) grill with its progress and session, or – `startable` and
+ * nothing live – the start form (machine, „Grillen“ / „Auto-Grillen“, advisor). null: nothing to show.
+ */
 export function grillBlock(d: Derived, n: number, startable: boolean): HTMLElement | null {
   const tg = d.grills.get(n);
   const live = tg && isLiveGrill(tg.grill) ? tg : null;
   if (!startable && !tg) return null;
-  const waiting = live?.grill.status === "waiting";
-  const el = h(
-    "section",
-    { class: `grill-panel${waiting ? " waiting" : ""}`, "aria-label": "Grillen" },
-    h("h3", { class: "grill-title" }, h("span", { class: "grill-icon", "aria-hidden": "true" }, "🔥"), "Grillen"),
-  );
+  const el = h("div", { class: "grill-part", role: "group", "aria-label": "Grillen" });
   const view = tg ? grillView(tg.grill, d.families.get(n)) : null;
   if (tg && view && (live || !startable || view.status === "done")) {
     el.append(...grillFacts(tg.server, tg.grill, view));
@@ -101,41 +105,49 @@ export function grillBlock(d: Derived, n: number, startable: boolean): HTMLEleme
   return el;
 }
 
+/** The grill's steps in „Läufe“. */
+function showSteps(server: string, id: string): void {
+  state.selection = null;
+  state.grillSel = { server, id };
+  hooks.show("runs");
+}
+
 function grillFacts(server: string, g: Grill, v: GrillView): HTMLElement[] {
   const waiting = v.status === "waiting";
-  return [
-    h(
-      "dl",
-      { class: "grill-facts" },
-      h("dt", {}, "Rechner"),
-      h("dd", {}, serverLabel(server)),
-      h("dt", {}, "Modus"),
-      h("dd", {}, modeText(g.mode)),
-      h("dt", {}, "Status"),
-      h("dd", {}, grillPill(v)),
-    ),
+  const live = isLiveGrill(g);
+  const hint = (text: string) => h("p", { class: "grill-hint" }, text);
+  const out: (HTMLElement | null)[] = [
+    h("div", { class: "det-card-title" }, h("b", {}, `${modeText(g.mode)} auf ${serverLabel(server)}`), h("span", { class: "sc-grow" }), grillPill(v)),
+    grillBar(v),
     h(
       "div",
-      { class: "grill-progress" },
-      grillBar(v),
-      h("p", { class: "grill-step" }, v.text),
-      grillReason(v) ?? (waiting ? h("p", { class: "grill-hint" }, "Der Agent wartet im Hollr-Chat auf deine Antwort.") : null),
-      v.source === "artifacts" ? h("p", { class: "grill-hint" }, "Aus GitHub – gilt auch ohne Sitzung, auf jedem Rechner.") : null,
-      v.source === "unknown" && !waiting
-        ? h("p", { class: "grill-hint" }, `Die Sitzung schreibt kein Ablauf-Log.${v.steps[1] === "done" ? " Aus GitHub: Grill-Issue geschlossen." : ""}`)
-        : null,
-      v.status === "idle" && v.source === "log" ? h("p", { class: "grill-hint" }, "Die Sitzung arbeitet gerade nicht – in der Sitzung nachsehen.") : null,
+      { class: "det-row" },
+      h("span", { class: "grill-step" }, v.text),
+      h("span", { class: "sc-grow" }),
+      live && g.startedAt ? h("span", { class: "det-cap", title: fmtDate(g.startedAt) }, `seit ${since(g.startedAt)}`) : null,
     ),
+    waiting ? h("p", { class: "det-say" }, icon(ICON.message, "sc-ico"), h("span", {}, v.reason ?? "Der Agent wartet im Hollr-Chat auf deine Antwort.")) : null,
+    v.source === "artifacts" ? hint("Aus GitHub – gilt auch ohne Sitzung, auf jedem Rechner.") : null,
+    v.source === "unknown" && !waiting ? hint(`Die Sitzung schreibt kein Ablauf-Log.${v.steps[1] === "done" ? " Aus GitHub: Grill-Issue geschlossen." : ""}`) : null,
+    v.status === "idle" && v.source === "log" ? hint("Die Sitzung arbeitet gerade nicht – in der Sitzung nachsehen.") : null,
     // finished by its artifacts: nothing left to do in the session
-    ...(v.source === "artifacts" ? [] : [h("div", { class: "btn-row" }, sessionButton(server, g, waiting))]),
+    v.source === "artifacts"
+      ? null
+      : h(
+          "div",
+          { class: "det-actions" },
+          sessionButton(server, g, waiting),
+          h("button", { class: "btn ghost", onclick: () => showSteps(server, g.id) }, icon(ICON.list, "sc-ico"), "Schritte in Läufe"),
+        ),
   ];
+  return out.filter((x): x is HTMLElement => !!x);
 }
 
 function machineChooser(list: Server[], chosen: string | null, onPick: (id: string) => void): HTMLElement {
   return h(
     "fieldset",
     { class: "grill-field" },
-    h("legend", { class: "grill-label" }, "Rechner"),
+    h("legend", { class: "det-cap" }, "Rechner"),
     h(
       "div",
       { class: "grill-segments" },
@@ -148,6 +160,8 @@ function machineChooser(list: Server[], chosen: string | null, onPick: (id: stri
   );
 }
 
+const ADVISOR_HINT = "Gegenprüfung durch ein zweites Modell – nur beim Auto-Grillen.";
+
 /** Advisor select („ohne“, project models, recent ones, „Anderes Modell …“ with a field) bound to `form`. */
 function advisorField(id: string): HTMLElement {
   const choices = advisorChoices();
@@ -156,7 +170,7 @@ function advisorField(id: string): HTMLElement {
   const known = !current || choices.some((c) => c.value === current);
   const select = h(
     "select",
-    { id, "aria-describedby": `${id}-hint` },
+    { id, title: ADVISOR_HINT },
     h("option", { value: "" }, "ohne"),
     ...choices.map((c) => h("option", { value: c.value }, c.label)),
     h("option", { value: CUSTOM }, "Anderes Modell …"),
@@ -172,14 +186,7 @@ function advisorField(id: string): HTMLElement {
   custom.addEventListener("input", () => {
     form.advisor = custom.value.trim();
   });
-  return h(
-    "div",
-    { class: "grill-field" },
-    h("label", { class: "grill-label", for: id }, "Advisor"),
-    select,
-    custom,
-    h("p", { class: "grill-hint", id: `${id}-hint` }, "Gegenprüfung durch ein zweites Modell – nur beim Auto-Grillen."),
-  );
+  return h("div", { class: "grill-adv" }, h("label", { for: id, title: ADVISOR_HINT }, "Advisor:"), select, custom);
 }
 
 function startPart(n: number): HTMLElement[] {
@@ -196,29 +203,27 @@ function startPart(n: number): HTMLElement[] {
           form.server = id;
         })
       : h("p", { class: "grill-hint" }, "Kein gekoppelter Rechner hat dieses Projekt ausgecheckt."),
-    advisorField("grill-advisor"),
     h(
       "div",
-      { class: "grill-actions" },
+      { class: "det-actions" },
       h(
-        "div",
-        { class: "grill-action" },
-        h("button", { class: "btn primary", disabled: none || starting, onclick: () => start("interactive") }, starting ? "startet …" : "Grillen"),
-        h("p", { class: "grill-hint" }, "Du beantwortest die Fragen im Hollr-Chat."),
+        "button",
+        { class: "btn primary", disabled: none || starting, title: "Du beantwortest die Fragen im Hollr-Chat.", onclick: () => start("interactive") },
+        icon(ICON.flame, "sc-ico"),
+        starting ? "startet …" : "Grillen",
       ),
-      h(
-        "div",
-        { class: "grill-action" },
-        h("button", { class: "btn", disabled: none || starting, onclick: () => start("auto") }, "Auto-Grillen"),
-        h("p", { class: "grill-hint" }, "Entscheidet ohne Rückfrage – nächster Mensch erst bei der Abnahme."),
-      ),
+      h("button", { class: "btn", disabled: none || starting, title: "Entscheidet ohne Rückfrage – nächster Mensch erst bei der Abnahme.", onclick: () => start("auto") }, "Auto-Grillen"),
+      h("span", { class: "sc-grow" }),
+      advisorField("grill-advisor"),
     ),
+    h("p", { class: "grill-hint" }, "Grillen: du beantwortest die Fragen im Hollr-Chat. Auto-Grillen entscheidet ohne Rückfrage – der nächste Mensch erst bei der Abnahme."),
   ];
 }
 
-// ---- Läufe: the steps of one grill
+// ---- Läufe: one grill (Recto sandcastle-laeufe „Läufe · Grill“)
 
-const STEP_STATE_TEXT = { done: "erledigt", skipped: "übersprungen", active: "läuft", waiting: "wartet auf dich", todo: "offen", unknown: "ohne Angabe" } as const;
+const STEP_STATE: Record<GrillView["steps"][number], StepRow["state"]> = { done: "done", skipped: "skipped", active: "current", waiting: "waiting", todo: "todo", unknown: "unknown" };
+const STEP_STATE_TEXT = { done: "erledigt", skipped: "übersprungen", active: "läuft", waiting: "wartet auf dich", todo: "", unknown: "ohne Angabe" } as const;
 
 const SOURCE_TEXT: Record<GrillView["source"], string> = {
   artifacts: "Aus GitHub: Story und Kinder angelegt",
@@ -226,43 +231,69 @@ const SOURCE_TEXT: Record<GrillView["source"], string> = {
   unknown: "Kein Ablauf-Log – Stand unbekannt",
 };
 
-/** Right side of „Läufe“ for a selected grill: summary and the 7 steps. */
+/** Right side of „Läufe“ for a selected grill: head, the waiting banner, the 7 steps and what the ticket has. */
 export function grillLog(el: HTMLElement, server: string, g: Grill | undefined, family: Family | undefined, onBack: () => void): void {
   const v = g ? grillView(g, family) : null;
+  const back = h("div", { class: "rn-mobilebar" }, h("button", { class: "btn ghost rn-btn", onclick: onBack }, icon(ICON.chevLeft, "rn-ico"), "Läufe"), h("span", { class: "sc-dim" }, serverLabel(server)));
   if (!g || !v) {
-    fill(el, h("button", { class: "btn small back", onclick: onBack }, "‹ Läufe"), h("p", { class: "muted pad" }, "Grill nicht mehr da."));
+    fill(el, back, h("p", { class: "rn-gone" }, "Grill nicht mehr da."));
     return;
   }
   const issue = g.slug === state.slug && g.n !== null ? state.board?.issues.find((i) => i.number === g.n) : undefined;
-  const title = [g.key, g.n !== null ? `#${g.n}` : null].filter(Boolean).join(" · ") + (issue ? ` ${issue.title}` : g.project ? ` · ${g.project}` : "");
   const waiting = v.status === "waiting";
+  const pane = g.pane;
+  const answer = pane && hasHost() && isLiveGrill(g) ? () => openSession(server, pane) : null;
   const stepOf = (n: number) => g.steps?.find((x) => x.n === n);
+  const rows: StepRow[] = v.steps.map((s, i) => {
+    const paused = s === "active" && v.status === "idle";
+    return {
+      label: stepOf(i + 1)?.label ?? GRILL_STEP_LABELS[i] ?? "",
+      state: paused ? "todo" : STEP_STATE[s],
+      stateText: paused ? "pausiert" : STEP_STATE_TEXT[s],
+      detail: (s === "waiting" ? v.reason : null) ?? (v.source === "log" ? (stepOf(i + 1)?.reason ?? null) : null),
+    };
+  });
+  const fact = (label: string, value: string) => [h("dt", {}, label), h("dd", {}, value)];
   fill(
     el,
-    h("div", { class: "grill-log-head" }, h("button", { class: "btn small back", onclick: onBack }, "‹ Läufe"), h("h2", {}, title)),
+    back,
+    h(
+      "header",
+      { class: "rn-head" },
+      h(
+        "div",
+        { class: "rn-head-row" },
+        h("span", { class: "sc-key" }, [g.key, g.n !== null ? `#${g.n}` : null].filter(Boolean).join(" · ")),
+        grillPill(v),
+        h("span", { class: "sc-grow" }),
+        waiting ? null : sessionButton(server, g, false),
+      ),
+      h("h2", { class: "rn-title" }, issue?.title ?? g.project ?? "Grill"),
+      h("p", { class: "rn-meta" }, [`${modeText(g.mode)} auf ${serverLabel(server)}`, g.startedAt ? `gestartet ${fmtDate(g.startedAt)}` : "", v.text].filter(Boolean).join(" · ")),
+    ),
+    waiting ? waitBanner("Der Grill wartet auf dich", `Antworte in der Sitzung auf ${serverLabel(server)} – danach geht es weiter.`, v.reason, answer) : null,
     h(
       "div",
-      { class: "grill-log-summary" },
-      grillPill(v),
-      h("span", { class: "muted grow" }, `${modeText(g.mode)} auf ${serverLabel(server)} · ${v.text}${g.startedAt ? ` · seit ${fmtDate(g.startedAt)}` : ""}`),
-      sessionButton(server, g, waiting),
+      { class: "rn-ablauf" },
+      h(
+        "div",
+        { class: "rn-grid" },
+        stepList(`Die ${GRILL_STEP_COUNT} Schritte des Grills`, rows),
+        h(
+          "section",
+          { class: "rn-facts", "aria-label": "Zum Ticket" },
+          h("h3", { class: "rn-cap" }, "Zum Ticket"),
+          h(
+            "dl",
+            {},
+            ...fact("Art", modeText(g.mode)),
+            ...(g.n !== null ? fact("Grill-Issue", `#${g.n}${issue ? ` · ${issue.state === "closed" ? "geschlossen" : "offen"}` : ""}`) : []),
+            ...fact("Story", family?.story ? `#${family.story.n} · ${family.children.length} ${family.children.length === 1 ? "Kind" : "Kinder"}` : "noch keine"),
+            ...fact("Projekt", g.project ?? "–"),
+          ),
+          h("p", { class: "rn-hint" }, [SOURCE_TEXT[v.source], serverLabel(server), g.updatedAt ? `zuletzt vor ${since(g.updatedAt)}` : ""].filter(Boolean).join(" · ")),
+        ),
+      ),
     ),
-    grillReason(v),
-    h("h3", {}, "Schritte"),
-    h(
-      "ol",
-      { class: "grill-steps", "aria-label": `Die ${GRILL_STEP_COUNT} Schritte des Grills` },
-      ...v.steps.map((s, i) => {
-        const reason = v.source === "log" ? (stepOf(i + 1)?.reason ?? null) : null;
-        return h(
-          "li",
-          { class: `grill-step-row ${s}` },
-          h("span", { class: "mark", "aria-hidden": "true" }, s === "done" ? "✓" : s === "skipped" ? "»" : "○"),
-          h("span", { class: "name" }, `${i + 1}. ${stepOf(i + 1)?.label ?? GRILL_STEP_LABELS[i]}`, reason ? h("span", { class: "muted small" }, ` · ${reason}`) : null),
-          h("span", { class: "st" }, s === "active" && v.status === "idle" ? "pausiert" : STEP_STATE_TEXT[s]),
-        );
-      }),
-    ),
-    h("p", { class: "muted small" }, `${SOURCE_TEXT[v.source]} · ${serverLabel(server)}`),
   );
 }

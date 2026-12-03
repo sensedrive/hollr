@@ -1,30 +1,33 @@
 /**
- * Issue details beside the board (full screen on narrow windows). The text and comments come from /api/issue once
- * per opening; the live blocks (labels, run, pull requests, branch) follow every poll in place and only
- * rebuild when what they show changed – a half-written comment is never touched.
+ * The one details panel beside the board (a sheet on phones), its shared parts, and the GitHub issue details (Recto
+ * `sandcastle-details*`: „Issue-Details“). The text and comments come from /api/issue once per opening; the live
+ * parts (labels, grill, run, pull requests) follow every poll in place and only rebuild when what they show changed –
+ * a half-written comment is never touched.
  */
 import { editLabels } from "../actions";
 import { api, openExternal } from "../api";
 import { derive, type Derived } from "../derive";
-import { fill, fmtDate, h, html, icon } from "../dom";
-import { ICON } from "../icons";
 import { withoutKey } from "../dock";
-import { branchColour, PHASE_TEXT } from "../model";
+import { fill, fmtDate, h, html, icon, isNarrow } from "../dom";
+import { ICON } from "../icons";
+import { branchColour, PHASE_TEXT, since } from "../model";
 import { errorText, hooks, prefGet, prefSet, serverLabel, state, toast } from "../state";
 import { CI_TEXT, PR_STATE_TEXT } from "../tickets";
-import { grillBlock, grillBlockSig } from "./grilling";
 import type { Comment, IssueDetail, PullRequest } from "../types";
+import { grillBlock, grillBlockSig } from "./grilling";
+import { menuRow, popover } from "./menu";
 
 let panel: HTMLElement | null = null;
 let shown: number | null = null;
 let detail: IssueDetail | null = null;
 let live: HTMLElement | null = null;
 let liveSig = "";
-/** the „Grillen“ block: rebuilt on its own, so a poll of the board does not reset a half-chosen advisor */
+/** the grill card: rebuilt on its own, so a poll of the board does not reset a half-chosen advisor */
 let grillHost: HTMLElement | null = null;
 let grillSig = "";
+let prsHost: HTMLElement | null = null;
 
-const SIDE_DEFAULT = 400;
+const SIDE_DEFAULT = 420;
 const SIDE_MIN = 320;
 const sideMax = () => Math.max(SIDE_MIN, Math.round(window.innerWidth * 0.85));
 const setSideWidth = (w: number) => document.documentElement.style.setProperty("--side-w", `${w}px`);
@@ -72,7 +75,7 @@ function ensurePanel(): HTMLElement {
   return panel;
 }
 
-/** Whoever fills the panel now (issue or ticket details); told to let go when the other one claims it. */
+/** Whoever fills the panel now (issue, ticket or story details); told to let go when another one claims it. */
 let release: (() => void) | null = null;
 
 /** The one details panel, opened for a new owner; the previous owner forgets what it showed. */
@@ -88,6 +91,10 @@ export function claimPanel(onRelease: () => void): HTMLElement {
 const releaseIssue = () => {
   shown = null;
   detail = null;
+  live = null;
+  grillHost = null;
+  prsHost = null;
+  panel?.classList.remove("det");
 };
 
 export function closeSidebar(): void {
@@ -111,6 +118,104 @@ export function externalLinks(el: HTMLElement): HTMLElement {
 
 export const extLink = (text: string, url: string, cls = "link") =>
   h("a", { href: url, class: cls, onclick: (e: Event) => { e.preventDefault(); openExternal(url); } }, text, " ↗");
+
+// ---- parts of the ticket and issue details (Recto sandcastle-details)
+
+/** The phone sheet's grabber; a tap closes the sheet. */
+export const sheetHandle = () => (isNarrow() ? h("button", { class: "sc-handle det-handle", "aria-label": "Schließen", onclick: closeSidebar }) : null);
+
+/** The head row: key, a tag beside it, the external link and ✕. */
+export function headRow(key: string, tag: HTMLElement | string | null, link: { text: string; url: string } | null): HTMLElement {
+  return h(
+    "div",
+    { class: "det-head" },
+    h("span", { class: "det-key" }, key),
+    typeof tag === "string" ? h("span", { class: "det-cap" }, tag) : tag,
+    h("span", { class: "sc-grow" }),
+    link
+      ? h("a", { href: link.url, class: "det-ext", onclick: (e: Event) => { e.preventDefault(); openExternal(link.url); } }, link.text, icon(ICON.external, "sc-ico"))
+      : null,
+    h("button", { class: "sc-icon-btn", "aria-label": "Schließen", title: "Schließen (Esc)", onclick: closeSidebar }, icon(ICON.x, "sc-ico")),
+  );
+}
+
+/** One line of facts, a quiet dot between them. */
+export function metaLine(...parts: (HTMLElement | null)[]): HTMLElement {
+  const items = parts.filter((p): p is HTMLElement => !!p);
+  return h("div", { class: "det-meta" }, ...items.flatMap((p, i) => (i ? [h("span", { class: "det-sep", "aria-hidden": "true" }, "·"), p] : [p])));
+}
+
+/** A label chip with ✕. */
+export const labelChip = (name: string, remove: () => unknown) =>
+  h("span", { class: "det-chip" }, name, h("button", { class: "det-chip-x", "aria-label": `${name} entfernen`, onclick: remove }, icon(ICON.x, "sc-ico")));
+
+/** The dashed „+ Label“ chip. */
+export const addChip = (onclick: (e: Event) => unknown) => h("button", { class: "det-add", onclick }, icon(ICON.plus, "sc-ico"), "Label");
+
+/** A listed part: an uppercase caption with a quiet note on the right, then its rows. */
+export function detSection(label: string, note: string, ...rows: (HTMLElement | null)[]): HTMLElement {
+  return h("section", { class: "det-sec", "aria-label": label }, h("div", { class: "det-sec-head" }, h("span", {}, label), h("span", { class: "det-cap" }, note)), ...rows);
+}
+
+/** A pill; `tone` picks the colour (see app.css „details panel“). */
+export const detPill = (text: string, tone = "", ico?: string) => h("span", { class: "det-pill", "data-tone": tone || undefined }, ico ? icon(ico, "sc-ico") : null, text);
+
+/** The family member row: number, role tag, title, state pill; opens the issue. */
+export function memberRow(n: number, title: string, pill: HTMLElement, opts: { role?: string; dim?: boolean; live?: boolean } = {}): HTMLElement {
+  return h(
+    "button",
+    { class: `det-item${opts.dim ? " dim" : ""}${opts.live ? " live" : ""}`, title: "Issue öffnen", onclick: () => openIssue(n) },
+    h("span", { class: "det-num" }, `#${n}`),
+    h("span", { class: "det-item-t" }, opts.role ? h("span", { class: "det-role" }, opts.role) : null, title),
+    pill,
+  );
+}
+
+let textTab: "desc" | "comments" = "desc";
+
+/** „Beschreibung · Kommentare n“ as tabs; the comments pane has the list and the form. `post` sends one comment. */
+export function textTabs(o: { html: string; empty: string; comments: Comment[]; post: (body: string) => Promise<Comment | null> }): HTMLElement {
+  const count = h("span", { class: "det-count" }, String(o.comments.length));
+  const list = commentList(o.comments, (n) => {
+    count.textContent = String(n);
+  });
+  const text = h("textarea", { rows: 3, placeholder: "Kommentar schreiben …", "aria-label": "Kommentar" });
+  const send = h("button", { class: "btn primary" }, "Kommentieren");
+  send.addEventListener("click", async () => {
+    const body = text.value.trim();
+    if (!body) return;
+    send.disabled = true;
+    try {
+      const c = await o.post(body);
+      text.value = "";
+      if (c) list.add(c);
+    } catch (err) {
+      toast(errorText(err));
+    } finally {
+      send.disabled = false;
+    }
+  });
+  const desc = h("div", { class: "det-pane", role: "tabpanel" }, externalLinks(html("markdown", o.html || `<p class="muted">${o.empty}</p>`)));
+  const talk = h("div", { class: "det-pane", role: "tabpanel" }, list.tools, list.el, h("div", { class: "comment-form" }, text, send));
+  const tabDesc = h("button", { class: "det-tab", role: "tab" }, "Beschreibung");
+  const tabTalk = h("button", { class: "det-tab", role: "tab" }, "Kommentare ", count);
+  const show = (which: typeof textTab) => {
+    textTab = which;
+    tabDesc.setAttribute("aria-selected", String(which === "desc"));
+    tabTalk.setAttribute("aria-selected", String(which === "comments"));
+    desc.hidden = which !== "desc";
+    talk.hidden = which !== "comments";
+  };
+  tabDesc.addEventListener("click", () => show("desc"));
+  tabTalk.addEventListener("click", () => show("comments"));
+  show(textTab);
+  return h("div", { class: "det-text" }, h("div", { class: "det-tabs", role: "tablist", "aria-label": "Text" }, tabDesc, tabTalk), desc, talk);
+}
+
+/** A details panel opens on its description. */
+export const resetTextTab = () => {
+  textTab = "desc";
+};
 
 const REVIEW_TEXT: Readonly<Record<string, string>> = { approved: "freigegeben", "changes-requested": "Änderungen gewünscht", "review-required": "Review offen" };
 
@@ -140,8 +245,12 @@ export function prListEl(prs: PullRequest[]): HTMLElement {
   );
 }
 
+// ---- issue details
+
 export async function openIssue(n: number): Promise<void> {
   const el = claimPanel(releaseIssue);
+  el.classList.add("det");
+  if (shown !== n) resetTextTab();
   shown = n;
   detail = null;
   // what the board already knows shows at once; text and comments follow
@@ -155,19 +264,10 @@ export async function openIssue(n: number): Promise<void> {
     }
   } catch (err) {
     if (shown === n) {
-      const body = el.querySelector(".side-static");
+      const body = el.querySelector(".det-static");
       if (body) fill(body, h("p", { class: "error" }, errorText(err)));
     }
   }
-}
-
-function header(n: number, url?: string): HTMLElement {
-  return h(
-    "div",
-    { class: "side-head" },
-    h("button", { class: "btn ghost", onclick: closeSidebar }, "✕ Schließen"),
-    url ? extLink(`#${n} GitHub`, url, "side-num") : h("span", { class: "side-num" }, `#${n}`),
-  );
 }
 
 function render(n: number): void {
@@ -176,77 +276,43 @@ function render(n: number): void {
   const issue = d.issues.get(n);
   const title = issue?.title ?? detail?.title ?? `#${n}`;
   const url = issue?.url ?? detail?.url;
-  const parent = issue?.parent ?? detail?.parent ?? null;
   const jira = issue?.jira ?? detail?.jira ?? null;
-  const p = d.project;
-  live = h("div", { class: "side-live" });
+  live = h("div", { class: "det-live" });
   liveSig = "";
-  grillHost = h("div", { class: "side-grill" });
+  grillHost = h("div", { class: "det-grill" });
   grillSig = "";
+  prsHost = h("div", { class: "det-live" });
   fill(
     el,
-    header(n, url),
+    sheetHandle(),
+    headRow(`#${n}`, h("span", { class: "det-state" }), url ? { text: "GitHub", url } : null),
     h(
       "div",
-      { class: "side-body" },
-      // the key stands in the JIRA row below; title and story link would repeat it
-      h("h2", { class: "side-title" }, withoutKey(title, jira)),
-      h(
-        "dl",
-        { class: "side-meta" },
-        h("dt", {}, "Zustand"),
-        h("dd", { class: "side-state" }),
-        parent ? h("dt", {}, "Story") : null,
-        parent ? h("dd", {}, h("button", { class: "link", onclick: () => openIssue(parent) }, `#${parent} ${withoutKey(d.stories.get(parent) ?? "", jira)}`)) : null,
-        jira ? h("dt", {}, "JIRA") : null,
-        jira
-          ? h(
-              "dd",
-              {},
-              h("button", { class: "link", title: "Ticket in „Tickets“ öffnen", onclick: () => hooks.openTicket(jira) }, jira),
-              p?.jira.baseUrl ? " · " : null,
-              p?.jira.baseUrl ? extLink("JIRA", `${p.jira.baseUrl.replace(/\/+$/, "")}/browse/${jira}`) : null,
-            )
-          : null,
-      ),
-      grillHost,
+      { class: "det-body" },
+      // the key stands in the meta line below; title and story link would repeat it
+      h("h2", { class: "det-title" }, withoutKey(title, jira)),
       live,
-      h("div", { class: "side-static" }, ...staticPart(n)),
+      grillHost,
+      h("div", { class: "det-blockers" }, detail ? blockersSection(detail) : null),
+      prsHost,
+      h("div", { class: "det-static" }, detail ? staticPart(n, detail) : h("p", { class: "det-cap" }, "Text und Kommentare laden …")),
     ),
   );
   renderLive();
 }
 
-function staticPart(n: number): (HTMLElement | null)[] {
-  if (!detail) return [h("p", { class: "muted" }, "Text und Kommentare laden …")];
-  const d = detail;
-  const list = commentList(d.comments);
-  const comments = list.el;
-  const heading = list.heading;
-  const text = h("textarea", { rows: 3, placeholder: "Kommentar schreiben …" });
-  const send = h("button", { class: "btn primary" }, "Kommentieren");
-  send.addEventListener("click", async () => {
-    const body = text.value.trim();
-    if (!body) return;
-    send.disabled = true;
-    try {
+function staticPart(n: number, d: IssueDetail): HTMLElement {
+  return textTabs({
+    html: d.bodyHtml,
+    empty: "Kein Text.",
+    comments: d.comments,
+    post: async (body) => {
       const { comment } = await api<{ comment: Comment }>("/api/comment", { slug: state.slug, n, body });
-      text.value = "";
-      if (shown === n) {
-        d.comments.push(comment);
-        list.add(comment);
-      }
-    } catch (err) {
-      toast(errorText(err));
-    } finally {
-      send.disabled = false;
-    }
+      if (shown !== n) return null;
+      d.comments.push(comment);
+      return comment;
+    },
   });
-  return [
-    h("details", { class: "side-desc", open: d.bodyHtml.length < 1500 }, h("summary", {}, "Beschreibung"), externalLinks(html("markdown", d.bodyHtml || '<p class="muted">Kein Text.</p>'))),
-    blockersSection(d),
-    h("section", {}, heading, comments, h("div", { class: "comment-form" }, text, send)),
-  ];
 }
 
 /** „Blockiert von“: free-text entries (no #N – they keep the issue blocked for the loop) and the #N links. */
@@ -255,17 +321,18 @@ function blockersSection(d: IssueDetail): HTMLElement | null {
   if (!d.blockedBy.length && !notes.length) return null;
   return h(
     "section",
-    { class: "side-blockers" },
-    h("h3", {}, "Blockiert von"),
-    ...notes.map((note) =>
-      h(
-        "div",
-        { class: "side-blocker-note" },
-        h("p", { class: "side-blocker-text" }, icon(ICON.lock, "side-blocker-ico"), h("span", {}, note)),
-        h("p", { class: "muted small" }, "Eintrag ohne #N – zählt als offen. Der Agent startet erst, wenn du ihn erledigt und entfernt hast."),
-      ),
+    { class: "det-warn", "aria-label": "Blockiert von" },
+    h(
+      "p",
+      { class: "det-warn-title" },
+      icon(ICON.lock, "sc-ico"),
+      "Blockiert von",
+      ...d.blockedBy.map((b) => h("button", { class: "link mono", onclick: () => openIssue(b) }, `#${b}`)),
     ),
-    d.blockedBy.length ? h("div", { class: "btn-row" }, ...d.blockedBy.map((b) => h("button", { class: "link", onclick: () => openIssue(b) }, `#${b}`))) : null,
+    ...notes.map((note) => h("p", { class: "det-warn-note" }, note)),
+    notes.length
+      ? h("p", { class: "det-cap" }, "Einträge ohne #N zählen als offen. Der Agent startet erst, wenn du sie erledigt und entfernt hast.")
+      : h("p", { class: "det-cap" }, "Der Agent startet erst, wenn sie geschlossen sind."),
   );
 }
 
@@ -304,29 +371,27 @@ export function commentEl(c: Comment, open = true): HTMLDetailsElement {
   ) as HTMLDetailsElement;
 }
 
-/** Comments oldest first; only the newest starts open. „Alle auf/zu“ in the heading. */
-export function commentList(all: Comment[]): { el: HTMLElement; heading: HTMLElement; add(c: Comment): void } {
+/** Comments oldest first; only the newest starts open. „Alle auf · Alle zu“ above from two on; `onCount` hears the count. */
+export function commentList(all: Comment[], onCount: (n: number) => void): { el: HTMLElement; tools: HTMLElement; add(c: Comment): void } {
   const el = h("div", { class: "comments" }, ...all.map((c, i) => commentEl(c, i === all.length - 1)));
-  const label = h("span", { class: "grow" });
   const setAll = (open: boolean) => {
     for (const d of el.querySelectorAll<HTMLDetailsElement>("details.comment")) d.open = open;
   };
-  const toggles = h(
-    "span",
+  const tools = h(
+    "div",
     { class: "comment-toggles" },
     h("button", { class: "link", onclick: () => setAll(true) }, "Alle auf"),
     " · ",
     h("button", { class: "link", onclick: () => setAll(false) }, "Alle zu"),
   );
-  const heading = h("h3", { class: "comments-head" }, label, toggles);
   const count = () => {
-    label.textContent = `Kommentare (${el.children.length})`;
-    toggles.hidden = el.children.length < 2;
+    tools.hidden = el.children.length < 2;
+    onCount(el.children.length);
   };
   count();
   return {
     el,
-    heading,
+    tools,
     add(c) {
       el.append(commentEl(c, true));
       count();
@@ -334,14 +399,14 @@ export function commentList(all: Comment[]): { el: HTMLElement; heading: HTMLEle
   };
 }
 
-/** The blocks that follow polls. Called by app.ts after every render. */
+/** The parts that follow polls. Called by app.ts after every render. */
 export function renderLive(): void {
   if (shown === null || !live || !panel) return;
   const n = shown;
   const d = derive();
   const issue = d.issues.get(n);
   const labels = issue?.labels ?? detail?.labels ?? [];
-  const stateText = (issue?.state ?? detail?.state) === "closed" ? "geschlossen" : "offen";
+  const open = (issue?.state ?? detail?.state) !== "closed";
   const story = !!d.project && !!issue?.labels.includes(d.project.labels.story);
   const tr = d.runs.get(n);
   const track = d.trackOf.get(n);
@@ -349,37 +414,54 @@ export function renderLive(): void {
   const gSig = grillBlockSig(d, n, false);
   if (grillHost && gSig !== grillSig) {
     grillSig = gSig;
-    fill(grillHost, grillBlock(d, n, false));
+    const g = grillBlock(d, n, false);
+    fill(grillHost, g ? h("section", { class: "det-card", "aria-label": "Grillen" }, g) : null);
   }
   const pulls = (state.board?.pulls ?? []).filter((p) => p.closes.includes(n));
-  const sig = JSON.stringify([labels, stateText, story, tr?.issue, tr?.run.branch, tr?.run.issues.map((i) => i.n), where, state.board?.labels.length, pulls]);
+  const minute = tr && tr.run.status !== "ended" ? Math.floor(Date.now() / 60_000) : 0;
+  const sig = JSON.stringify([labels, open, story, tr?.issue, tr?.run.branch, tr?.run.pr, tr?.run.issues.map((i) => i.n), where, state.board?.labels.length, pulls, issue?.parent, minute]);
   if (sig === liveSig) return;
   liveSig = sig;
-  const stateEl = panel.querySelector(".side-state");
-  if (stateEl) fill(stateEl, h("span", { class: `state ${stateText === "offen" ? "open" : "closed"}` }, stateText), story ? " Story" : where ? ` · im Laufplan auf ${where}` : "");
-  fill(live, labelsBlock(n, labels), runBlock(n, d), pulls.length ? h("section", { class: "side-prs" }, h("h3", {}, "Pull Requests"), prListEl(pulls)) : null, branchBlock(d, n));
+  const stateEl = panel.querySelector(".det-state");
+  if (stateEl) fill(stateEl, detPill(open ? "offen" : "geschlossen", open ? "green" : "purple"), story ? detPill("Story") : null);
+  fill(live, metaBlock(d, n), labelsBlock(n, labels), runBlock(n, d, where));
+  if (prsHost) fill(prsHost, pulls.length ? detSection("Pull Requests", String(pulls.length), prListEl(pulls)) : null);
+}
+
+function metaBlock(d: Derived, n: number): HTMLElement {
+  const issue = d.issues.get(n);
+  const parent = issue?.parent ?? detail?.parent ?? null;
+  const jira = issue?.jira ?? detail?.jira ?? null;
+  const base = d.project?.jira.baseUrl?.replace(/\/+$/, "");
+  return metaLine(
+    parent
+      ? h("button", { class: "det-link", title: withoutKey(d.stories.get(parent) ?? "", jira), onclick: () => openIssue(parent) }, "Story ", h("span", { class: "mono" }, `#${parent}`))
+      : null,
+    jira ? h("button", { class: "det-link key", title: "Ticket in „Tickets“ öffnen", onclick: () => hooks.openTicket(jira) }, jira) : null,
+    jira && base ? extLink("JIRA", `${base}/browse/${jira}`, "det-link") : null,
+  );
 }
 
 function labelsBlock(n: number, labels: string[]): HTMLElement {
-  const all = state.board?.labels ?? [];
-  const add = h(
-    "select",
-    {
-      "aria-label": "Label hinzufügen",
-      onchange: (e: Event) => {
-        const name = (e.target as HTMLSelectElement).value;
-        if (name) editLabels(n, [name], []);
-      },
-    },
-    h("option", { value: "" }, "Label hinzufügen …"),
-    ...all.filter((l) => !labels.includes(l.name)).map((l) => h("option", { value: l.name }, l.name)),
-  );
-  return h(
-    "div",
-    { class: "side-labels" },
-    h("div", { class: "chips" }, ...labels.map((l) => h("span", { class: "chip" }, l, h("button", { class: "chip-x", "aria-label": `${l} entfernen`, onclick: () => editLabels(n, [], [l]) }, "×")))),
-    add,
-  );
+  const pick = (e: Event) => {
+    const free = (state.board?.labels ?? []).filter((l) => !labels.includes(l.name));
+    const body = h("div", { class: "sc-menu" });
+    let close = () => {};
+    fill(
+      body,
+      ...free.map((l) =>
+        menuRow(ICON.plus, l.name, {
+          run: () => {
+            close();
+            editLabels(n, [l.name], []);
+          },
+        }),
+      ),
+      free.length ? null : h("p", { class: "det-cap" }, "Alle Labels des Repos sind schon gesetzt."),
+    );
+    close = popover(e.currentTarget as Element, body, { title: h("header", { class: "sc-pop-title" }, h("b", {}, "Label hinzufügen"), h("span", { class: "sc-dim" }, `#${n}`)) });
+  };
+  return h("div", { class: "det-labels" }, ...labels.map((l) => labelChip(l, () => editLabels(n, [], [l]))), addChip(pick));
 }
 
 function jumpToLog(server: string, run: string, n: number | null, path: string | null): void {
@@ -388,44 +470,60 @@ function jumpToLog(server: string, run: string, n: number | null, path: string |
   hooks.show("runs");
 }
 
-function runBlock(n: number, d: Derived): HTMLElement | null {
-  const tr = d.runs.get(n);
-  if (!tr) return null;
-  const i = tr.issue;
-  return h(
-    "section",
-    { class: "side-run" },
-    h("h3", {}, "Im Lauf"),
-    h(
-      "div",
-      { class: "btn-row" },
-      // waiting with a free-text blocker: the loop won't pick it, so it doesn't just wait
-      i.phase === "queued" && d.issues.get(n)?.blockedNotes?.length ? h("span", { class: "phase queued" }, "blockiert") : h("span", { class: `phase ${i.phase}` }, PHASE_TEXT[i.phase]),
-      h("span", { class: "muted small" }, `auf ${serverLabel(tr.server)} · ${tr.run.project}`),
-    ),
-    i.reason ? h("p", { class: "error small" }, i.reason) : null,
-    i.logs.length
-      ? h("div", { class: "btn-row" }, ...i.logs.map((l) => h("button", { class: "btn small", onclick: () => jumpToLog(tr.server, tr.run.id, n, l.path) }, `Log ${l.role === "other" ? l.name : l.role}${l.active ? " ●" : ""}`)))
-      : null,
-  );
-}
+const PHASE_TONE: Readonly<Record<string, string>> = { building: "purple", reviewing: "cyan", merged: "green", failed: "red", "no-commits": "red" };
 
-function branchBlock(d: Derived, n: number): HTMLElement | null {
+/** In a run: phase, reason, branch with its PR and siblings, the logs. Only planned: where in the Laufplan. */
+function runBlock(n: number, d: Derived, where: string | null): HTMLElement | null {
   const tr = d.runs.get(n);
-  if (!tr?.run.branch) return null;
-  const siblings = tr.run.issues.filter((i) => i.n !== n);
+  if (!tr) {
+    if (!where) return null;
+    return h(
+      "section",
+      { class: "det-card", "aria-label": "Laufplan" },
+      h("div", { class: "det-card-title" }, h("b", {}, `Im Laufplan auf ${where}`)),
+      h("div", { class: "det-actions" }, h("button", { class: "btn", onclick: () => hooks.show("plan") }, icon(ICON.arrowRight, "sc-ico"), "Im Laufplan zeigen")),
+    );
+  }
+  const i = tr.issue;
+  const running = tr.run.status !== "ended";
+  // waiting with a free-text blocker: the loop won't pick it, so it doesn't just wait
+  const blocked = i.phase === "queued" && !!d.issues.get(n)?.blockedNotes?.length;
+  const active = tr.run.flow?.active.find((a) => a.assignment === n);
+  const phase = blocked ? detPill("blockiert", "orange") : detPill(`${PHASE_TEXT[i.phase]}${active?.since ? ` · ${since(active.since)}` : ""}`, PHASE_TONE[i.phase] ?? "", i.phase === "building" ? ICON.hammer : i.phase === "reviewing" ? ICON.search : undefined);
+  const siblings = tr.run.issues.filter((x) => x.n !== n);
+  const branch = tr.run.branch;
   return h(
     "section",
-    { class: "side-branch" },
-    h("h3", {}, "Branch"),
-    h("div", { class: "branch-full mono" }, h("span", { class: "dot", style: `background:${branchColour(tr.run.branch)}` }), tr.run.branch),
-    tr.run.pr && tr.run.slug ? h("div", {}, extLink(`PR #${tr.run.pr}`, `https://github.com/${tr.run.slug}/pull/${tr.run.pr}`)) : null,
+    { class: `det-card${running ? " tone-working" : ""}`, "aria-label": "Im Lauf" },
+    h("div", { class: "det-card-title" }, h("b", {}, `${running ? "Im Lauf" : "Lauf"} auf ${serverLabel(tr.server)}`), h("span", { class: "det-cap" }, ` · ${tr.run.project}`), h("span", { class: "sc-grow" }), phase),
+    i.reason ? h("p", { class: "error small" }, i.reason) : null,
+    branch
+      ? h(
+          "div",
+          { class: "det-row det-branch" },
+          h("span", { class: "dot", style: `background:${branchColour(branch)}` }),
+          h("span", { class: "mono det-branch-name", title: branch }, branch),
+          tr.run.pr && tr.run.slug ? extLink(`PR #${tr.run.pr}`, `https://github.com/${tr.run.slug}/pull/${tr.run.pr}`, "det-link") : null,
+        )
+      : null,
     siblings.length
-      ? h("div", { class: "btn-row" }, h("span", { class: "muted small" }, "Mit auf dem Branch:"), ...siblings.map((s) => h("button", { class: "link", onclick: () => openIssue(s.n) }, `#${s.n}`)))
+      ? h("p", { class: "det-cap det-siblings" }, "Mit auf dem Branch: ", ...siblings.flatMap((s, k) => [k ? " " : "", h("button", { class: "link", onclick: () => openIssue(s.n) }, `#${s.n}`)]))
+      : null,
+    i.logs.length
+      ? h(
+          "div",
+          { class: "det-actions" },
+          ...i.logs.map((l) =>
+            h("button", { class: "btn", onclick: () => jumpToLog(tr.server, tr.run.id, n, l.path) }, icon(ICON.list, "sc-ico"), `Log ${l.role === "other" ? l.name : l.role}`, l.active ? h("span", { class: "det-live-dot", title: "schreibt gerade" }) : null),
+          ),
+        )
       : null,
   );
 }
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && panel?.classList.contains("open") && !document.body.classList.contains("is-dragging") && !document.querySelector(".overlay")) closeSidebar();
+  if (e.key !== "Escape" || !panel?.classList.contains("open") || document.body.classList.contains("is-dragging")) return;
+  // an open menu or dialog closes first
+  if (document.querySelector(".overlay, .sc-pop-overlay")) return;
+  closeSidebar();
 });

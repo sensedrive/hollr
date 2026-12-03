@@ -1,22 +1,25 @@
 # Sandcastle plugin
 
-- Design source of truth: Recto project `/Users/martin/projects/hollr-design`, pages `pages/sandcastle-neu.html`,
-  `pages/sandcastle-neu-2.html` and `pages/sandcastle-neu-iphone.html` (the HTML is authoritative; Hollr tokens map to
-  the plugin's variables: `--color-surface` = `--bg`, `--color-sidebar` = `--side`, `--color-surface-raised` = `--card`,
-  `--color-field` = `--raised`, `--color-ink*` = `--fg`/`--muted`/`--dim`, `--color-brand` = `--accent`).
-  Every visible change to the Laufplan goes into these pages first, then into `ui/` to match the frames.
-  Logic without a visual effect may be built in parallel.
-- The views „Tickets“ and „Versionen“ keep their earlier design (magicfink `sandcastle-board`, built through v39);
-  they are not redrawn in Recto.
-- Recto ledger below: every frame of the Laufplan (Mac and iPhone) with its build status. A new frame is listed as
-  „offen“ right away; building it sets it to „gebaut“. Nothing drawn stays invisible as „probably done“.
+- Design source of truth: Recto project `/Users/martin/projects/hollr-design`, pages `pages/sandcastle-*.html`
+  (the HTML is authoritative; Hollr tokens map to the plugin's variables: `--color-surface` = `--bg`,
+  `--color-sidebar` = `--side`, `--color-surface-raised` = `--card`, `--color-field` = `--raised`, `--color-ink*` =
+  `--fg`/`--muted`/`--dim`, `--color-brand` = `--accent`):
+  - `sandcastle-neu`, `-neu-2`, `-neu-iphone`: Laufplan and its Story-Details
+  - `sandcastle-tickets`, `-tickets-2`: Tickets view (board, filter, cards, card menu)
+  - `sandcastle-details`, `-details-2`: Ticket-Details and Issue-Details side panels (sheets on the iPhone)
+  - `sandcastle-laeufe`, `-laeufe-2`, `-laeufe-iphone`: Läufe und Logs
+  - `sandcastle-versionen`: Versionen
+  Every visible change goes into these pages first, then into `ui/` to match the frames. Logic without a visual
+  effect may be built in parallel.
+- Recto ledger below: every frame with its build status. A new frame is listed as „offen“ right away; building it
+  sets it to „gebaut“. Nothing drawn stays invisible as „probably done“.
 - Data contracts: server gate `sandcastle` (`server/src/sandcastle.ts`) for per-machine runs, run tracks („Spuren“,
   queue files with `tracks`), logs and setup; this plugin's server does GitHub and JIRA only. Only the user's own
   action (drag, „Einplanen auf ▾“, the story menu) puts a story into a track – nothing is planned automatically.
 - `hollr-plugin.json` `version`: raise it with every change a user would notice. The apps show it in Plugins and
   offer „Aktualisieren“ when the checkout's upstream carries a newer one (gate `plugins` op `updates`/`update`).
 
-## Recto ledger (Laufplan)
+## Recto ledger
 
 Decided deviations from the drawings, valid for every frame: no „weiter“ toggle – a track's `auto` is it (running:
 „⏸ Anhalten“; running and halting: „⏸ hält danach an“ + „Doch weiter“; stopped with stories waiting: „▷ Fortsetzen“;
@@ -50,3 +53,39 @@ dem PR“ offers the choices in rising order „Nichts · Testserver · Testnoti
 | sandcastle-neu-iphone | Angehalten | gebaut |
 | sandcastle-neu-iphone | Story-Menü | gebaut (long press without moving opens it; long press and move drags) |
 | sandcastle-neu-iphone | Zwei Spuren | gebaut |
+| sandcastle-tickets | Tickets · Übersicht | gebaut (Abweichung: Backlog and Done are folded only as an example; in the app the user folds columns, saved per project) |
+| sandcastle-tickets | Tickets · Filter und gespeicherte Filter | gebaut |
+| sandcastle-tickets | Tickets · Ziehen zwischen Spalten | gebaut (Abweichung: drop hint without arrow icon; the source column does not light up) |
+| sandcastle-tickets | Tickets · Karten-Menü | gebaut (Abweichung: the „Zu grillen“ row has no target status on the right) |
+| sandcastle-tickets | Tickets · Kartenzustände | gebaut (Abweichung: a live grill shows the machine in the head and „Schritt 3/7 · …“ in the foot) |
+| sandcastle-tickets-2 | Tickets · Hell | gebaut |
+| sandcastle-tickets-2 | iPhone · Tickets | gebaut |
+| sandcastle-tickets-2 | iPhone · Filter | gebaut („?“ hides while typing) |
+| sandcastle-tickets-2 | iPhone · Gespeicherte Filter | gebaut |
+| sandcastle-tickets-2 | iPhone · Karten-Menü | gebaut |
+| sandcastle-details | Ticket-Details · nicht gegrillt | gebaut |
+| sandcastle-details | Ticket-Details · Grill läuft | gebaut |
+| sandcastle-details | Ticket-Details · Grill läuft (hell) | gebaut |
+| sandcastle-details | Ticket-Details · Einplanen | gebaut |
+| sandcastle-details | Ticket-Details · Läuft im Plan | gebaut (Abweichung: „Gerade:“ shows only what the agent does, without the roles) |
+| sandcastle-details-2 | Ticket-Details · Abweichung und Zustand | gebaut (Abweichung: the built card shows „Stand: …“; the merged PR is only in „Pull Requests“) |
+| sandcastle-details-2 | Ticket-Details · Eingeplant | gebaut (Abweichung: no „Startet, wenn … davor fertig ist“ hint) |
+| sandcastle-details-2 | Issue-Details · Kind im Lauf | gebaut (Abweichung: siblings on their own line „Mit auf dem Branch: …“) |
+| sandcastle-details-2 | iPhone · Ticket-Details | gebaut |
+| sandcastle-details-2 | iPhone · Ticket-Details · nicht gegrillt | gebaut (the advisor wraps to its own line) |
+| sandcastle-details-2 | iPhone · Issue-Details | gebaut |
+| sandcastle-laeufe | Läufe · Lauf läuft | gebaut |
+| sandcastle-laeufe | Läufe · Log folgt live | gebaut (Abweichung: no time column – real logs have none) |
+| sandcastle-laeufe | Läufe · Wartet auf dich | gebaut |
+| sandcastle-laeufe | Läufe · Grill | gebaut (Abweichung: the status pill is the grill pill) |
+| sandcastle-laeufe | Läufe · Fehlgeschlagen | gebaut |
+| sandcastle-laeufe-2 | Läufe · Leer | gebaut |
+| sandcastle-laeufe-2 | Läufe · Lauf läuft · hell | gebaut |
+| sandcastle-laeufe-iphone | iPhone · Läufe | gebaut |
+| sandcastle-laeufe-iphone | iPhone · Lauf | gebaut |
+| sandcastle-laeufe-iphone | iPhone · Log | gebaut |
+| sandcastle-versionen | Versionen · Überblick | gebaut |
+| sandcastle-versionen | Versionen · Update läuft | gebaut |
+| sandcastle-versionen | Versionen · Alles aktuell | gebaut |
+| sandcastle-versionen | Versionen · Hell | gebaut |
+| sandcastle-versionen | iPhone · Versionen | gebaut (Abweichung: an offline machine's card says only „offline“) |

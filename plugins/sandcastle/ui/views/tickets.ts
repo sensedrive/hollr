@@ -7,24 +7,27 @@ import { transitionTicket } from "../actions";
 import { openExternal } from "../api";
 import { derive, type Derived } from "../derive";
 import { dragging, enableDrag } from "../drag";
-import { fill, h, isNarrow, reconcile } from "../dom";
-import { grillView } from "../grill";
-import { isBusy } from "../model";
+import { fill, h, icon, isNarrow, reconcile } from "../dom";
+import { type GrillView, grillView } from "../grill";
+import { isStarting } from "../grillqueue";
+import { ICON } from "../icons";
+import { isBusy, since } from "../model";
 import { compileTerms } from "../query";
 import { type StoryPlace, storyPlaces } from "../plan";
-import { hooks, prefGet, prefSet, state } from "../state";
-import { buildLine, compileTickets, dropStatus, memberPhase, statusColumn, type TicketColumn, ticketColumns } from "../tickets";
+import { hooks, prefGet, prefSet, serverLabel, state } from "../state";
+import { buildLine, compileTickets, dropStatus, memberPhase, statusColumn, statusText, type TicketColumn, ticketColumns } from "../tickets";
 import type { JiraTicket, Phase } from "../types";
 import { filterTerms } from "./filterbar";
 import { cardGrill } from "./grilling";
-import { longPress, showMenu } from "./menu";
-import { type TicketCardInfo, ticketCardEl } from "./ticketcard";
+import { longPress, menuRow, popover } from "./menu";
+import { type CardHead, type TicketCardInfo, ticketCardEl } from "./ticketcard";
 import { openTicketSide } from "./ticketside";
 
 interface ColumnEls {
   el: HTMLElement;
   count: HTMLElement;
   list: HTMLElement;
+  fold: HTMLButtonElement;
 }
 
 const colEls = new Map<string, ColumnEls>();
@@ -33,24 +36,32 @@ let columnsEl: HTMLElement;
 let segsEl: HTMLElement;
 let noticeEl: HTMLElement;
 let staleEl: HTMLElement;
-let infoEl: HTMLElement;
 let seg = "";
 let visible = { keys: [] as (string | null)[], count: 0 };
 /** keys and count of the visible cards (the JIRA link button) */
 export const ticketsVisible = () => visible;
+let shownCount = { shown: 0, total: 0 };
+/** „22 Tickets“, „4 von 22 Tickets“ for the quick filter row */
+export const ticketsCountText = () =>
+  shownCount.shown === shownCount.total ? `${shownCount.total} Tickets` : `${shownCount.shown} von ${shownCount.total} Tickets`;
 
 /** the column definitions of the last render (drop and menu targets) */
 let columns: TicketColumn[] = [];
 
+/** Lucide chevrons-right-left (fold) and chevrons-left-right (unfold). */
+const FOLD = '<path d="m20 17-5-5 5-5"/><path d="m4 17 5-5-5-5"/>';
+const UNFOLD = '<path d="m9 7-5 5 5 5"/><path d="m15 7 5 5-5 5"/>';
+/** Lucide panel-right: the details panel */
+const PANEL = '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>';
+
 export function ticketsView(): HTMLElement {
   if (root) return root;
   seg = prefGet<string>("tseg") ?? "";
-  segsEl = h("div", { class: "segs", role: "tablist" });
+  segsEl = h("div", { class: "segs", role: "tablist", "aria-label": "Spalte" });
   columnsEl = h("div", { class: "columns tcolumns" });
   noticeEl = h("div", { class: "notice-host", hidden: true });
   staleEl = h("div", { class: "stale", hidden: true });
-  infoEl = h("div", { class: "qf-info small muted", hidden: true });
-  root = h("div", { class: "board tboard" }, infoEl, staleEl, noticeEl, segsEl, columnsEl);
+  root = h("div", { class: "board tboard" }, staleEl, noticeEl, segsEl, columnsEl);
   columnsEl.addEventListener("click", (e) => {
     const t = e.target as Element;
     const link = t.closest<HTMLElement>("[data-url]");
@@ -83,22 +94,32 @@ function onDrop(key: string, to: string): void {
   if (status) transitionTicket(key, status);
 }
 
-/** Long press / right click: move to a status, details. */
+/** Long press / right click: details, then every other column as a status to move to (Recto „Karten-Menü“). */
 function cardMenu(key: string): void {
   const t = ticketOf(key);
   if (!t) return;
   const selected = selectedState(derive());
   const here = statusColumn(t, selected);
-  const items = [
-    ...columns
-      .filter((c) => c.key !== here)
-      .flatMap((c) => {
-        const status = dropStatus(c.key, t, selected);
-        return status ? [{ label: `→ ${c.name}`, disabled: false, run: () => transitionTicket(key, status) }] : [];
-      }),
-    { label: "Details", disabled: false, run: () => openTicketSide(key) },
-  ];
-  showMenu(`${t.key} ${t.summary}`, items);
+  let close = () => {};
+  const run = (fn: () => unknown) => () => {
+    close();
+    fn();
+  };
+  const body = h(
+    "div",
+    { class: "sc-menu" },
+    menuRow(PANEL, "Details öffnen", { run: run(() => openTicketSide(key)) }),
+    h("hr"),
+    h("span", { class: "sc-set-label tc-menu-cap" }, "Status ändern"),
+    ...columns.map((c) => {
+      const status = dropStatus(c.key, t, selected);
+      return c.key === here
+        ? menuRow(ICON.check, statusText(c.name), { right: "hier", disabled: true })
+        : menuRow(ICON.arrowRight, statusText(c.name), { disabled: !status, run: status ? run(() => transitionTicket(key, status)) : undefined });
+    }),
+  );
+  const title = isNarrow() ? h("header", { class: "sc-pop-title" }, h("b", {}, t.key), h("span", { class: "sc-dim" }, t.summary)) : undefined;
+  close = popover(columnsEl.querySelector(`[data-card="${CSS.escape(key)}"]`), body, { title });
 }
 
 /** Columns folded to a thin rail (e.g. Done), per project; the cards inside aren't rendered while folded. */
@@ -116,10 +137,11 @@ function columnEl(c: TicketColumn): ColumnEls {
   if (!el) {
     const count = h("span", { class: "count" });
     const list = h("div", { class: "list", "data-list": true });
-    const fold = h("button", { class: "col-fold", title: "Spalte einklappen", "aria-label": `${c.name} einklappen`, onclick: (e: Event) => { e.stopPropagation(); toggleColumn(c.key); } }, "‹›");
-    const header = h("header", { title: "", onclick: () => { if (hiddenCols().includes(c.key)) toggleColumn(c.key); } }, h("span", { class: "col-name" }, c.name), count, fold);
+    const fold = h("button", { class: "col-fold", onclick: (e: Event) => { e.stopPropagation(); toggleColumn(c.key); } });
+    const dot = h("span", { class: "col-dot", "aria-hidden": "true" });
+    const header = h("header", { onclick: () => { if (hiddenCols().includes(c.key)) toggleColumn(c.key); } }, dot, h("span", { class: "col-name" }, statusText(c.name)), count, fold);
     const section = h("section", { class: `column tcol-${c.kind}${c.kind === "status" ? ` cat-${c.status.category}` : ""}`, "data-column": c.key }, header, list);
-    el = { el: section, count, list };
+    el = { el: section, count, list, fold };
     colEls.set(c.key, el);
   }
   return el;
@@ -127,27 +149,66 @@ function columnEl(c: TicketColumn): ColumnEls {
 
 const PHASE_RANK: Phase[] = ["reviewing", "building", "failed", "no-commits", "planned", "merged", "queued"];
 
-/** What a card shows of the ticket's GitHub family: build line, run phase, grill, place in Sandcastle. */
+/**
+ * What a card shows of the ticket's GitHub family and the Laufplan: the head (a waiting or failed run, building,
+ * a live grill), the children or grill bar, the foot, the place in a track.
+ */
 function cardInfo(d: Derived, t: JiraTicket, places: Map<string, StoryPlace>): TicketCardInfo {
   const f = t.family;
   const pr = t.prs[0] ?? null;
-  const phases: Phase[] = [];
-  const children = f.children.map((c) => {
+  const live = f.children.flatMap((c) => {
     const tr = d.runs.get(c.n);
-    if (tr && tr.run.status !== "ended") phases.push(tr.issue.phase);
-    return { n: c.n, seg: memberPhase(c, tr?.issue.phase) };
+    return tr && tr.run.status !== "ended" ? [{ n: c.n, tr }] : [];
   });
-  const tg = f.grill ? d.grills.get(f.grill.n) : undefined;
-  const grill = f.grill ? (grillView(tg?.grill ?? null, f)?.progress ?? null) : null;
-  const busy = phases.some((p) => isBusy(p));
+  const children = f.children.map((c) => ({ n: c.n, seg: memberPhase(c, live.find((x) => x.n === c.n)?.tr.issue.phase) }));
+  const phase = PHASE_RANK.find((p) => live.some((x) => x.tr.issue.phase === p));
+  const busy = live.some((x) => isBusy(x.tr.issue.phase));
   const place = t.category === "done" ? undefined : places.get(t.key);
+  const build = buildLine({ story: f.story?.n ?? null, children, run: null, grill: null, pr });
+  const merged = children.filter((c) => c.seg === "merged").length;
+  const run = live.find((x) => x.tr.run.status === "waiting")?.tr ?? live[0]?.tr;
+  const machine = run ? serverLabel(run.server) : "";
+  const failed = live.find((x) => x.tr.issue.phase === "failed" || x.tr.issue.phase === "no-commits");
+  let head: CardHead | undefined;
+  let note: string | null = null;
+  let grill: GrillView | undefined;
+  if (run?.run.status === "waiting") {
+    head = { tone: "wait", icon: ICON.message, label: "Wartet auf dich", right: since(run.run.agent?.at ?? run.run.startedAt) };
+    note = run.run.agent?.say ?? null;
+  } else if (failed) head = { tone: "bad", icon: ICON.x, label: "Fehlgeschlagen", right: `#${failed.n}` };
+  else if (busy || place?.started) head = { tone: "work", icon: ICON.hammer, label: busy ? "Wird gebaut" : "Läuft", right: run ? since(run.run.startedAt) : "" };
+  const g = f.grill ? cardGrill(d, f.grill.n, t.category !== "done") : undefined;
+  if (!head && f.grill && g && g.tone !== "done") {
+    const tg = d.grills.get(f.grill.n);
+    const v = grillView(tg?.grill ?? null, f);
+    const at = tg ? serverLabel(tg.server) : "";
+    if (isStarting(f.grill.n)) head = { tone: "work", icon: ICON.flame, label: "Grill startet …", right: at };
+    else if (v) {
+      head = { tone: v.status === "waiting" ? "wait" : "work", icon: ICON.flame, label: v.status === "waiting" ? "Wartet auf dich" : v.status === "idle" ? "Grill pausiert" : "Wird gegrillt", right: at };
+      note = v.reason;
+      grill = v;
+    }
+  }
+  const ready = !!f.story && !place && !live.length && t.category !== "done" && children.some((c) => c.seg !== "merged");
+  const foot = grill?.text || [
+    children.length && (head || !place || merged) ? `${merged}/${children.length} gemergt` : "",
+    machine,
+    ready ? "bereit" : "",
+  ].filter(Boolean).join(" · ");
+  const building = live.find((x) => x.tr.issue.phase === "building");
+  const track = place?.track;
+  const tracks = track ? (d.plan.find((m) => m.tracks.includes(track))?.tracks.length ?? 1) : 1;
   return {
     t,
-    build: buildLine({ story: f.story?.n ?? null, children, run: null, grill, pr }),
-    phase: PHASE_RANK.find((p) => phases.includes(p)),
-    grill: f.grill ? cardGrill(d, f.grill.n, t.category !== "done") : undefined,
+    build,
+    head,
+    grill,
+    note,
+    foot,
+    role: phase === "reviewing" ? { text: "🔍 Review", review: true } : building ? { text: `🔨 #${building.n}`, review: false } : undefined,
+    grilled: g?.tone === "done",
+    place: place && !busy ? { pos: place.pos, text: `${place.started ? "läuft" : "eingeplant"} auf ${place.track.server.label}${tracks > 1 ? ` · Spur ${place.track.index}` : ""}`, started: place.started } : undefined,
     busy,
-    where: busy ? "wird gebaut" : place ? `${place.started ? "läuft" : "eingeplant"} auf ${place.track.server.label} · Nr. ${place.pos}` : undefined,
   };
 }
 
@@ -185,10 +246,9 @@ export function renderTickets(): void {
     columnsEl.hidden = true;
     segsEl.hidden = true;
     staleEl.hidden = true;
-    infoEl.hidden = true;
     if (!note) {
       noticeEl.hidden = false;
-      fill(noticeEl, h("p", { class: "empty" }, "Tickets laden …"));
+      fill(noticeEl, h("p", { class: "tc-loading" }, "Tickets laden …"));
       noticeEl.dataset.sig = "loading";
     }
     return;
@@ -225,8 +285,17 @@ export function renderTickets(): void {
   for (const c of columns) {
     const els = columnEl(c);
     const isFolded = folded.has(c.key);
-    els.el.classList.toggle("col-folded", isFolded);
-    els.el.querySelector("header")?.setAttribute("title", isFolded ? `${c.name} – klicken zum Aufklappen` : "");
+    const name = statusText(c.name);
+    if (els.el.classList.contains("col-folded") !== isFolded || !els.fold.firstChild) {
+      els.el.classList.toggle("col-folded", isFolded);
+      els.el.querySelector("header")?.setAttribute("title", isFolded ? `${name} – klicken zum Aufklappen` : "");
+      fill(els.fold, icon(isFolded ? UNFOLD : FOLD, "tc-ico"));
+      els.fold.title = isFolded ? "Spalte aufklappen" : "Spalte einklappen";
+      els.fold.setAttribute("aria-label", `${name} ${isFolded ? "aufklappen" : "einklappen"}`);
+    }
+    // what a drop here does (shown while a card hangs over the column)
+    const to = c.kind === "grill" ? selected : c.status.name;
+    els.list.dataset.drop = to ? `Status wird „${statusText(to)}“` : "";
     let list = byCol.get(c.key) ?? [];
     counts.set(c.key, list.length);
     if (isFolded) {
@@ -236,7 +305,12 @@ export function renderTickets(): void {
     }
     if (c.kind === "status" && c.status.category === "done") list = [...list].sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated));
     for (const t of list) visible.keys.push(t.key);
-    reconcile(els.list, list.length ? list.map((t) => ticketCardEl(cardInfo(d, t, places))) : [h("p", { class: "empty" }, "Keine Tickets")]);
+    reconcile(
+      els.list,
+      list.length
+        ? list.map((t) => ticketCardEl(cardInfo(d, t, places)))
+        : [h("div", { class: "tc-empty" }, h("span", {}, "Keine Tickets"), h("span", { class: "tc-empty-sub" }, "Hierher ziehen setzt den Status"))],
+    );
   }
   visible.count = visible.keys.length;
   for (const c of columns) columnEl(c).count.textContent = String(counts.get(c.key) ?? 0);
@@ -249,12 +323,15 @@ export function renderTickets(): void {
     reconcile(
       segsEl,
       columns.map((c) =>
-        h("button", { class: `seg-btn${c.key === seg ? " active" : ""}`, role: "tab", onclick: () => pickSeg(c.key) }, shortName(c.name), h("span", { class: "count" }, counts.get(c.key) ?? 0)),
+        h(
+          "button",
+          { class: `seg-btn${c.key === seg ? " active" : ""}`, role: "tab", "aria-selected": String(c.key === seg), onclick: () => pickSeg(c.key) },
+          shortName(c.name),
+          h("span", { class: "count" }, counts.get(c.key) ?? 0),
+        ),
       ),
     );
-  const filtered = shown !== jira.tickets.length;
-  infoEl.hidden = !filtered;
-  infoEl.textContent = filtered ? `${shown} von ${jira.tickets.length} Tickets` : "";
+  shownCount = { shown, total: jira.tickets.length };
   staleEl.hidden = !jira.refreshError;
   staleEl.textContent = jira.refreshError
     ? `Nicht aktuell – Stand ${new Date(jira.fetchedAt).toLocaleTimeString("de-DE", { timeStyle: "short" })}: ${jira.refreshError}`

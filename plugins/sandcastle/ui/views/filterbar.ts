@@ -5,11 +5,12 @@
  * and saved filters per project. `/` focuses, Tab completes, Backspace on an empty input drops the last chip, Esc
  * clears.
  */
-import { copyText, fill, h, icon } from "../dom";
+import { copyText, fill, h, icon, isNarrow } from "../dom";
 import { derive } from "../derive";
 import { type SuggestSource, type Suggestion, suggest, type Token, tokenText, writeHash } from "../filter";
 import { jiraLink } from "../jira";
 import { activeTokens as activeOf, canonical, combine, exprText, isOpen, parse, serializeTerms, type Term, tokensOf, typedWord, unfinished } from "../query";
+import { ICON } from "../icons";
 import { hooks, prefGet, prefSet, state, toast } from "../state";
 import { statusText, ticketFacets, typeIcon } from "../tickets";
 
@@ -17,10 +18,13 @@ let committed: Term[] = [];
 let active = 0;
 let suggestions: Suggestion[] = [];
 
+/** the syntax in short; the „?“ explains the rest */
+const PLACEHOLDER = "Filtern …  l:label  @person  t:Typ  #nr";
+
 const input = h("input", {
   class: "qf-input",
   type: "search",
-  placeholder: "Filtern: l:label  @person  s:story  #nr  ODER  -( … )  Text   ( / )",
+  placeholder: PLACEHOLDER,
   "aria-label": "Schnellfilter",
   autocomplete: "off",
   autocapitalize: "off",
@@ -29,9 +33,10 @@ const input = h("input", {
 const chipsEl = h("span", { class: "qf-chips" });
 const dropdown = h("div", { class: "qf-suggest", role: "listbox", hidden: true });
 const quick = h("div", { class: "qf-quick" });
-const jiraBtn = h("button", { class: "btn", "aria-label": "JIRA-Link kopieren" }, "JIRA", h("span", { class: "wide-only" }, "-Link"));
+const jiraBtn = h("button", { class: "btn ghost qf-btn", "aria-label": "JIRA-Link kopieren" }, icon(ICON.link, "qf-ico"), h("span", { class: "wide-only" }, "JIRA-Link"));
 const fallback = h("div", { class: "qf-fallback", hidden: true });
-const clearBtn = h("button", { class: "qf-clear", title: "Filter leeren", "aria-label": "Filter leeren", hidden: true, onclick: () => clearAll() }, "×");
+const clearBtn = h("button", { class: "qf-clear", title: "Filter leeren", "aria-label": "Filter leeren", hidden: true, onclick: () => clearAll() }, icon(ICON.x, "qf-ico"));
+const countEl = h("span", { class: "qf-count-all" });
 
 /** The terms in effect: chips plus whatever is in the input. */
 const currentTerms = () => combine(committed, input.value);
@@ -84,6 +89,8 @@ export function toggleToken(text: string): void {
 const EYE = '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>';
 const EYE_OFF = `${EYE}<path d="M3 3l18 18"/>`;
 const TRASH = '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>';
+const BOOKMARK = '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>';
+const BOOKMARK_PLUS = `${BOOKMARK}<path d="M12 7v6"/><path d="M9 10h6"/>`;
 const COPY = '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>';
 
 /** A query as someone else should get it: switched-off parts (`~`) stay home. */
@@ -327,7 +334,18 @@ function renderQuick(): void {
         h("span", { class: "qf-sep", "aria-hidden": "true" }),
       ]
     : [];
-  fill(quick, ...typeGroup, ...opts.map((o) => h("button", { class: `qchip${on.has(o) ? " on" : ""}`, title: o, onclick: () => toggleToken(o) }, o.replace(/^l:"?|"$/g, ""))));
+  fill(
+    quick,
+    ...typeGroup,
+    ...opts.map((o) =>
+      h(
+        "button",
+        { class: `qchip${on.has(o) ? " on" : ""}`, title: o, onclick: () => toggleToken(o) },
+        // `drift:` reads as what it shows
+        ...(o === "drift:" ? [icon(ICON.alert, "qf-ico qf-warn"), "Abweichung"] : [o.replace(/^l:"?|"$/g, "")]),
+      ),
+    ),
+  );
 }
 
 const typeTerm = (type?: string) => (t: Term) =>
@@ -433,7 +451,7 @@ const helpPop = h(
   ),
   h("p", { class: "muted qf-pop-note" }, "Chip anklicken schaltet ihn aus und wieder an, × löscht ihn."),
 );
-const helpBtn = h("button", { class: "qf-help", title: "Filtersyntax", "aria-label": "Filtersyntax", "aria-haspopup": "dialog", "aria-expanded": "false" }, "?");
+const helpBtn = h("button", { class: "qf-help", title: "Filtersyntax", "aria-label": "Filtersyntax", "aria-haspopup": "dialog", "aria-expanded": "false" }, icon(ICON.circleHelp, "qf-ico"));
 helpBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   togglePop(helpPop, helpBtn);
@@ -451,7 +469,13 @@ function storeSaved(list: SavedFilter[]): void {
   prefSet("savedFilters", { ...savedAll(), [state.slug]: list });
 }
 
-const savedBtn = h("button", { class: "btn", "aria-haspopup": "menu", "aria-expanded": "false", title: "Gespeicherte Filter" }, "Filter ▾");
+const savedBtn = h(
+  "button",
+  { class: "btn qf-btn", "aria-haspopup": "menu", "aria-expanded": "false", "aria-label": "Gespeicherte Filter", title: "Gespeicherte Filter" },
+  icon(BOOKMARK, "qf-ico"),
+  h("span", { class: "wide-only" }, "Filter"),
+  icon(ICON.chevDown, "qf-ico qf-chev wide-only"),
+);
 const savedPop = h("div", { class: "qf-pop qf-saved", role: "menu", "aria-label": "Gespeicherte Filter", hidden: true });
 let naming = false;
 
@@ -493,7 +517,8 @@ function renderSaved(): void {
           renderSaved();
         },
       },
-      "Aktuellen Filter speichern …",
+      icon(BOOKMARK_PLUS, "qf-ico"),
+      h("span", { class: "qf-item-text" }, "Aktuellen Filter speichern …"),
     );
   const copyCurrent = h(
     "button",
@@ -507,13 +532,23 @@ function renderSaved(): void {
         closePop();
       },
     },
-    "Aktuellen Filter kopieren",
+    icon(COPY, "qf-ico"),
+    h("span", { class: "qf-item-text" }, "Aktuellen Filter kopieren"),
   );
   fill(
     savedPop,
+    // phones: the menu is a bottom sheet with a title (Recto „iPhone · Gespeicherte Filter“)
+    h(
+      "header",
+      { class: "qf-sheet-head" },
+      h("span", { class: "sc-handle" }),
+      h("b", {}, "Filter"),
+      h("span", { class: "qf-sheet-sub" }, [query, countText()].filter(Boolean).join(" · ")),
+    ),
     head,
     naming ? null : copyCurrent,
-    h("div", { class: "qf-pop-title" }, "Gespeicherte Filter"),
+    h("hr"),
+    h("div", { class: "qf-pop-title" }, "Gespeichert"),
     list.length ? null : h("p", { class: "muted qf-pop-note" }, "Noch keine gespeicherten Filter."),
     ...list.map((f) =>
       h(
@@ -530,8 +565,8 @@ function renderSaved(): void {
               closePop();
             },
           },
-          h("span", {}, f.name),
-          h("span", { class: "muted mono" }, f.query),
+          icon(BOOKMARK, "qf-ico"),
+          h("span", { class: "qf-item-text" }, h("span", {}, f.name), h("span", { class: "mono" }, f.query)),
         ),
         h("button", { class: "qf-trash", "aria-label": `${f.name} kopieren`, title: "Kopieren", onclick: () => copyFilter(f.query) }, icon(COPY, "qf-ico")),
         h("button", { class: "qf-trash", "aria-label": `${f.name} löschen`, title: "Löschen", onclick: () => { storeSaved(list.filter((x) => x !== f)); renderSaved(); } }, icon(TRASH, "qf-ico")),
@@ -569,8 +604,12 @@ async function copyJira(visibleKeys: (string | null)[], visibleCount: number): P
   }
 }
 
-/** Built once; `update` refreshes chips, quick row and the JIRA button after every render. */
-export function filterBar(getVisible: () => { keys: (string | null)[]; count: number }, extra: HTMLElement[]) {
+/** „22 Tickets“ / „4 von 22 Tickets“ of the view below (set by `filterBar`) */
+let countText = () => "";
+
+/** Built once; `update` refreshes chips, quick row, count and the JIRA button after every render. */
+export function filterBar(getVisible: () => { keys: (string | null)[]; count: number }, count: () => string, extra: HTMLElement[]) {
+  countText = count;
   jiraBtn.addEventListener("click", () => {
     const v = getVisible();
     copyJira(v.keys, v.count);
@@ -585,10 +624,11 @@ export function filterBar(getVisible: () => { keys: (string | null)[]; count: nu
       h(
         "div",
         { class: "qf-box", onclick: (e: Event) => { if (!(e.target as Element).closest("button, .qf-pop")) input.focus(); } },
-        h("span", { class: "qf-icon", "aria-hidden": "true" }, "⌕"),
+        icon(ICON.search, "qf-ico qf-icon"),
         chipsEl,
         input,
         clearBtn,
+        h("kbd", { class: "qf-kbd", title: "/ springt ins Filterfeld" }, "/"),
         helpBtn,
         dropdown,
         helpPop,
@@ -597,7 +637,7 @@ export function filterBar(getVisible: () => { keys: (string | null)[]; count: nu
       jiraBtn,
       ...extra,
     ),
-    quick,
+    h("div", { class: "qf-quick-row" }, quick, countEl),
     fallback,
   );
   return {
@@ -607,6 +647,9 @@ export function filterBar(getVisible: () => { keys: (string | null)[]; count: nu
       jiraBtn.disabled = !p?.jira.baseUrl;
       jiraBtn.title = p?.jira.baseUrl ? "JQL mit den JIRA-Schlüsseln aller sichtbaren Tickets kopieren" : "Für dieses Projekt ist keine JIRA-Adresse eingerichtet";
       renderQuick();
+      countEl.textContent = count();
+      // with chips the field is no longer empty: no hint
+      input.placeholder = committed.length ? "" : isNarrow() ? "Filtern …" : PLACEHOLDER;
     },
   };
 }

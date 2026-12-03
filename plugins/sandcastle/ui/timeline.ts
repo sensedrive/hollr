@@ -133,8 +133,8 @@ export function stepText(run: Run, stations: Station[] = timeline(run)): string 
   return at.label;
 }
 
-/** How a run's tickets ended: „6 gemergt, 1 fehlgeschlagen (#617)“. */
-function tally(run: Run): string {
+/** How a run's tickets ended: „6 gemergt, 1 fehlgeschlagen (#617)“ (also the loop step of an ended run in Läufe). */
+export function tally(run: Run): string {
   const merged = run.issues.filter((i) => i.phase === "merged").length;
   const failed = run.issues.filter((i) => i.phase === "failed" || i.phase === "no-commits").map((i) => i.n);
   return `${merged} gemergt${failed.length ? `, ${failed.length} fehlgeschlagen (${nums(failed)})` : ""}`;

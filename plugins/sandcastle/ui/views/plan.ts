@@ -49,6 +49,7 @@ import {
 import { currentProject, errorText, hooks, prefGet, prefSet, projectOn, state, toast } from "../state";
 import type { Project, Run, RunConfig, RunTest, TicketFlags } from "../types";
 import { machineSwitchModal } from "./machineswitch";
+import { menuRow, popover } from "./menu";
 import { claimPanel, closeSidebar } from "./sidebar";
 
 // ---- module state
@@ -714,44 +715,6 @@ function renderPhone(d: Derived, lists: ReadyLists): void {
 
 // ---- story menu
 
-/** A popover next to `anchor` (desktop) or a bottom sheet (phone); closes on outside click and Escape. */
-function popover(anchor: Element | null, content: HTMLElement, opts: { title?: HTMLElement; sheet?: boolean } = {}): () => void {
-  const sheet = isNarrow() || !anchor;
-  const box = h("div", { class: `sc-pop${sheet ? " sheet" : ""}`, role: "dialog" }, sheet ? h("span", { class: "sc-handle" }) : null, opts.title ?? null, content);
-  const overlay = h("div", { class: `sc-pop-overlay${sheet ? " dim" : ""}` }, box);
-  const close = () => {
-    overlay.remove();
-    document.removeEventListener("keydown", onKey);
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") close();
-  };
-  overlay.addEventListener("click", (e) => {
-    if (e.target === overlay) close();
-  });
-  document.addEventListener("keydown", onKey);
-  document.body.append(overlay);
-  if (!sheet && anchor) {
-    const r = anchor.getBoundingClientRect();
-    const w = box.offsetWidth;
-    const hgt = box.offsetHeight;
-    box.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.right - 20))}px`;
-    box.style.top = `${Math.max(8, Math.min(window.innerHeight - hgt - 8, r.top))}px`;
-  }
-  return close;
-}
-
-function menuRow(ico: string, label: string, opts: { right?: string; danger?: boolean; disabled?: boolean; run?: () => void; chevron?: boolean } = {}): HTMLElement {
-  return h(
-    "button",
-    { class: `sc-menu-row${opts.danger ? " danger" : ""}`, disabled: opts.disabled, onclick: opts.run },
-    icon(ico, "sc-ico"),
-    h("span", { class: "sc-grow" }, label),
-    opts.right ? h("span", { class: "sc-dim" }, opts.right) : null,
-    opts.chevron ? icon(ICON.chevRight, "sc-ico") : null,
-  );
-}
-
 function storyMenu(ref: CardRef, anchor: Element): void {
   const from = ref.from;
   const t = trackOf(from ?? undefined);
@@ -1061,7 +1024,7 @@ function renderStory(): void {
       ...(run && t
         ? [
             run.pane && hasHost() ? h("button", { class: "btn", onclick: () => run.pane && openSession(t.server.id, run.pane) }, icon(ICON.terminal, "sc-ico"), "Sitzung öffnen") : null,
-            isNarrow() ? null : h("button", { class: "btn ghost", onclick: () => showLogs(t.server.id, run.id) }, icon(ICON.list, "sc-ico"), "Logs"),
+            h("button", { class: "btn ghost", onclick: () => showLogs(t.server.id, run.id) }, icon(ICON.list, "sc-ico"), "Logs"),
             h("span", { class: "sc-grow" }),
             stop,
           ]

@@ -87,11 +87,50 @@ export function versionRows(machines: Map<string, Project[]>): VersionRow[] {
   return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, "de"));
 }
 
-/** „10 Projekte · 1 auf dem Bundle, 9 noch abgezweigt · 1 Bereich nicht erfüllt“ */
-export function summary(rows: VersionRow[], unmet: number): string {
-  const bundle = rows.filter((r) => r.mode === "bundle").length;
-  const forked = rows.filter((r) => r.mode === "forked").length;
-  return `${rows.length} ${rows.length === 1 ? "Projekt" : "Projekte"} · ${bundle} auf dem Bundle, ${forked} noch abgezweigt${
-    unmet ? ` · ${unmet} Bereich nicht erfüllt` : ""
+/** „10 Projekte · 1 auf dem Bundle, 8 noch abgezweigt, 1 ohne Bereich“ */
+export function summary(rows: VersionRow[]): string {
+  const count = (mode: VersionRow["mode"]) => rows.filter((r) => r.mode === mode).length;
+  const none = count("none");
+  return `${rows.length} ${rows.length === 1 ? "Projekt" : "Projekte"} · ${count("bundle")} auf dem Bundle, ${count("forked")} noch abgezweigt${
+    none ? `, ${none} ohne Bereich` : ""
   }`;
+}
+
+/**
+ * What a machine's lul-workr needs, for its lane head and its one action: an update that runs or failed last, a
+ * newer release (needed when a project's range is not met), not installed, offline or not answering.
+ */
+export type MachineState = "current" | "update" | "needed" | "missing" | "running" | "failed" | "silent" | "offline" | "unknown";
+
+export function machineState(m: MachineVersions, cells: CellState[], busy: boolean, exit: number | undefined): MachineState {
+  if (!m.server.online) return "offline";
+  if (m.error) return "silent";
+  if (busy) return "running";
+  if (exit) return "failed";
+  if (m.installed === null) return "missing";
+  if (m.installed === undefined) return "unknown";
+  if (!newer(m.latest, m.installed)) return "current";
+  return cells.includes("unmet") ? "needed" : "update";
+}
+
+export type AttentionKind = "ok" | "unmet" | "failed" | "running" | "update" | "missing" | "silent" | "offline";
+
+/** The head's at-a-glance line: which machine needs what, which project's range is not met – or that all is current. */
+export function attention(rows: VersionRow[], machines: { label: string; state: MachineState; cells: CellState[] }[]): { kind: AttentionKind; text: string }[] {
+  const names = (list: string[]) => (list.length <= 3 ? list.join(", ") : `${list.slice(0, 2).join(", ")} +${list.length - 2}`);
+  const unmet = machines.flatMap((m) => m.cells.flatMap((c, i) => (c === "unmet" ? [`${rows[i]?.name} auf ${m.label}`] : [])));
+  const on = (...states: MachineState[]) => machines.filter((m) => states.includes(m.state)).map((m) => m.label);
+  const items: { kind: AttentionKind; text: string }[] = [];
+  if (unmet.length) items.push({ kind: "unmet", text: unmet.length === 1 ? (unmet[0] ?? "") : `${unmet.length} Bereiche nicht erfüllt` });
+  const add = (kind: AttentionKind, label: string, list: string[]) => {
+    if (list.length) items.push({ kind, text: `${label}: ${names(list)}` });
+  };
+  add("failed", "Fehlgeschlagen", on("failed"));
+  add("running", "läuft", on("running"));
+  add("update", "Update", on("update", "needed"));
+  add("missing", "nicht installiert", on("missing"));
+  add("silent", "keine Antwort", on("silent"));
+  if (!items.length && machines.some((m) => m.state === "current")) items.push({ kind: "ok", text: "Alles aktuell" });
+  add("offline", "offline", on("offline"));
+  return items;
 }

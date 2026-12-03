@@ -69,7 +69,7 @@ describe("version rows", () => {
     ]);
     const migrated = versionRows(new Map([["mac", [bundle(true)]], ["workr", [bundle(false)]]]));
     expect(migrated).toEqual([{ slug: "ll/ilims", name: "ilims", mode: "bundle", range: "^1.1" }]);
-    expect(summary(rows, 0)).toBe("3 Projekte · 0 auf dem Bundle, 3 noch abgezweigt");
-    expect(summary(migrated, 1)).toBe("1 Projekt · 1 auf dem Bundle, 0 noch abgezweigt · 1 Bereich nicht erfüllt");
+    expect(summary(rows)).toBe("3 Projekte · 0 auf dem Bundle, 3 noch abgezweigt");
+    expect(summary([...migrated, { slug: "ll/site", name: "site", mode: "none", range: null }])).toBe("2 Projekte · 1 auf dem Bundle, 0 noch abgezweigt, 1 ohne Bereich");
   });
 });
