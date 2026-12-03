@@ -10,6 +10,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 87, date: "03.12.2026", items: [
+            ("tray", String(localized: "Hollr Next: neue Tab-Leiste mit der Inbox als Start – Fragen, Freigaben und fertige Arbeit aller Maschinen an einem Ort.")),
+            ("doc.richtext", String(localized: "Dateivorschau: HTML-Dateien erscheinen als Seite (ohne Skripte), PDFs zum Blättern. PDFs brauchen Hollr 0.64 auf dem Server.")),
+        ]),
         ReleaseNote(build: 86, date: "03.12.2026", items: [
             ("arrow.down.circle", String(localized: "Plugins aktualisieren: Einstellungen › Plugins zeigt die Version jedes Plugins; gibt es eine neuere, holt „Aktualisieren“ sie direkt auf den Server.")),
             ("rectangle.split.3x1", String(localized: "Sandcastle: der neue Laufplan – Spuren nebeneinander bauen gleichzeitig, Stories ziehst du aus „Bereit“ hinein oder auf eine andere Spur; auf einer freien startet sie sofort.")),

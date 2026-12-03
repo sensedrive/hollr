@@ -185,6 +185,14 @@ export default {
     "Chat in terminal colours (bold, code, table heads). The prompt snippets above the input field are off – switch them back on in Settings › General.",
   "Behoben: Schließen-Dialog hing, Zahlen der Änderungen im Schließen-Dialog und Git-Panel, verwaiste Worktrees samt Branch löschen, Rückfragen erscheinen wieder (statt stumm „Nein“).":
     "Fixed: the close dialog hung, change counts in the close dialog and git panel, orphaned worktrees can be deleted with their branch, confirmations show again (instead of a silent “no”).",
+  "Hollr Next: neue Seitenleiste mit Maschinen-Umschalter und die Inbox als Start – Fragen, Freigaben und fertige Arbeit aller Maschinen an einem Ort. Dazu eine neue Übersicht und das neue helle Theme „Hollr Hell“.":
+    "Hollr Next: a new sidebar with a machine switcher and the Inbox as the start – questions, approvals and finished work of all machines in one place. Plus a new overview and the new light theme “Hollr Hell”.",
+  "Sandcastle als eigener Tab neben Spaces und Chats: Läufe, Grills und PRs aller Maschinen in einer Liste, jede mit ihrer Maschine als Pill, geordnet nach Wartet auf dich, Läuft, PR offen und Erledigt.":
+    "Sandcastle as its own tab next to Spaces and Chats: runs, grills and PRs of all machines in one list, each with its machine as a pill, ordered by Waiting for you, Running, PR open and Done.",
+  "Kontext neben der Sitzung: Eine Sandcastle-Sitzung zeigt rechts Ticket, PR mit fehlgeschlagenen Checks, Testserver, Lauf und Grill-Schritte – mit Sprüngen zu PR, Laufplan und Ticket.":
+    "Context next to the session: a Sandcastle session shows ticket, PR with failed checks, test server, run and grill steps on the right – with jumps to the PR, run plan and ticket.",
+  "Dateivorschau: HTML-Dateien erscheinen als Seite (ohne Skripte, umschaltbar auf den Quelltext), PDFs Seite für Seite mit Zoom. PDFs brauchen Hollr 0.64 auf dem Server.":
+    "File preview: HTML files show as a page (without scripts, switchable to the source), PDFs page by page with zoom. PDFs need Hollr 0.64 on the server.",
   "Plugins aktualisieren: Die Plugin-Liste zeigt die Version jedes Plugins; gibt es eine neuere, holt „Aktualisieren“ sie direkt auf den Server. Eine offene Plugin-Seite zeigt das Update auch im Kopf und lädt danach neu.":
     "Update plugins: the plugin list shows each plugin's version; when there is a newer one, “Update” brings it to the server right away. An open plugin page shows the update in its header too and reloads afterwards.",
   "Sandcastle: der neue Laufplan. Jede Spalte ist eine Spur auf einer Maschine – Spalten nebeneinander bauen gleichzeitig, untereinander nacheinander. Stories ziehst du aus „Bereit“ hinein, sortierst sie um oder ziehst sie auf eine andere Spur; auf einer freien startet sie sofort. Eine Maschine kann mehrere Spuren haben (＋ im Spaltenkopf).":

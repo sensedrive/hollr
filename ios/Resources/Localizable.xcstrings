@@ -11349,6 +11349,26 @@
         }
       }
     },
+    "Hollr Next: neue Tab-Leiste mit der Inbox als Start – Fragen, Freigaben und fertige Arbeit aller Maschinen an einem Ort.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr Next: a new tab bar with the Inbox as the start – questions, approvals and finished work of all machines in one place."
+          }
+        }
+      }
+    },
+    "Dateivorschau: HTML-Dateien erscheinen als Seite (ohne Skripte), PDFs zum Blättern. PDFs brauchen Hollr 0.64 auf dem Server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File preview: HTML files show as a page (without scripts), PDFs to page through. PDFs need Hollr 0.64 on the server."
+          }
+        }
+      }
+    },
     "Sandcastle: der neue Laufplan – Spuren nebeneinander bauen gleichzeitig, Stories ziehst du aus „Bereit“ hinein oder auf eine andere Spur; auf einer freien startet sie sofort.": {
       "localizations": {
         "en": {

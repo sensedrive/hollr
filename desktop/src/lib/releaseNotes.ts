@@ -12,6 +12,17 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 112,
+    version: "0.64.0",
+    date: "03.12.2026",
+    items: [
+      { icon: "📥", text: "Hollr Next: neue Seitenleiste mit Maschinen-Umschalter und die Inbox als Start – Fragen, Freigaben und fertige Arbeit aller Maschinen an einem Ort. Dazu eine neue Übersicht und das neue helle Theme „Hollr Hell“." },
+      { icon: "🏰", text: "Sandcastle als eigener Tab neben Spaces und Chats: Läufe, Grills und PRs aller Maschinen in einer Liste, jede mit ihrer Maschine als Pill, geordnet nach Wartet auf dich, Läuft, PR offen und Erledigt." },
+      { icon: "🧭", text: "Kontext neben der Sitzung: Eine Sandcastle-Sitzung zeigt rechts Ticket, PR mit fehlgeschlagenen Checks, Testserver, Lauf und Grill-Schritte – mit Sprüngen zu PR, Laufplan und Ticket." },
+      { icon: "📄", text: "Dateivorschau: HTML-Dateien erscheinen als Seite (ohne Skripte, umschaltbar auf den Quelltext), PDFs Seite für Seite mit Zoom. PDFs brauchen Hollr 0.64 auf dem Server." },
+    ],
+  },
+  {
     build: 111,
     version: "0.63.1",
     date: "03.12.2026",
