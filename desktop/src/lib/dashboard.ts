@@ -183,13 +183,3 @@ export function byUrgency(a: { kind: FocusKind; since: number }, b: { kind: Focu
   if (d) return d;
   return a.kind === "done" || a.kind === "error" ? b.since - a.since : a.since - b.since;
 }
-
-/** FNV-1a over the lowercased name → one of eight hues (Theme.identity): a project keeps its color everywhere. */
-export function identityHue(name: string): number {
-  const hues = [0.58, 0.76, 0.93, 0.03, 0.09, 0.14, 0.36, 0.47];
-  let hash = 0xcbf29ce484222325n;
-  for (const byte of new TextEncoder().encode(name.toLowerCase())) hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
-  return hues[Number(hash % BigInt(hues.length))]! * 360;
-}
-
-export const identityColor = (name: string) => `hsl(${identityHue(name)} 60% 62%)`;

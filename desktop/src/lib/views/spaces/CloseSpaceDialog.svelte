@@ -151,8 +151,8 @@
 </div>
 
 <style>
-  .backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, .5); display: grid; place-items: center; z-index: 10; }
-  .sheet { background: var(--side); border: 1px solid var(--border); border-radius: 14px; width: min(560px, 92vw); max-height: 88vh;
+  .backdrop { position: fixed; inset: 0; background: var(--scrim); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 10; }
+  .sheet { background: var(--elevated); border: 1px solid var(--border-strong); border-radius: var(--r-dialog); width: min(560px, 92vw); max-height: 88vh;
     display: grid; grid-template-columns: 1fr; overflow: hidden; }
   .sheet.wide { width: min(1180px, 95vw); height: 88vh; grid-template-columns: 460px 1fr; }
   .opts { padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; }

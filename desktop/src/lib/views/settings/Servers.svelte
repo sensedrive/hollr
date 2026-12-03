@@ -119,7 +119,7 @@
   .name { font-weight: 600; }
   .warn { color: var(--orange); }
   .actions { display: flex; gap: 6px; }
-  .confirm { flex-basis: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px;
+  .confirm { flex-basis: 100%; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--r-md);
     background: color-mix(in srgb, var(--red) 10%, transparent); }
   .foot { color: var(--dim); font-size: 12px; margin: 6px 4px 0; }
 </style>

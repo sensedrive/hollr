@@ -10,6 +10,7 @@ struct RootView: View {
     @Environment(ServerStore.self) private var store
     @Environment(HerdrStore.self) private var herdr
     @Environment(SessionStore.self) private var sessions
+    @Environment(Inbox.self) private var inbox
     @Environment(\.scenePhase) private var scenePhase
     @Binding var pairing: PairingRequest?
     /// the network generation the last tree refresh ran under (NetworkWatch)
@@ -18,7 +19,12 @@ struct RootView: View {
     @Environment(DictationSettings.self) private var dictationSettings
     /// the one microphone: a call started from a notification or the Action button takes it from a dictation
     @Environment(Dictator.self) private var dictator
-    @State private var tab: RootTab = .home
+    @State private var tab: RootTab = .inbox
+    /// the iPhone shell's tab (NextShell) and its Mehr stack
+    @State private var nextTab: NextTab = .inbox
+    @State private var morePath = NavigationPath()
+    /// the board opened by „Im Board zeigen“ in Mehr – told about the next ticket instead of loading again
+    @State private var boardShown: PluginRoute?
     @State private var sheetAgent: String?
     @State private var spacesPath = NavigationPath()
     @State private var agentPath: [String] = []
@@ -35,8 +41,10 @@ struct RootView: View {
     #endif
     @Environment(\.horizontalSizeClass) private var sizeClass
     private var wide: Bool { sizeClass == .regular }
+    /// iPhone (and a narrow iPad window): the Hollr Next tab bar; iPad and Mac keep the tabs with the split view
+    private var nextShell: Bool { UIDevice.current.userInterfaceIdiom == .phone || !wide }
 
-    enum RootTab { case home, chats, spaces, agents, settings }
+    enum RootTab { case inbox, home, chats, spaces, agents, settings }
 
     var body: some View {
         content.environment(\.zoomNamespace, zoom)
@@ -92,7 +100,7 @@ struct RootView: View {
     private func openNew(_ server: Server, _ pane: String) {
         let id = "\(server.id.uuidString)|\(pane)"
         Task { await herdr.started(server, pane: pane) }
-        tab = .home
+        if !nextShell { tab = .home }
         Task {
             try? await Task.sleep(for: .milliseconds(450))
             sheetAgent = id
@@ -125,20 +133,58 @@ struct RootView: View {
         }
     }
 
-    /// „Im Board zeigen“ from a chat: Einstellungen › Plugins with the board – told about the ticket when it is already shown
+    /// „Im Board zeigen“ from a chat: the plugins with the board (Mehr on the iPhone, Einstellungen on iPad/Mac) – told
+    /// about the ticket when it is already shown
     private func showInBoard(_ request: BoardLink.Request) {
         sheetAgent = nil
+        let route = PluginRoute(server: request.server, plugin: request.plugin, open: request.ticket, repo: request.repo)
+        if nextShell {
+            nextTab = .more
+            if let shown = boardShown, shown.server.id == request.server.id, shown.plugin.id == request.plugin.id {
+                boardSerial += 1
+                BoardLink.shared.event = (request.server.id, request.ticket, request.repo, boardSerial)
+            } else {
+                var path = NavigationPath()
+                path.append(SettingsRoute.plugins)
+                path.append(SettingsRoute.plugin(route))
+                morePath = path
+                boardShown = route
+            }
+            return
+        }
         tab = .settings
         if case let .plugin(shown) = settingsPath.last, shown.server.id == request.server.id, shown.plugin.id == request.plugin.id {
             boardSerial += 1
             BoardLink.shared.event = (request.server.id, request.ticket, request.repo, boardSerial)
         } else {
-            settingsPath = [.plugins, .plugin(PluginRoute(server: request.server, plugin: request.plugin, open: request.ticket, repo: request.repo))]
+            settingsPath = [.plugins, .plugin(route)]
+        }
+    }
+
+    /// what waits for you (questions, approvals, errors) – the Inbox tab's badge
+    private var waiting: Int { inbox.entries.filter { $0.kind != .done }.count }
+
+    /// the shell for the device: Hollr Next tab bar on the iPhone, the tabs with the split view on iPad and Mac
+    @ViewBuilder private var shell: some View {
+        if nextShell {
+            NextShell(tab: $nextTab, spacesPath: $spacesPath, morePath: $morePath, sheetAgent: $sheetAgent,
+                      onPair: { pairing = PairingRequest() }, onNewChat: { newChat = true })
+                .onChange(of: morePath.count) { _, depth in
+                    // the board page left: the next „Im Board zeigen“ opens it again
+                    if depth < 2 { boardShown = nil }
+                }
+        } else {
+            tabs
         }
     }
 
     private var tabs: some View {
         TabView(selection: $tab) {
+            NavigationStack { InboxView() }
+                .tabItem { Label { Text("Inbox") } icon: { Image(systemName: "tray").environment(\.symbolVariants, .none) } }
+                .badge(waiting)
+                .tag(RootTab.inbox)
+
             NavigationStack {
                 DashboardView(onNew: { newChat = true }, sheetAgent: $sheetAgent)
                     .safeAreaInset(edge: .bottom) { LiveBar(path: $agentPath, tab: $tab) }
@@ -223,7 +269,7 @@ struct RootView: View {
     /// the tabs with what notifications, intents and board links ask for (own function: inside `content` the
     /// Release compiler needed >300 ms)
     private var requestedTabs: some View {
-        tabs
+        shell
             .onChange(of: BoardLink.shared.request) { _, request in
                 guard let request else { return }
                 BoardLink.shared.request = nil
@@ -272,6 +318,9 @@ struct RootView: View {
                 }
                 // where the user was when something went wrong (diag breadcrumbs, cheap)
                 .onChange(of: tab) { _, tab in Diagnostics.shared.note("tab \(tab)") }
+                .onChange(of: nextTab) { _, tab in Diagnostics.shared.note("tab \(tab.rawValue)") }
+                // Inbox cards open their chat as the sheet
+                .environment(\.openAgent) { sheetAgent = $0 }
                 .sheet(item: Binding(get: { sheetAgent.map(SheetID.init) }, set: { sheetAgent = $0?.id })) { item in
                     AgentSheet(agentId: item.id)
                         .presentationDetents([.fraction(0.82), .large], selection: $sheetDetent)
@@ -327,17 +376,8 @@ struct RootView: View {
         #if DEBUG
         .task {
             let d = UserDefaults.standard
-            switch d.string(forKey: "hollrTab") {
-            case "settings", "speech": tab = .settings
-            case "plugins":
-                tab = .settings
-                settingsPath = [.plugins]
-            case "chats": tab = .chats
-            case "spaces": tab = .spaces
-            case "agents": tab = .agents
-            default: break
-            }
-            if d.string(forKey: "hollrOpen") != nil || d.string(forKey: "hollrLive") != nil { tab = .agents }
+            debugTab(d.string(forKey: "hollrTab"))
+            if !nextShell, d.string(forKey: "hollrOpen") != nil || d.string(forKey: "hollrLive") != nil { tab = .agents }
             if d.bool(forKey: "hollrSpaceTest"), let server = store.servers.first {
                 do {
                     let created = try await HollrClient.space(server, ["op": "create", "cwd": "/tmp/hollr-apptest", "label": "App Test", "agent": "omp"])
@@ -354,7 +394,7 @@ struct RootView: View {
                 }
             }
             if let ws = d.string(forKey: "hollrSpace"), let server = store.servers.first {
-                tab = .spaces
+                if nextShell { nextTab = .spaces } else { tab = .spaces }
                 await herdr.refreshSpaces(store.servers)
                 if let space = herdr.spaces[server.id]?.first(where: { $0.id == ws }) {
                     spacesPath.append(SpaceRoute(server: server, space: space))
@@ -411,10 +451,49 @@ struct RootView: View {
                 let text = await Dictator().testWithFile(url, settings: settings, context: DictationContext(terms: terms))
                 HollrLog.info("dictate-test (\(settings.engine.rawValue)): \"\(text)\" in \(Int(Date().timeIntervalSince(started)))s")
             }
-            await DebugLaunch.run(store: store, herdr: herdr, sessions: sessions, pairing: $pairing, path: $agentPath)
+            // the iPhone shell shows a session as the sheet, the iPad/Mac tabs push it under Agents
+            let sheetPath = Binding<[String]>(get: { sheetAgent.map { [$0] } ?? [] }, set: { sheetAgent = $0.last })
+            await DebugLaunch.run(store: store, herdr: herdr, sessions: sessions, pairing: $pairing,
+                                  path: nextShell ? sheetPath : $agentPath)
         }
         #endif
     }
+
+    #if DEBUG
+    /// `-hollrTab <name>`: start on that page (settings, speech, plugins, chats, spaces, agents, search, more, inbox)
+    private func debugTab(_ name: String?) {
+        guard let name else { return }
+        if nextShell {
+            var path = NavigationPath()
+            switch name {
+            case "settings", "speech": path.append(MoreRoute.settings)
+            case "plugins": path.append(SettingsRoute.plugins)
+            case "chats": path.append(MoreRoute.chats)
+            case "agents": path.append(MoreRoute.sessions)
+            case "spaces": nextTab = .spaces
+            case "search": nextTab = .search
+            case "more": nextTab = .more
+            default: break
+            }
+            if !path.isEmpty {
+                nextTab = .more
+                morePath = path
+            }
+            return
+        }
+        switch name {
+        case "settings", "speech": tab = .settings
+        case "plugins":
+            tab = .settings
+            settingsPath = [.plugins]
+        case "chats": tab = .chats
+        case "spaces": tab = .spaces
+        case "agents": tab = .agents
+        case "home": tab = .home
+        default: break
+        }
+    }
+    #endif
 }
 
 extension RootView {

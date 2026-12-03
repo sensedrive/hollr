@@ -628,7 +628,7 @@
 </div>
 
 <style>
-  .term { display: flex; flex-direction: column; min-height: 0; height: 100%; border: 1px solid var(--border); border-radius: 12px;
+  .term { display: flex; flex-direction: column; min-height: 0; height: 100%; border: 1px solid var(--border); border-radius: var(--r-row);
     background: var(--bg); overflow: hidden; transition: border-color 0.15s; }
   .term.focused { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
   .screen { position: relative; flex: 1; min-height: 0; }
@@ -637,7 +637,7 @@
   .xterm-host :global(.xterm) { height: 100%; }
   .center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px;
     color: rgba(255, 255, 255, 0.8); font-size: 13px; pointer-events: none; }
-  .closed { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 18px; border-radius: 14px;
+  .closed { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 18px; border-radius: var(--r-lg);
     background: rgba(0, 0, 0, 0.6); pointer-events: auto; max-width: 80%; text-align: center; }
   .pill { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); padding: 5px 11px; border-radius: 999px;
     font-size: 12px; color: #fff; background: rgba(40, 44, 52, 0.75); backdrop-filter: blur(8px); pointer-events: none; }

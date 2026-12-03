@@ -1205,8 +1205,8 @@
   .ib:hover { background: var(--card); color: var(--fg); }
   .ib.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--fg); }
   .menuwrap { position: relative; }
-  .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 270px; background: var(--side); border: 1px solid var(--border);
-    border-radius: 12px; padding: 6px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.38); }
+  .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 270px; background: var(--elevated); border: 1px solid var(--border-strong);
+    border-radius: var(--r-row); padding: 6px; box-shadow: var(--shadow-menu); }
   .mi { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 7px; font-size: 13px; }
   .mi > :global(.icon) { color: var(--muted); }
   .mi:hover, .mi:focus-visible { background: color-mix(in srgb, var(--accent) 16%, transparent); }
@@ -1234,8 +1234,8 @@
   .bottom.float { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(880px, calc(100% - 32px)); padding: 0; }
   .inbox { margin: -2px -2px 2px; padding-bottom: 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
   .inbox .hud { background: none; border: 0; padding: 0 2px; }
-  .pinned { margin-bottom: 8px; max-height: min(52vh, 460px); overflow-y: auto; overscroll-behavior: contain; border-radius: 12px; }
-  .pinned.glass { background: color-mix(in srgb, var(--raised) 70%, transparent); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-radius: 12px; }
+  .pinned { margin-bottom: 8px; max-height: min(52vh, 460px); overflow-y: auto; overscroll-behavior: contain; border-radius: var(--r-row); }
+  .pinned.glass { background: color-mix(in srgb, var(--raised) 70%, transparent); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-radius: var(--r-row); }
   .metab { all: unset; cursor: pointer; border-radius: 4px; padding: 0 2px; }
   .metab:hover, .metab:focus-visible { color: var(--fg); background: var(--card); }
   .forkline { all: unset; cursor: pointer; align-self: center; display: flex; align-items: center; gap: 6px; max-width: 100%;
@@ -1244,7 +1244,7 @@
   .forkline:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   /* icon | text | time: every row's text and time line up; rows are the grid's cells (no row wrappers) */
   .hud { font-size: 12px; display: grid; grid-template-columns: 1.3em minmax(0, 1fr) auto; column-gap: 8px; row-gap: 4px;
-    align-items: baseline; padding: 7px 12px; border-radius: 12px; line-height: 1.45;
+    align-items: baseline; padding: 7px 12px; border-radius: var(--r-row); line-height: 1.45;
     background: color-mix(in srgb, var(--raised) 55%, transparent); border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
   .hud .ic { text-align: center; }
   .hud .meta { color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
@@ -1277,8 +1277,8 @@
   .info { text-align: center; color: var(--muted); font-size: 12px; }
   .empty { text-align: center; color: var(--muted); padding: 40px 0 10px; display: flex; flex-direction: column; gap: 6px; }
   .sk { display: flex; flex-direction: column; gap: 14px; }
-  .sk .skeleton { height: 34px; border-radius: 14px; }
-  .screencard { background: var(--raised); border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent); border-radius: 14px; padding: 12px; }
+  .sk .skeleton { height: 34px; border-radius: var(--r-lg); }
+  .screencard { background: var(--raised); border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent); border-radius: var(--r-lg); padding: 12px; }
   .screencard.waiting { border-color: color-mix(in srgb, var(--orange) 50%, transparent); }
   .sc-head { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 8px; }
   .screencard.waiting .sc-head > span { color: var(--orange); }

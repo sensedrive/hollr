@@ -1,0 +1,28 @@
+// The Hollr Next shell: sidebar (machines, navigation, spaces, Live card) and the top bar.
+export default {
+  Inbox: "Inbox",
+  Suche: "Search",
+  "Seitenleiste ausblenden": "Hide sidebar",
+  "Seitenleiste zeigen": "Show sidebar",
+  "Suchen oder Befehl …": "Search or command …",
+  "Mitteilungen einstellen": "Notification settings",
+  "Alle Sitzungen": "All sessions",
+  "Noch keine Spaces.": "No spaces yet.",
+  "Worktree wird angelegt …": "Creating worktree …",
+  "verbindet …": "connecting …",
+  "{n} brauchen dich": "{n} need you",
+  "Live starten": "Start Live",
+  "Live · {space}": "Live · {space}",
+  "Mikrofon aus": "Mute microphone",
+  "Live mit „{name}“ sprechen": "Talk live with “{name}”",
+  "Öffne eine omp-Sitzung, um Live zu sprechen": "Open an omp session to talk live",
+  // a permission prompt in the chat (AskCard), worded like the Inbox
+  Freigabe: "Permission",
+  Erlauben: "Allow",
+  "Immer erlauben in {space}": "Always allow in {space}",
+  "Immer erlauben": "Always allow",
+  Ablehnen: "Deny",
+  Erlaubt: "Allowed",
+  "Immer erlaubt": "Always allowed",
+  Abgelehnt: "Denied",
+};

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { alertAsk } from "$lib/ask.svelte";
-  // Hollr desktop shell (the main window): sidebar (navigation + my sessions) and the current view on the right.
+  // Hollr desktop shell (the main window, Hollr Next): the sidebar (machines, navigation, the machine's spaces or
+  // all chats, plugins, the Live card, settings) and the current view below the top bar on the right.
   import { onMount, untrack } from "svelte";
   import { t } from "$lib/i18n";
   import { invoke } from "@tauri-apps/api/core";
@@ -12,13 +13,14 @@
   import SpacesSidebar from "$lib/components/SpacesSidebar.svelte";
   import ChatList from "$lib/components/ChatList.svelte";
   import WorkspaceTabs from "$lib/components/WorkspaceTabs.svelte";
-  import ServerTabs from "$lib/components/ServerTabs.svelte";
-  import LivePill from "$lib/components/LivePill.svelte";
-  import VoicePill from "$lib/components/VoicePill.svelte";
+  import MachineSwitcher from "$lib/components/MachineSwitcher.svelte";
+  import LiveCard from "$lib/components/LiveCard.svelte";
+  import TopBar from "$lib/components/TopBar.svelte";
   import AgentView from "$lib/components/AgentView.svelte";
   import PairDialog from "$lib/components/PairDialog.svelte";
   import * as api from "$lib/api";
   import { currentServer } from "$lib/currentServer.svelte";
+  import Inbox from "$lib/views/Inbox.svelte";
   import Dashboard from "$lib/views/Dashboard.svelte";
   import Agents from "$lib/views/Agents.svelte";
   import Spaces from "$lib/views/Spaces.svelte";
@@ -70,7 +72,12 @@
 
   function onKey(e: KeyboardEvent) {
     const mod = e.metaKey || e.ctrlKey;
-    // ⌘⌥1…9 switch servers (ServerTabs)
+    // ⌘\ – also where „\“ needs ⌥ (German keyboards: ⌥⇧7)
+    if (mod && (e.key === "\\" || (e.code === "Backslash" && !e.altKey))) {
+      e.preventDefault();
+      return toggleSide();
+    }
+    // ⌘⌥1…9 switch machines (MachineSwitcher)
     if (!mod || e.altKey) return;
     const k = e.key;
     if (k === "=" || k === "+") zoomBy(0.1);
@@ -79,7 +86,8 @@
     else if (k === "n" && app.servers.length) dialogs.newSession = {};
     else if (k === "k") palette = !palette;
     else if (k === ",") go({ view: "settings" });
-    else if (k === "1") go({ view: "dashboard" });
+    else if (k === "1") go({ view: "inbox" });
+    else if (k === "2") go({ view: "dashboard" });
     // ⌘[ while typing belongs to the text field (drafts keep the text on the other shortcuts)
     else if (k === "[" && !typing(e.target)) back();
     else return;
@@ -132,7 +140,7 @@
     }).catch(() => {});
   });
 
-  // "Braucht dich": note when agents start waiting (on every tree refresh); the count goes on the Übersicht item
+  // "Braucht dich": note when agents start waiting (on every tree refresh); the count goes on the Inbox item
   $effect(() => {
     for (const s of app.servers) void app.trees[s.id];
     untrack(() => trackInbox());
@@ -160,8 +168,8 @@
     });
   });
 
-  // Übersicht and ⌘K are the whole navigation: sessions and spaces live in the sidebar below, the old "Agents" and
-  // "Spaces" lists stay reachable through the command palette
+  // Inbox, Übersicht, Spaces and ⌘K are the navigation: sessions and spaces live in the sidebar below, the old
+  // "Agents" list stays reachable through the command palette
   let palette = $state(false);
 
   const current = $derived(nav.route.view === "agent" ? findPane(nav.route.server, nav.route.pane) : undefined);
@@ -171,10 +179,10 @@
     if (r.view === "agent") {
       if (!app.loaded[r.server]) return;
       void app.trees[r.server];
-      if (!findPane(r.server, r.pane)) untrack(() => go({ view: "dashboard" }));
+      if (!findPane(r.server, r.pane)) untrack(() => go({ view: "inbox" }));
     } else if (r.view === "space") {
       const list = app.spaces[r.server] as { id: string }[] | undefined;
-      if (list && !list.some((s) => s.id === r.ws)) untrack(() => go({ view: "dashboard" }));
+      if (list && !list.some((s) => s.id === r.ws)) untrack(() => go({ view: "inbox" }));
     }
   });
   /** the space view's herdr workspace, for its tab bar (none while the tree loads or nothing runs there) */
@@ -194,9 +202,21 @@
     } catch {}
   }
 
+  // ---- the sidebar shown or hidden (⌘\), remembered per computer
+  const SIDE_HIDDEN = "hollr.sidebar.hidden";
+  let sideHidden = $state(localStorage.getItem(SIDE_HIDDEN) === "1");
+  function toggleSide() {
+    sideHidden = !sideHidden;
+    try {
+      localStorage.setItem(SIDE_HIDDEN, sideHidden ? "1" : "0");
+    } catch {}
+  }
+  /** macOS: the traffic lights sit in the window's top-left corner (overlay title bar, tauri.conf.json) */
+  const mac = navigator.platform.toLowerCase().includes("mac");
+
   // ---- sidebar width: drag its right edge (double-click resets), remembered per computer
   const SW = "hollr.sidebarWidth";
-  const SIDE_DEFAULT = 270;
+  const SIDE_DEFAULT = 248;
   let sideWidth = $state(Number(localStorage.getItem(SW)) || SIDE_DEFAULT);
   const clampSide = (w: number) => Math.round(Math.min(Math.max(w, 200), Math.min(640, window.innerWidth * 0.5)));
   const saveSide = () => {
@@ -245,53 +265,71 @@
 <svelte:window onkeydown={onKey} ondragover={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()}
   ondrop={(e) => e.dataTransfer?.types.includes("Files") && e.preventDefault()} />
 
-<main style:grid-template-columns="{sideWidth}px 1fr">
-  <aside>
-    <div class="brand"><b>Hollr</b>
-      <button class="icon" title={`${t("Neue Sitzung")} (${mod}N)`} aria-label={t("Neue Sitzung")} disabled={!app.servers.length}
-        onclick={() => (dialogs.newSession = {})}><Icon name="plus" size={15} /></button>
+<main class:nosidebar={sideHidden} style:grid-template-columns={sideHidden ? "minmax(0, 1fr)" : `${sideWidth}px minmax(0, 1fr)`}>
+  <!-- hidden with ⌘\ but kept mounted: the machine switcher keeps its shortcuts (⌘⌥1…9) and remembers the session
+       opened per machine, the spaces list its safety-net poll -->
+  <aside aria-hidden={sideHidden}>
+    <!-- the traffic lights' row (macOS overlay title bar): moves the window -->
+    <div class="lights" class:mac data-tauri-drag-region>
+      <button class="icon" title="{t('Seitenleiste ausblenden')} ({mod}\)" aria-label={t("Seitenleiste ausblenden")} onclick={toggleSide}>
+        <Icon name="sidebar" size={16} /></button>
     </div>
+    <MachineSwitcher />
     <nav>
-      <button class="nav" class:active={nav.route.view === "dashboard"} onclick={() => go({ view: "dashboard" })}>
-        <span class="ico"><Icon name="grid" size={15} /></span><span class="grow">{t("Übersicht")}</span>
-        {#if needsYou}<span class="count" title={t("Braucht dich")}>{needsYou}</span>{:else}<kbd>{mod}1</kbd>{/if}
+      <button class="nav" class:active={nav.route.view === "inbox"} title="{t('Inbox')} ({mod}1)" onclick={() => go({ view: "inbox" })}>
+        <Icon name="inbox" size={16} /><span class="grow">{t("Inbox")}</span>
+        {#if needsYou}<span class="count" title={t("Braucht dich")}>{needsYou}</span>{/if}
       </button>
-      <button class="nav" onclick={() => (palette = true)}>
-        <span class="ico"><Icon name="find" size={15} /></span><span class="grow">{t("Suchen …")}</span><kbd>{mod}K</kbd>
+      <button class="nav" class:active={nav.route.view === "dashboard" || nav.route.view === "agents"} title="{t('Übersicht')} ({mod}2)"
+        onclick={() => go({ view: "dashboard" })}>
+        <Icon name="grid" size={16} /><span class="grow">{t("Übersicht")}</span>
       </button>
-      <button class="nav" class:active={nav.route.view === "plugins" || (nav.route.view === "plugin" && !pinnedActive)} onclick={() => go(pluginsRoute())}>
-        <span class="ico"><Icon name="list" size={15} /></span><span class="grow">{t("Plugins")}</span>
+      <button class="nav" class:active={nav.route.view === "spaces"} onclick={() => go({ view: "spaces" })}>
+        <Icon name="layers" size={16} /><span class="grow">{t("Spaces")}</span>
       </button>
-      {#each pinned as p (`${p.server}|${p.id}`)}
-        <button class="nav" class:active={nav.route.view === "plugin" && nav.route.server === p.server && nav.route.id === p.id}
-          title={`${p.name} · ${serverLabel(p.server)}`} onclick={() => go({ view: "plugin", server: p.server, id: p.id })}>
-          <span class="ico"><Icon name="pin" size={15} /></span><span class="grow">{p.name}</span>
-          {#if pinnedNames.get(p.name)! > 1}<span class="pin-srv">{serverLabel(p.server)}</span>{/if}
-        </button>
-      {/each}
+      <button class="nav" class:active={palette} onclick={() => (palette = true)}>
+        <Icon name="search" size={16} /><span class="grow">{t("Suche")}</span><kbd>{mod}K</kbd>
+      </button>
     </nav>
-    <div class="seg" role="radiogroup" aria-label={t("Seitenleiste: Spaces oder Chats")}>
-      {#each [["spaces", t("Spaces")], ["chats", t("Chats")]] as const as [m, label] (m)}
-        <button role="radio" aria-checked={sideMode === m} class:on={sideMode === m} onclick={() => setSideMode(m)}>{label}</button>
-      {/each}
-    </div>
-    <!-- the spaces stay mounted while the chats show: the server tabs keep their shortcuts (⌘⌥1…9) and remember the
-         session opened per server, the spaces list its safety-net poll -->
-    <div class="keep" class:off={sideMode === "chats"}>
-      <ServerTabs />
-      <div class="list">
-        <SpacesSidebar />
+
+    {#snippet modeToggle()}
+      <span class="mode" role="radiogroup" aria-label={t("Seitenleiste: Spaces oder Chats")}>
+        {#each [["spaces", t("Spaces"), "layers"], ["chats", t("Chats"), "message"]] as const as [m, label, icon] (m)}
+          <button role="radio" aria-checked={sideMode === m} class:on={sideMode === m} title={label} aria-label={label}
+            onclick={() => setSideMode(m)}><Icon name={icon} size={12} /></button>
+        {/each}
+      </span>
+    {/snippet}
+
+    <div class="list">
+      <div class="keep" class:off={sideMode === "chats"}>
+        <SpacesSidebar {modeToggle} />
+      </div>
+      {#if sideMode === "chats"}
+        <ChatList {modeToggle} />
+      {/if}
+      <div class="plugins">
+        <div class="cap">{t("Plugins")}</div>
+        <button class="nav" class:active={nav.route.view === "plugins" || (nav.route.view === "plugin" && !pinnedActive)} onclick={() => go(pluginsRoute())}>
+          <Icon name="puzzle" size={16} /><span class="grow">{t("Plugins")}</span>
+        </button>
+        {#each pinned as p (`${p.server}|${p.id}`)}
+          <button class="nav" class:active={nav.route.view === "plugin" && nav.route.server === p.server && nav.route.id === p.id}
+            title={`${p.name} · ${serverLabel(p.server)}`} onclick={() => go({ view: "plugin", server: p.server, id: p.id })}>
+            <Icon name={/sandcastle/i.test(p.id + p.name) ? "castle" : "pin"} size={16} /><span class="grow ellipsis">{p.name}</span>
+            {#if pinnedNames.get(p.name)! > 1}<span class="pin-srv">{serverLabel(p.server)}</span>{/if}
+          </button>
+        {/each}
       </div>
     </div>
-    {#if sideMode === "chats"}
-      <div class="list"><ChatList /></div>
-    {/if}
+
     <div class="bottom">
       <UpdatePill />
-      <LivePill />
-      <VoicePill />
-      <button class="nav" class:active={nav.route.view === "settings"} onclick={() => go({ view: "settings" })}>
-        <span class="ico"><Icon name="sliders" size={15} /></span><span class="grow">{t("Einstellungen")}</span><kbd>{mod},</kbd>
+      <LiveCard />
+      <button class="me" class:active={nav.route.view === "settings"} title="{t('Einstellungen')} ({mod},)" onclick={() => go({ view: "settings" })}>
+        <span class="avatar"><Icon name="gear" size={14} /></span>
+        <span class="grow">{t("Einstellungen")}</span>
+        <kbd>{mod},</kbd>
       </button>
     </div>
     <div class="sidegrip" role="separator" aria-orientation="vertical" aria-label={t("Seitenleiste breiter / schmaler")}
@@ -300,6 +338,7 @@
   </aside>
 
   <section class="main">
+    <TopBar {sideHidden} onToggleSide={toggleSide} onSearch={() => (palette = true)} />
     <div class="view">
       {#each keptPlugins as k (`${k.server}|${k.id}`)}
         <div class="kept" class:off={!showsPlugin(k)} aria-hidden={!showsPlugin(k)}>
@@ -316,6 +355,8 @@
         {:else}
           <div class="empty">{app.loaded[nav.route.server] ? t("Sitzung nicht mehr vorhanden.") : t("Lädt …")}</div>
         {/if}
+      {:else if nav.route.view === "inbox"}
+        <Inbox />
       {:else if nav.route.view === "agents"}
         <Agents />
       {:else if nav.route.view === "spaces"}
@@ -362,32 +403,50 @@
 <AppLock />
 
 <style>
-  main { display: grid; grid-template-columns: 260px 1fr; height: 100vh; }
-  aside { position: relative; background: var(--side); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  main { display: grid; height: 100vh; background: var(--bg); }
+  aside { position: relative; background: var(--side); display: flex; flex-direction: column; gap: 14px; min-height: 0; min-width: 0;
+    padding: 0 10px 12px; box-sizing: border-box; }
+  .nosidebar aside { display: none; }
   .sidegrip { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; cursor: col-resize; z-index: 5; }
   .sidegrip:hover, .sidegrip:active { background: color-mix(in srgb, var(--accent) 60%, transparent); }
-  .brand { display: flex; justify-content: space-between; align-items: center; padding: 14px 12px 10px 18px; font-size: 16px; }
-  .icon { all: unset; cursor: pointer; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); }
-  .icon:focus-visible, .nav:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .icon:hover { background: var(--card); color: var(--fg); }
-  nav { padding: 0 8px 10px; display: grid; gap: 2px; border-bottom: 1px solid var(--border); }
-  .nav { all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; color: var(--muted); }
-  .nav kbd { font: 11px var(--mono); color: var(--dim); }
+  /* 40 px: the macOS traffic lights sit at its left (overlay title bar), the sidebar toggle at its right */
+  .lights { display: flex; align-items: center; justify-content: flex-end; height: 40px; padding: 0 4px; flex: none; }
+  .icon { all: unset; cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--r-md, 10px); color: var(--muted); }
+  .icon:hover { background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); color: var(--fg); }
+  .icon:focus-visible, .nav:focus-visible, .me:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  nav { display: grid; gap: 2px; flex: none; }
+  .nav { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px;
+    border-radius: var(--r-md, 10px); color: var(--muted); font-size: 13px; font-weight: 500; min-width: 0; }
+  .nav:hover { background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); color: var(--fg); }
+  .nav.active { background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); color: var(--fg); }
+  .grow { flex: 1; min-width: 0; }
+  .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  kbd { font: 11px var(--mono); color: var(--dim); }
   .pin-srv { font-size: 11px; color: var(--dim); white-space: nowrap; }
-  .nav:hover { background: var(--card); color: var(--fg); }
-  .nav.active { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--fg); }
-  .count { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; display: grid; place-items: center;
-    font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--bg); background: var(--orange); }
-  .ico { width: 16px; display: grid; place-items: center; }
-  .list { flex: 1; overflow-y: auto; padding: 4px 8px; display: flex; flex-direction: column; }
-  .keep { display: contents; }
+  /* amber: sessions waiting for you */
+  .count { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; display: inline-flex; align-items: center;
+    justify-content: center; font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--orange);
+    background: color-mix(in srgb, var(--orange) 18%, transparent); }
+  /* spaces (or chats) and plugins scroll; navigation above and the Live card below stay */
+  .list { flex: 1; min-height: 0; overflow-y: auto; margin: 0 -10px; padding: 0 10px 4px; display: flex; flex-direction: column; gap: 14px; }
+  .keep { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .keep.off { display: none; }
-  .seg { display: flex; margin: 8px 8px 4px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 2px; }
-  .seg button { all: unset; cursor: pointer; flex: 1; text-align: center; padding: 3px 10px; border-radius: 6px; font-size: 12px; color: var(--muted); }
-  .seg button.on { background: var(--raised); color: var(--fg); box-shadow: 0 0 0 1px var(--border); }
-  .seg button:focus-visible { outline: 2px solid var(--accent); }
-  .bottom { padding: 8px; border-top: 1px solid var(--border); display: grid; gap: 1px; }
-  .main { min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr); }
+  .plugins { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .cap { display: flex; align-items: center; height: 26px; padding: 0 10px; color: var(--dim); font-size: 11px; font-weight: 600;
+    letter-spacing: .6px; text-transform: uppercase; }
+  /* the Spaces / Chats switch in the caption */
+  .mode { display: inline-flex; padding: 2px; gap: 1px; border-radius: 99px; background: var(--raised); text-transform: none; letter-spacing: 0; }
+  .mode button { all: unset; cursor: pointer; width: 20px; height: 18px; display: grid; place-items: center; border-radius: 99px; color: var(--dim); }
+  .mode button:hover { color: var(--fg); }
+  .mode button.on { background: var(--elevated, var(--card)); color: var(--fg); }
+  .mode button:focus-visible { outline: 2px solid var(--accent); }
+  .bottom { display: grid; gap: 10px; flex: none; }
+  .me { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 6px;
+    border-radius: var(--r-md, 10px); font-size: 13px; color: var(--muted); }
+  .me:hover, .me.active { color: var(--fg); background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); }
+  .avatar { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff;
+    background: linear-gradient(135deg, var(--blue), var(--purple)); }
+  .main { min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr); }
   .view { min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr); }
   /* kept plugin pages and the routed view share the one cell */
   .view > :global(*) { grid-area: 1 / 1; }

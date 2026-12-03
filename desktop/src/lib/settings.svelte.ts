@@ -1,5 +1,9 @@
 // App settings, persisted in the webview's localStorage (per device, like UserDefaults on iOS).
+import { migrateLightTheme } from "./theme";
+
 const KEY = "hollr.settings";
+/** set once the Hollr Next light default was applied: a later deliberate "Catppuccin Latte" then sticks */
+const MIGRATED_KEY = "hollr.nextThemeMigrated";
 
 export interface Settings {
   /** theme: fixed palette, or dark/light following the system */
@@ -45,7 +49,7 @@ const defaults: Settings = {
   followSystem: false,
   theme: "Hollr",
   darkTheme: "Hollr",
-  lightTheme: "Catppuccin Latte",
+  lightTheme: "Hollr Hell",
   zoom: 1,
   lang: "system",
   notify: true,
@@ -66,7 +70,9 @@ const defaults: Settings = {
 
 function load(): Settings {
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem(KEY) ?? "{}") };
+    const saved = migrateLightTheme(JSON.parse(localStorage.getItem(KEY) ?? "{}"), localStorage.getItem(MIGRATED_KEY) !== null);
+    localStorage.setItem(MIGRATED_KEY, "1");
+    return { ...defaults, ...saved };
   } catch {
     return { ...defaults };
   }

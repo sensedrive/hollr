@@ -45,7 +45,7 @@
 
 <style>
   .back { all: unset; position: fixed; inset: 0; z-index: 40; }
-  .pop { position: fixed; z-index: 41; width: 280px; display: grid; gap: 6px; padding: 10px; border-radius: 10px;
+  .pop { position: fixed; z-index: 41; width: 280px; display: grid; gap: 6px; padding: 10px; border-radius: var(--r-md);
     background: var(--card); border: 1px solid var(--border); box-shadow: 0 12px 40px color-mix(in srgb, #000 35%, transparent); }
   .pop input { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 7px;
     border: 1px solid var(--border); background: var(--bg); color: var(--fg); }

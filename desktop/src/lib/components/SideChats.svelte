@@ -295,7 +295,7 @@
   .quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--accent) 7%, transparent);
     font-size: 13px; line-height: 1.55; color: var(--muted); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 6; line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
   .ctx { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--dim); margin-top: -6px; }
-  .mine { align-self: flex-end; max-width: 88%; margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--card); font-size: 13.5px; line-height: 1.5; opacity: 0.7; white-space: pre-wrap; }
+  .mine { align-self: flex-end; max-width: 88%; margin: 0; padding: 8px 12px; border-radius: var(--r-row); background: var(--card); font-size: 13.5px; line-height: 1.5; opacity: 0.7; white-space: pre-wrap; }
   .thinking { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--dim); }
   .err { color: var(--orange); display: flex; gap: 6px; align-items: center; }
   .small { font-size: 12px; }

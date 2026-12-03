@@ -325,7 +325,7 @@
 
 <style>
   .find { position: absolute; top: 8px; right: calc(var(--ruler-w, 0px) + 14px); z-index: 4; pointer-events: auto; display: flex; align-items: center; gap: 2px;
-    padding: 4px 4px 4px 6px; background: var(--side); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); }
+    padding: 4px 4px 4px 6px; background: var(--elevated); border: 1px solid var(--border-strong); border-radius: var(--r-md); box-shadow: var(--shadow-menu); }
   @media (prefers-reduced-motion: no-preference) {
     .find { animation: drop 0.12s ease-out; }
   }

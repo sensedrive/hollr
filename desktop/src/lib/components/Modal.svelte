@@ -34,6 +34,7 @@
     <div class="head">
       {#if icon}<span class="ico" class:danger={tone === "danger"}><Icon name={icon} size={15} /></span>{/if}
       <h2>{title}</h2>
+      <kbd class="esc">Esc</kbd>
       <button class="x" onclick={onClose} aria-label="Esc" title="Esc"><Icon name="x" size={14} /></button>
     </div>
     <div class="body">{@render children()}</div>
@@ -42,24 +43,25 @@
 
 <style>
   .backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: start center; padding: 12vh 16px 16px;
-    background: rgba(0, 0, 0, 0.45); animation: fade 0.12s ease-out; }
+    background: var(--scrim); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); animation: fade 0.12s ease-out; }
   .backdrop.center { place-items: center; padding-top: 16px; }
   .modal { width: min(var(--mw), 100%); max-height: min(80vh, 760px); display: flex; flex-direction: column; overflow: hidden;
-    background: var(--side); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 12px 34px rgba(0, 0, 0, 0.38);
+    background: var(--elevated); border: 1px solid var(--border-strong); border-radius: var(--r-dialog); box-shadow: var(--shadow-overlay);
     animation: rise 0.14s ease-out; }
-  .head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px 18px; flex: none; }
-  .ico { width: 28px; height: 28px; flex: none; border-radius: 8px; display: grid; place-items: center;
-    color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .head { display: flex; align-items: center; gap: 12px; padding: 18px 16px 14px 20px; flex: none; }
+  .ico { width: 32px; height: 32px; flex: none; border-radius: var(--r-md); display: grid; place-items: center;
+    color: var(--accent); background: var(--accent-soft); }
   .ico.danger { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
-  h2 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .x { all: unset; cursor: pointer; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 7px; color: var(--dim); }
-  .x:hover { background: var(--card); color: var(--fg); }
+  h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--text-title); font-weight: 650; letter-spacing: -0.2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .esc { font: 11px var(--mono); color: var(--dim); border: 1px solid var(--border-strong); border-radius: 6px; padding: 1px 6px; }
+  .x { all: unset; cursor: pointer; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--dim); }
+  .x:hover { background: var(--wash); color: var(--fg); }
   .x:focus-visible { outline: 2px solid var(--accent); }
-  .body { min-height: 0; overflow-y: auto; padding: 2px 18px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .body { min-height: 0; overflow-y: auto; padding: 2px 20px 18px; display: flex; flex-direction: column; gap: 12px; }
   /* the dialog's button row becomes the footer bar */
-  .body > :global(:is(.buttons, .actions, .mbuttons):last-child) { position: sticky; bottom: -16px; margin: 4px -18px -16px; padding: 12px 18px;
+  .body > :global(:is(.buttons, .actions, .mbuttons):last-child) { position: sticky; bottom: -18px; margin: 4px -20px -18px; padding: 14px 20px;
     display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--border);
-    background: color-mix(in srgb, var(--side) 92%, var(--fg) 3%); }
+    background: var(--elevated); }
   @keyframes fade { from { opacity: 0; } }
   @keyframes rise { from { opacity: 0; translate: 0 6px; } }
   @media (prefers-reduced-motion: reduce) { .backdrop, .modal { animation: none; } }

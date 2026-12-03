@@ -300,10 +300,10 @@
   .offer .x { padding: 4px 9px; color: var(--muted); }
   /* design: Magic Fink "ReadAloudPanel" – a card at the bottom centre, above the composer */
   .panel, .pill { position: fixed; z-index: 45; left: 50%; bottom: 96px; translate: -50% 0; font-size: 12.5px;
-    background: var(--side); border: 1px solid var(--border); box-shadow: 0 12px 34px rgba(0, 0, 0, 0.38); animation: rise 0.14s ease-out; }
+    background: var(--elevated); border: 1px solid var(--border-strong); box-shadow: var(--shadow-float); animation: rise 0.14s ease-out; }
   .pill { max-width: min(520px, 80vw); padding: 7px 14px; border-radius: 99px; }
   .pill.warn, .warn { color: var(--red); }
-  .panel { width: min(560px, calc(100vw - 32px)); border-radius: 14px; display: flex; flex-direction: column; padding: 10px 10px 10px 12px; gap: 8px; }
+  .panel { width: min(560px, calc(100vw - 32px)); border-radius: var(--r-lg); display: flex; flex-direction: column; padding: 10px 10px 10px 12px; gap: 8px; }
   .head { display: flex; align-items: center; gap: 8px; }
   .rico { width: 30px; height: 30px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--accent); }
   .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; font-size: 13px; margin-left: 2px; }

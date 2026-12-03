@@ -25,8 +25,8 @@
 
 <style>
   .backdrop { position: fixed; inset: 0; z-index: 40; }
-  .menu { position: fixed; min-width: 200px; background: var(--side); border: 1px solid var(--border); border-radius: 10px;
-    padding: 6px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; gap: 2px; }
+  .menu { position: fixed; min-width: 200px; background: var(--elevated); border: 1px solid var(--border-strong); border-radius: var(--r-row);
+    padding: 6px; box-shadow: var(--shadow-menu); display: flex; flex-direction: column; gap: 2px; }
   .label { font-size: 12px; color: var(--muted); padding: 4px 8px 6px; border-bottom: 1px solid var(--border); margin-bottom: 2px;
     max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   button { all: unset; cursor: pointer; padding: 6px 8px; border-radius: 6px; font-size: 13px; }

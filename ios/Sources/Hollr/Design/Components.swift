@@ -113,11 +113,13 @@ struct HollrButtonStyle: ButtonStyle {
             .lineLimit(1)
             .foregroundStyle(foreground)
             .padding(.horizontal, small ? 10 : 14)
-            .frame(minHeight: small ? 36 : Metric.touch)
+            .frame(minHeight: small ? Metric.control : Metric.button)
             .frame(maxWidth: fullWidth ? .infinity : nil)
             .background(background, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(border, lineWidth: 1))
-            .contentShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .padding(.vertical, small ? 0 : 4)
+            .contentShape(Rectangle())
+            .padding(.vertical, small ? 0 : -4)
             .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.5)
     }
 
@@ -134,7 +136,8 @@ struct HollrButtonStyle: ButtonStyle {
     private var background: Color {
         switch variant {
         case .primary: return Theme.accent
-        case .secondary, .danger: return Theme.card
+        case .secondary: return Theme.raised
+        case .danger: return Theme.red.opacity(0.1)
         case .ghost: return .clear
         }
     }
@@ -143,7 +146,8 @@ struct HollrButtonStyle: ButtonStyle {
         if active { return Theme.accent }
         switch variant {
         case .primary: return Theme.accent
-        case .secondary, .danger: return Theme.border
+        case .secondary: return Theme.borderStrong
+        case .danger: return Theme.red.opacity(0.3)
         case .ghost: return .clear
         }
     }
@@ -178,7 +182,7 @@ struct IconButtonStyle: ButtonStyle {
             .font(.system(size: 16, weight: .medium))
             .foregroundStyle(active || configuration.isPressed ? Theme.fg : Theme.muted)
             .frame(width: size, height: size)
-            .background(active ? Theme.accent.opacity(0.22) : configuration.isPressed ? Theme.card : .clear,
+            .background(active ? Theme.accentSoft : configuration.isPressed ? Theme.washSoft : .clear,
                         in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
             .contentShape(Rectangle())
     }
@@ -222,7 +226,7 @@ struct Segmented<Value: Hashable>: View {
                         .foregroundStyle(on ? Theme.fg : Theme.muted)
                         .padding(.horizontal, boxed ? 10 : 12)
                         .frame(minHeight: 30)
-                        .background(on ? (boxed ? Theme.accent.opacity(0.2) : Theme.bg) : .clear,
+                        .background(on ? (boxed ? Theme.accentSoft : Theme.elevated) : .clear,
                                     in: RoundedRectangle(cornerRadius: boxed ? Radius.sm : 99, style: .continuous))
                         .contentShape(Rectangle())
                 }
@@ -231,7 +235,7 @@ struct Segmented<Value: Hashable>: View {
             }
         }
         .padding(2)
-        .background(Theme.card, in: RoundedRectangle(cornerRadius: boxed ? Radius.md : 99, style: .continuous))
+        .background(Theme.washSoft, in: RoundedRectangle(cornerRadius: boxed ? Radius.md : 99, style: .continuous))
         .overlay {
             if boxed { RoundedRectangle(cornerRadius: Radius.md, style: .continuous).strokeBorder(Theme.border, lineWidth: 1) }
         }
@@ -260,8 +264,51 @@ struct RecommendedBadge: View {
         Text("Empfohlen")
             .font(Typo.xs.weight(.semibold))
             .foregroundStyle(Theme.accent)
-            .padding(.horizontal, 8).padding(.vertical, 1)
-            .background(Theme.accent.opacity(0.18), in: Capsule())
+            .padding(.horizontal, 8)
+            .frame(height: Metric.pill)
+            .background(Theme.accentSoft, in: Capsule())
+    }
+}
+
+/// Hollr Next pill (22 pt): a short label on a soft tint – status, counts, filters. `tint` nil = neutral wash.
+struct Pill: View {
+    let text: String
+    var tint: Color? = nil
+    var icon: HIcon? = nil
+
+    init(text: String, tint: Color? = nil, icon: HIcon? = nil) {
+        self.text = text
+        self.tint = tint
+        self.icon = icon
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let icon { IconView(icon, size: 11) }
+            Text(text).font(Typo.xs.weight(.semibold)).lineLimit(1)
+        }
+        .foregroundStyle(tint ?? Theme.muted)
+        .padding(.horizontal, 8)
+        .frame(height: Metric.pill)
+        .background(tint?.opacity(0.14) ?? Theme.washSoft, in: Capsule())
+        .overlay(Capsule().strokeBorder(tint == nil ? Theme.border : .clear, lineWidth: 1))
+    }
+}
+
+/// Small count badge (tab bar, sidebar): accent capsule with the number, hidden at 0.
+struct CountBadge: View {
+    let count: Int
+    var color: Color = Theme.accent
+
+    var body: some View {
+        if count > 0 {
+            Text(verbatim: count > 99 ? "99+" : "\(count)")
+                .font(.system(size: 11, weight: .bold).monospacedDigit())
+                .foregroundStyle(Theme.onAccent)
+                .padding(.horizontal, 5)
+                .frame(minWidth: 18, minHeight: 18)
+                .background(color, in: Capsule())
+        }
     }
 }
 
@@ -347,16 +394,16 @@ struct FootNote: View {
 }
 
 extension View {
-    /// A card (hp__card): card fill, 1 pt border, 12 pt corners, 12/14 padding.
+    /// A card (Next): card fill, shadow-card instead of a heavy border, 16 pt corners, 12/14 padding.
     func cardStyle(padding: EdgeInsets = EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14),
                    radius: CGFloat = Radius.lg, fill: Color = Theme.card) -> some View {
         self.padding(padding)
             .background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+            .elevation(.card, radius: radius)
     }
 
     /// A text field like the design's inputs (dlg-input): raised fill, hairline border, accent when focused.
-    func fieldStyle(focused: Bool = false, radius: CGFloat = 9) -> some View {
+    func fieldStyle(focused: Bool = false, radius: CGFloat = Radius.md) -> some View {
         self.font(Typo.md)
             .padding(.horizontal, 11).padding(.vertical, 9)
             .background(Theme.raised, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
@@ -393,8 +440,8 @@ struct Rows<Content: View>: View {
     var body: some View {
         _VariadicView.Tree(RowsLayout()) { content }
             .background(Theme.card, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .elevation(.card, radius: Radius.lg)
     }
 }
 
@@ -422,7 +469,8 @@ struct EmptyState<Actions: View>: View {
                 .foregroundStyle(Theme.muted)
                 .frame(width: 44, height: 44)
                 .background(Theme.card, in: Circle())
-            Text(title).font(.headline).padding(.top, 6)
+                .elevation(.card, radius: 22)
+            Text(title).font(Typo.title).padding(.top, 6)
             Text(text).font(Typo.md).foregroundStyle(Theme.muted).multilineTextAlignment(.center).frame(maxWidth: 320)
             HStack(spacing: Gap.s) { actions }.padding(.top, Gap.s)
         }
@@ -558,7 +606,7 @@ struct OptionRow: View {
         }
         .padding(.vertical, 9).padding(.horizontal, 12)
         .frame(minHeight: Metric.touch)
-        .background(selected ? Theme.accent.opacity(0.16) : Theme.wash(0.06),
+        .background(selected ? Theme.accentSoft : Theme.washSoft,
                     in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
             .strokeBorder(selected ? Theme.accent : .clear, lineWidth: 1))
@@ -648,7 +696,8 @@ extension View {
         self.padding(.top, Gap.m).padding(.horizontal, 14).padding(.bottom, Gap.s)
             .background(Theme.raised, in: RoundedRectangle(cornerRadius: Radius.composer, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.composer, style: .continuous)
-                .strokeBorder(focused ? Theme.accent.opacity(0.6) : Theme.wash(0.12), lineWidth: 1))
+                .strokeBorder(focused ? Theme.accent.opacity(0.6) : Theme.borderStrong, lineWidth: 1))
+            .elevation(.card, radius: Radius.composer)
     }
 
     /// The user's message in the chat (sess__user): card fill, 14 pt corners.
@@ -663,8 +712,9 @@ extension View {
             .foregroundStyle(Theme.muted)
             .lineLimit(1)
             .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(Theme.wash(0.06), in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.wash(0.1), lineWidth: 1))
+            .frame(minHeight: Metric.pill + 6)
+            .background(Theme.washSoft, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
     }
 }
 
@@ -735,7 +785,7 @@ struct IconTile: View {
         IconView(icon, size: 15)
             .foregroundStyle(tone.color)
             .frame(width: 30, height: 30)
-            .background(tone.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(tone.color.opacity(0.14), in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
     }
 }
 
@@ -753,7 +803,7 @@ struct DialogScaffold<Content: View, Footer: View>: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 IconTile(icon: icon, tone: tone)
-                Text(title).font(Typo.lg).lineLimit(2)
+                Text(title).font(Typo.title).lineLimit(2)
                 Spacer(minLength: Gap.s)
                 if let onClose {
                     Button(action: onClose) { IconView(.x, size: 15) }
@@ -792,7 +842,7 @@ extension View {
     func dialogSheet() -> some View {
         presentationBackground(Theme.side)
             .presentationDragIndicator(.visible)
-            .presentationCornerRadius(Radius.composer)
+            .presentationCornerRadius(Radius.dialog)
     }
 }
 
@@ -820,7 +870,7 @@ struct ChoiceRow<Content: View>: View {
         HStack(spacing: 10) { content }
             .padding(.vertical, 9).padding(.horizontal, Gap.m)
             .frame(maxWidth: .infinity, minHeight: Metric.touch, alignment: .leading)
-            .background(selected ? Theme.accent.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+            .background(selected ? Theme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
                 .strokeBorder(selected ? Theme.accent : Theme.border, lineWidth: 1))
             .contentShape(RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
@@ -853,9 +903,8 @@ struct ToastView<Actions: View>: View {
             }
         }
         .padding(.vertical, Gap.m).padding(.leading, 14).padding(.trailing, Gap.m)
-        .background(Theme.side, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
-        .shadow(color: .black.opacity(0.38), radius: 17, y: 12)
+        .background(Theme.elevated, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .elevation(.float, radius: Radius.lg)
     }
 }
 

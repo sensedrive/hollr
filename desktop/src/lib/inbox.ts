@@ -20,6 +20,48 @@ export interface InboxDetail {
   text?: string;
   /** when it happened according to the log (the question / the turn's end; ms) – absent from older servers */
   at?: number;
+  /** a result's changes this turn: lines added / removed by edits, files touched, commits made – absent without edits */
+  changes?: Changes;
+  /** the last test run of this turn (bun / vitest / jest summary lines) – absent without one */
+  tests?: Tests;
+}
+
+export interface Tests {
+  pass: number;
+  fail: number;
+}
+
+/** The last tool call of a turn whose output ends in a test summary („17 pass · 1 fail“, „Tests  1 failed | 17 passed“). */
+export function testsOf(items: Timeline["items"]): Tests | undefined {
+  const calls = items.flatMap((i) => (i.k === "tools" ? i.calls : []));
+  for (const c of calls.reverse()) {
+    // vitest also counts test files – those lines don't count tests
+    const out = (c.out ?? []).filter((l) => !/^\s*Test Files\b/.test(l)).join("\n");
+    const pass = /(\d+) pass(?:ed)?\b/.exec(out);
+    const fail = /(\d+) fail(?:ed)?\b/.exec(out);
+    if (pass || fail) return { pass: Number(pass?.[1] ?? 0), fail: Number(fail?.[1] ?? 0) };
+  }
+  return undefined;
+}
+
+export interface Changes {
+  add: number;
+  del: number;
+  files: number;
+  commits: number;
+}
+
+/** What a turn's tool calls changed (edit/write with line counts, `git commit` runs that worked). */
+export function changesOf(items: Timeline["items"]): Changes | undefined {
+  const calls = items.flatMap((i) => (i.k === "tools" ? i.calls : []));
+  const edits = calls.filter((c) => c.status !== "error" && (c.add !== undefined || c.del !== undefined));
+  if (!edits.length) return undefined;
+  return {
+    add: edits.reduce((n, c) => n + (c.add ?? 0), 0),
+    del: edits.reduce((n, c) => n + (c.del ?? 0), 0),
+    files: new Set(edits.map((c) => c.file ?? c.path ?? c.detail ?? c.id)).size,
+    commits: calls.filter((c) => c.status === "ok" && /\bgit\s+commit\b/.test(`${c.label} ${c.detail ?? ""}`)).length,
+  };
 }
 
 /** A pane as the tree knows it (status working|blocked|idle|done) with its marks from the shared doc. */
@@ -101,9 +143,11 @@ export function fromTimeline(status: string, tl: Pick<Timeline, "items">): Inbox
   const snippet = text?.k === "text" ? plain(text.text) || undefined : undefined;
   if (status === "blocked") return { kind: "waiting", turn: last, text: snippet };
   const end = turn.findLast((i) => i.k === "end");
+  const tests = testsOf(turn);
   if (end?.k === "end" && end.status === "error")
-    return { kind: "error", turn: end.id, text: end.error ? plain(end.error) : undefined, at: end.at };
-  return { kind: "done", turn: end?.id ?? last, text: snippet, at: end?.at };
+    return { kind: "error", turn: end.id, text: end.error ? plain(end.error) : undefined, at: end.at, ...(tests ? { tests } : {}) };
+  const changes = changesOf(turn);
+  return { kind: "done", turn: end?.id ?? last, text: snippet, at: end?.at, ...(changes ? { changes } : {}), ...(tests ? { tests } : {}) };
 }
 
 /** Other agents: only the session log's last answer. */

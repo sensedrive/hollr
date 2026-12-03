@@ -354,8 +354,8 @@ private struct TerminalBody: View {
                             .buttonStyle(.hollr(.primary))
                     }
                     .padding(Gap.l)
-                    .background(Theme.side, in: RoundedRectangle(cornerRadius: Radius.dialog, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.dialog, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+                    .background(Theme.elevated, in: RoundedRectangle(cornerRadius: Radius.dialog, style: .continuous))
+                    .elevation(.overlay, radius: Radius.dialog)
                     .padding(Gap.l)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .reconnecting:

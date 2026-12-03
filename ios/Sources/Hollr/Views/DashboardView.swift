@@ -35,9 +35,8 @@ struct DashboardView: View {
         .navigationTitle("Übersicht")
         .navigationBarTitleDisplayMode(.large)
         .themedPage()
-        // what waits for you – on every herdr change (the live feed makes this immediate) and on every change of
-        // what was seen, dismissed or marked unread (on any device)
-        .task(id: InboxInput(trees: herdr.trees, hidden: herdr.hiddenIds, shared: herdr.shared)) { await updateInbox() }
+        // what waits for you – on every herdr change and every change of what was seen, dismissed or marked unread
+        .inboxFeed()
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { openInBrowser() } label: { Image(.globe) }
@@ -121,17 +120,6 @@ struct DashboardView: View {
         herdr.allAgents(store.servers, includeShells: true)
             .filter { !herdr.hides($0) && ($0.pane.agent != nil || herdr.isMine($0)) }
             .sorted { ($0.pane.since ?? 0) > ($1.pane.since ?? 0) }
-    }
-
-    /// what the inbox is built from: the agents, which spaces are hidden, what was seen / dismissed / marked unread
-    private struct InboxInput: Equatable {
-        let trees: [UUID: [Workspace]]
-        let hidden: [UUID: Set<String>]
-        let shared: [UUID: SharedState]
-    }
-
-    private func updateInbox() async {
-        await inbox.update(herdr.allAgents(store.servers, includeShells: false).filter { !herdr.hides($0) }, shared: herdr.shared)
     }
 
     /// grouped per workspace and server, in the agents' order (needs-you first)

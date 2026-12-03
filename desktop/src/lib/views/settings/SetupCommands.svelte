@@ -52,7 +52,7 @@
   .seg button { all: unset; cursor: pointer; padding: 2px 12px; border-radius: 6px; font-size: 12px; color: var(--muted); }
   .seg button.on { background: var(--card); color: var(--fg); box-shadow: 0 0 0 1px var(--border); }
   .step { display: grid; gap: 4px; }
-  .cmd { display: flex; align-items: flex-start; gap: 8px; background: color-mix(in srgb, var(--fg) 6%, transparent); border-radius: 10px; padding: 8px 10px; }
+  .cmd { display: flex; align-items: flex-start; gap: 8px; background: color-mix(in srgb, var(--fg) 6%, transparent); border-radius: var(--r-md); padding: 8px 10px; }
   code { flex: 1; min-width: 0; font-size: 12px; white-space: pre-wrap; word-break: break-all; user-select: text; }
   .copy { all: unset; cursor: pointer; color: var(--muted); width: 22px; text-align: center; }
   .copy:hover { color: var(--accent); }

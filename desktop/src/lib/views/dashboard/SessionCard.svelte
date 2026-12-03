@@ -1,18 +1,31 @@
 <script lang="ts">
   import Icon from "$lib/components/git/Icon.svelte";
-  // Dashboard card with a tiny live preview of the pane's terminal screen.
+  // A session on the Übersicht (next-inbox-2.html „Live“): badge, name, its status dot, a live view of the last
+  // lines of its terminal, machine · space and since when. Waiting ones glow. Take off / end on hover.
   import * as api from "$lib/api";
-  import { statusLabel, t } from "$lib/i18n";
+  import { sessionTitle, spaceHue } from "$lib/shellLabels";
+  import { t } from "$lib/i18n";
+  import { inbox } from "$lib/inbox.svelte";
   import type { PaneRef } from "$lib/store.svelte";
-  import { identityColor } from "$lib/dashboard";
-  import { agentName, cleanScreen, refTitle, statusColor } from "./util";
+  import AgentBadge from "$lib/components/AgentBadge.svelte";
+  import { cleanScreen, elapsed, statusColor } from "./util";
 
-  let { ref, onOpen, onMenu, onHide, onEnd }: {
-    ref: PaneRef; onOpen: () => void; onMenu: (e: MouseEvent) => void; onHide: () => void; onEnd: () => void;
+  let { ref, several = false, now = Date.now(), selected = false, onOpen, onMenu, onHide, onEnd, onSelect }: {
+    ref: PaneRef;
+    several?: boolean;
+    now?: number;
+    selected?: boolean;
+    onOpen: () => void;
+    onMenu: (e: MouseEvent) => void;
+    /** take it off the Übersicht (only sessions opened here) */
+    onHide?: () => void;
+    onEnd: () => void;
+    onSelect?: () => void;
   } = $props();
 
-  let preview = $state("");
-  const working = $derived(ref.pane.status === "working");
+  let lines = $state<string[] | null>(null);
+  const status = $derived(ref.pane.status);
+  const working = $derived(status === "working");
 
   // poll the screen: every 4 s while working, otherwise every 15 s
   $effect(() => {
@@ -24,7 +37,7 @@
     const tick = async () => {
       try {
         const text = await api.screen(server, pane, 30);
-        if (!stop) preview = cleanScreen(text).split("\n").slice(-16).join("\n");
+        if (!stop) lines = cleanScreen(text).split("\n").slice(-5);
       } catch {}
       if (!stop) timer = setTimeout(tick, every);
     };
@@ -32,57 +45,79 @@
     return () => { stop = true; clearTimeout(timer); };
   });
 
-  const title = $derived(refTitle(ref));
-  const status = $derived(ref.pane.agent ? statusLabel(ref.pane.status) : t("Terminal"));
+  /** the colour a line gets from how it starts (omp/Claude's tool dots, diff lines, a question, a prompt) */
+  const tone = (l: string) => {
+    const c = l.trimStart()[0];
+    return c === "+" ? "var(--green)" : c === "?" ? "var(--orange)" : c === "●" || c === "⏺" ? "var(--purple)"
+      : c === "$" || c === "❯" ? "var(--fg)" : c === "✕" || c === "✗" ? "var(--red)" : "var(--muted)";
+  };
+  /** a turn that ended in an error (the inbox knows from the log) */
+  const failed = $derived(status === "done" && inbox.details[ref.id]?.kind === "error");
+  const label = $derived(
+    !ref.pane.agent ? t("Terminal")
+    : status === "working" ? t("arbeitet")
+    : status === "blocked" ? t("wartet")
+    : failed ? t("Fehler")
+    : status === "done" ? t("fertig")
+    : t("ruhig"),
+  );
+  const since = $derived(ref.pane.since ? elapsed(ref.pane.since, now).replace(/^(seit|for) /, "") : "");
+  const color = $derived(failed ? "var(--red)" : status === "idle" || !ref.pane.agent ? "var(--dim)" : statusColor(status));
 </script>
 
-<div class="card-wrap">
-  <button class="session" data-nav class:blocked={ref.pane.status === "blocked"} onclick={onOpen}
-    oncontextmenu={(e) => { e.preventDefault(); onMenu(e); }}>
-    <div class="screen">
-      {#if !preview}
-        <div class="bars">{#each [90, 120, 70, 110, 60, 100, 80] as w}<div class="skeleton" style="width:{w}px"></div>{/each}</div>
+<div class="wrap" class:sel={selected}>
+  <button class="thumb" class:waiting={status === "blocked"} data-nav data-fid="s:{ref.id}" onclick={onOpen} onfocus={onSelect}
+    oncontextmenu={(e) => { e.preventDefault(); onMenu(e); }} title="{t('Chat öffnen')} (↩)">
+    <span class="top">
+      <AgentBadge agent={ref.pane.agent} size={20} />
+      <b class="ellipsis">{sessionTitle(ref.tab, ref.pane, t("Terminal"))}</b>
+      {#if ref.pane.live}<span class="wave" title={t("Live-Sprachmodus")}><Icon name="〰" size={14} /></span>{/if}
+      <span class="grow"></span>
+      <i class="dot" class:glow={working || status === "blocked"} style:--c={color}></i>
+    </span>
+    <span class="term mono">
+      {#if lines === null}
+        {#each [90, 70, 110, 60] as w}<span class="skeleton" style="width:{w}px; height:6px; margin: 4px 0"></span>{/each}
       {:else}
-        <pre>{preview}</pre>
+        {#each lines as l, i (i)}<span class="tl" style:color={tone(l)}>{l || " "}</span>{/each}
       {/if}
-      <span class="chip"><span class="dot" style="background:{statusColor(ref.pane.status)}"></span>{agentName(ref.pane)}
-        {#if ref.pane.live}<span class="wave"><Icon name="〰" size={15} /></span>{/if}</span>
-    </div>
-    <div class="name ellipsis" style:--p={identityColor(ref.workspace.label)}>{title}</div>
-    <div class="meta ellipsis" style="color:{statusColor(ref.pane.status)}">{title === ref.workspace.label ? status : `${ref.workspace.label} · ${status}`}</div>
+    </span>
+    <span class="foot">
+      <span class="space">{#if several}<span class="dim">{ref.server.label} ·</span>{/if}<i style:background={spaceHue(ref.workspace.label)}></i>{ref.workspace.label}</span>
+      <span class="grow"></span>
+      <span class="state" style:color>{label}{since ? ` · ${since}` : ""}</span>
+    </span>
   </button>
   <div class="actions">
-    <button title={t("Aus der Übersicht nehmen")} aria-label={t("Aus der Übersicht nehmen")} onclick={onHide}><Icon name="◌" size={15} /></button>
-    <button class="end" title={t("Sitzung beenden")} aria-label={t("Sitzung beenden")} onclick={onEnd}><Icon name="✕" size={15} /></button>
+    {#if onHide}<button title={t("Aus der Übersicht nehmen")} aria-label={t("Aus der Übersicht nehmen")} onclick={onHide}><Icon name="◌" size={14} /></button>{/if}
+    <button class="end" title={t("Sitzung beenden")} aria-label={t("Sitzung beenden")} onclick={onEnd}><Icon name="✕" size={14} /></button>
   </div>
 </div>
 
 <style>
-  .card-wrap { position: relative; min-width: 0; }
-  .session { all: unset; box-sizing: border-box; display: grid; gap: 6px; width: 100%; cursor: pointer; padding: 6px; margin: -6px; border-radius: 16px;
-    transition: background .12s; }
-  .session:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
-  .session:focus-visible { outline: 2px solid var(--accent); }
-  .screen { position: relative; height: 160px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border);
-    background: color-mix(in srgb, var(--green) 5%, var(--raised)); transition: border-color .12s, transform .12s; }
-  .session:hover .screen { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
-  .blocked .screen { border: 1.5px solid var(--orange); }
-  pre { position: absolute; inset: 0; margin: 0; padding: 8px 10px; display: flex; flex-direction: column; justify-content: flex-end;
-    font: 9px/1.3 var(--mono); color: var(--muted); white-space: pre; overflow: hidden; }
-  .bars { position: absolute; inset: 0; padding: 12px; display: flex; flex-direction: column; justify-content: flex-end; gap: 7px; }
-  .bars .skeleton { height: 6px; border-radius: 3px; }
-  .chip { position: absolute; top: 8px; left: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 99px;
-    font-size: 11px; font-weight: 700; background: color-mix(in srgb, var(--side) 85%, transparent); backdrop-filter: blur(8px); }
-  .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .wrap { position: relative; min-width: 0; }
+  .thumb { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 10px; width: 100%; padding: 12px;
+    background: var(--card); border-radius: var(--r-lg, 16px); box-shadow: var(--shadow-card); transition: box-shadow .12s; }
+  .thumb.waiting { box-shadow: var(--glow-waiting), var(--shadow-card); }
+  .thumb:hover, .thumb:focus-visible, .sel .thumb { box-shadow: 0 0 0 1px var(--border-strong), var(--shadow-card); }
+  .thumb.waiting:hover, .sel .thumb.waiting { box-shadow: var(--glow-waiting), 0 0 0 1px color-mix(in srgb, var(--orange) 60%, transparent), var(--shadow-card); }
+  .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .top b { font-size: 13px; font-weight: 600; }
   .wave { color: var(--green); }
-  .name { font-weight: 600; padding: 0 2px; }
-  .name::before { content: ""; display: inline-block; width: 4px; height: 14px; border-radius: 2px; background: var(--p);
-    margin-right: 7px; vertical-align: -2px; }
-  .meta { font-size: 12px; padding: 0 2px; margin-top: -4px; }
-  .actions { position: absolute; top: 8px; right: 8px; display: flex; gap: 4px; opacity: 0; transition: opacity .12s; }
-  .card-wrap:hover .actions, .actions:focus-within { opacity: 1; }
-  .actions button { all: unset; cursor: pointer; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; font-size: 11px;
-    background: color-mix(in srgb, var(--side) 90%, transparent); border: 1px solid var(--border); color: var(--muted); }
-  .actions button:hover { color: var(--fg); border-color: var(--accent); }
-  .actions .end:hover { color: var(--red); border-color: var(--red); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: none; }
+  .dot.glow { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 22%, transparent); }
+  .term { height: 84px; padding: 7px 12px; box-sizing: border-box; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column;
+    justify-content: flex-end; background: var(--term-bg, var(--bg)); box-shadow: inset 0 0 0 1px var(--border); font-size: 11px; line-height: 14px; }
+  .tl { display: block; white-space: pre; overflow: hidden; text-overflow: ellipsis; flex: none; }
+  .term .skeleton { display: block; }
+  .foot { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .space { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); white-space: nowrap; min-width: 0; overflow: hidden; }
+  .space i { width: 3px; height: 11px; border-radius: 2px; flex: none; }
+  .state { font-size: 12px; white-space: nowrap; flex: none; }
+  .actions { position: absolute; top: 10px; right: 26px; display: flex; gap: 4px; opacity: 0; transition: opacity .12s; }
+  .wrap:hover .actions, .actions:focus-within { opacity: 1; }
+  .actions button { all: unset; cursor: pointer; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px;
+    background: var(--elevated); box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); }
+  .actions button:hover { color: var(--fg); }
+  .actions .end:hover { color: var(--red); }
 </style>

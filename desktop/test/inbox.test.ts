@@ -186,3 +186,35 @@ describe("helpers", () => {
     expect(isDue(NOW - 5000, NOW)).toBe(true);
   });
 });
+
+describe("a result's changes and tests", () => {
+  const call = (c: Partial<import("../src/lib/api").ToolCall>) => ({ id: "c", name: "edit", label: "Edit", status: "ok" as const, ...c });
+  test("edits add up per file, failed ones and other calls don't count, commits that worked do", () => {
+    const d = fromTimeline("done", tl(
+      { k: "user", id: "u1", text: "mach" },
+      { k: "tools", id: "x1", calls: [
+        call({ id: "e1", file: "a.ts", add: 10, del: 2 }),
+        call({ id: "e2", file: "a.ts", add: 5, del: 0 }),
+        call({ id: "e3", file: "b.ts", add: 1, del: 9, status: "error" }),
+        call({ id: "b1", name: "bash", label: "Bash", detail: "git commit -m x" }),
+        call({ id: "b2", name: "bash", label: "Bash", detail: "git commit -m y", status: "error" }),
+      ] },
+      { k: "end", id: "e9", ms: 5, status: "done" },
+    ));
+    expect(d.changes).toEqual({ add: 15, del: 2, files: 1, commits: 1 });
+  });
+
+  test("the last test summary of the turn: bun's „17 pass / 1 fail“, vitest without its file count", () => {
+    const d = fromTimeline("done", tl(
+      { k: "user", id: "u1", text: "teste" },
+      { k: "tools", id: "x1", calls: [
+        call({ id: "t1", name: "bash", label: "Bash", out: ["Test Files  6 passed (6)", "Tests  14 passed (14)"] }),
+        call({ id: "t2", name: "bash", label: "Bash", out: ["17 pass", "1 fail"], status: "error" }),
+      ] },
+      { k: "end", id: "e9", ms: 5, status: "error", error: "boom" },
+    ));
+    expect(d).toMatchObject({ kind: "error", tests: { pass: 17, fail: 1 } });
+    const v = fromTimeline("done", tl({ k: "tools", id: "x1", calls: [call({ name: "bash", out: ["Test Files  6 passed (6)", "Tests  14 passed (14)"] })] }));
+    expect(v.tests).toEqual({ pass: 14, fail: 0 });
+  });
+});

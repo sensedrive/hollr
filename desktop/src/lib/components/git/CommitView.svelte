@@ -98,7 +98,7 @@
   .kbd { border-radius: 8px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
   .commit:not(:focus-within) .kbd { box-shadow: none; }
   .more { all: unset; cursor: pointer; color: var(--accent); font-size: 12.5px; margin: 6px 2px; }
-  .info { margin: 22px 0 0; padding: 14px 16px; border-radius: 12px; background: color-mix(in srgb, var(--fg) 5%, transparent);
+  .info { margin: 22px 0 0; padding: 14px 16px; border-radius: var(--r-row); background: color-mix(in srgb, var(--fg) 5%, transparent);
     display: flex; flex-direction: column; gap: 12px; }
   dt { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
   dd { margin: 2px 0 0; font-size: 13px; word-break: break-all; }

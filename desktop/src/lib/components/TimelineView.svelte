@@ -173,10 +173,10 @@
   .tl { display: flex; flex-direction: column; gap: 12px; position: relative; }
   .findmarks { position: absolute; inset: 0; pointer-events: none; }
   .deck { position: absolute; z-index: 2; pointer-events: none; }
-  .user { position: relative; background: color-mix(in srgb, var(--orange) 11%, transparent); border-radius: 10px; padding: 10px 12px;
+  .user { position: relative; background: color-mix(in srgb, var(--orange) 11%, transparent); border-radius: var(--r-md); padding: 10px 12px;
     white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   .src { font-size: 11px; margin-right: 6px; opacity: 0.7; }
-  .msg { display: flex; flex-direction: column; gap: 3px; min-width: 0; border-radius: 10px; }
+  .msg { display: flex; flex-direction: column; gap: 3px; min-width: 0; border-radius: var(--r-md); }
   /* the time of a message: quiet, above it; the user's on the right like their bubble */
   .stamp { font-size: 10.5px; color: var(--dim); font-variant-numeric: tabular-nums; padding: 0 4px; user-select: none; cursor: default; }
   .msg:has(> .user) > .stamp { align-self: flex-end; }
@@ -200,7 +200,7 @@
   .info { text-align: center; color: var(--dim); font-size: 12px; }
   /* set apart from omp's chat: dashed, quiet, the user's lines right like their bubbles */
   .vlines { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; border: 1px dashed color-mix(in srgb, var(--green) 40%, transparent);
-    border-radius: 10px; font-size: 12.5px; color: var(--muted); }
+    border-radius: var(--r-md); font-size: 12.5px; color: var(--muted); }
   .vline { display: flex; gap: 6px; align-items: baseline; align-self: flex-end; max-width: 85%; user-select: text; }
   .vline.hollr { align-self: flex-start; color: color-mix(in srgb, var(--green) 70%, var(--fg)); }
   .vsrc { opacity: 0.7; flex: none; }

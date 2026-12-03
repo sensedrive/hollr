@@ -2,7 +2,7 @@
   import Icon from "$lib/components/git/Icon.svelte";
   // "Woran ich arbeite": one project (repo/space) with its sessions – status, branch, the current step or last
   // words, TODO progress and last activity, so a glance is enough to be back in context. Quick actions on hover.
-  import { identityColor } from "$lib/dashboard";
+  import { spaceHue } from "$lib/shellLabels";
   import { statusLabel, t } from "$lib/i18n";
   import type { AgentOpen, PaneRef } from "$lib/store.svelte";
   import type { WorkRow } from "./context.svelte";
@@ -36,7 +36,7 @@
 
 <div class="project">
   {#if !flat}
-    <div class="phead" style:--p={identityColor(name)}>
+    <div class="phead" style:--p={spaceHue(name)}>
       <span class="pname ellipsis">{name}</span>
       {#if server}<span class="dim small">{server}</span>{/if}
       <span class="grow"></span>
@@ -55,7 +55,7 @@
         <span class="body">
           <span class="top">
             <span class="dot" class:pulse={running} style:background={statusColor(r.pane.status)}></span>
-            {#if flat}<span class="proj ellipsis" style:--p={identityColor(w.project.name)}>{w.project.name}{#if several} · {r.server.label}{/if}</span>{/if}
+            {#if flat}<span class="proj ellipsis" style:--p={spaceHue(w.project.name)}>{w.project.name}{#if several} · {r.server.label}{/if}</span>{/if}
             <span class="name ellipsis">{refTitle(r)}</span>
             {#if w.ctx?.title && w.ctx.title !== refTitle(r)}<span class="sub ellipsis">{w.ctx.title}</span>{/if}
             {#if w.project.branch}<span class="branch mono ellipsis"><Icon name="⑂" size={15} /> {w.project.branch}{#if w.project.worktree} <Icon name="⧉" size={15} />{/if}</span>{/if}

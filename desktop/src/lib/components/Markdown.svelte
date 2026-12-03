@@ -217,7 +217,7 @@
   .md :global(img) { max-width: 100%; }
 
   /* code blocks: label + copy button in the corner, highlighted with omp-like colours */
-  .md :global(.codeblock) { position: relative; margin: 0 0 10px; border-radius: 10px; background: color-mix(in srgb, var(--fg) 6%, transparent);
+  .md :global(.codeblock) { position: relative; margin: 0 0 10px; border-radius: var(--r-md); background: color-mix(in srgb, var(--fg) 6%, transparent);
     border: 1px solid color-mix(in srgb, var(--fg) 7%, transparent); }
   .md :global(.codebar) { position: absolute; top: 4px; right: 6px; display: flex; align-items: center; gap: 6px; z-index: 1; }
   .md :global(.codelang) { font-family: var(--mono); font-size: 10.5px; color: var(--dim); user-select: none; }

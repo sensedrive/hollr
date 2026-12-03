@@ -26,6 +26,7 @@ export const app = $state({
 // ------------------------------------------------------------ navigation
 
 export type Route =
+  | { view: "inbox" }
   | { view: "dashboard" }
   | { view: "agents" }
   | { view: "spaces" }
@@ -43,7 +44,8 @@ export type Route =
 
 export type AgentOpen = "terminal" | "git" | "browser";
 
-export const nav = $state<{ route: Route; history: Route[] }>({ route: { view: "dashboard" }, history: [] });
+/** the Inbox is where the app starts and where „zurück“ ends */
+export const nav = $state<{ route: Route; history: Route[] }>({ route: { view: "inbox" }, history: [] });
 
 export function go(route: Route) {
   if (JSON.stringify(route) === JSON.stringify(nav.route)) return;
@@ -110,7 +112,7 @@ export function lastTabRoute(server: string, ws: string): Route | undefined {
 export function back() {
   const prev = nav.history.at(-1);
   nav.history = nav.history.slice(0, -1);
-  nav.route = prev ?? { view: "dashboard" };
+  nav.route = prev ?? { view: "inbox" };
   rememberTab(nav.route);
 }
 

@@ -56,7 +56,7 @@ async function load(r: PaneRef, now: number) {
   lastFetch[r.id] = now;
   try {
     let ctx: SessionContext;
-    if (r.pane.agent === "omp") {
+    if (r.pane.agent === "omp" || r.pane.agent === "claude") {
       const tl = await api.timeline(r.server.id, r.pane.pane, sessionCtx.byId[r.id] ? etags[r.id] : undefined, 40);
       if (!tl) return;
       etags[r.id] = tl.etag;

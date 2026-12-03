@@ -24,7 +24,7 @@
   // ChatGPT's – „Angepinnt“, then by day; open ones are tabs of the server's „Chats“ workspace, a past one is resumed
   // in a new tab. Pins and own titles live in the server's shared doc (chatPins, chatTitles), so the phone shows them
   // too. Servers without the command (not_allowed) just add nothing.
-  import { tick, untrack } from "svelte";
+  import { tick, untrack, type Snippet } from "svelte";
   import { lang as uiLang, statusLabel, t } from "$lib/i18n";
   import Icon from "./git/Icon.svelte";
   import LiveMark from "./LiveMark.svelte";
@@ -39,6 +39,9 @@
   import { serverOrder } from "$lib/tabOrders.svelte";
   import { chatItems, groupChats, ownTitle, TITLE_MAX, togglePin, type ChatItem, type GroupKey } from "$lib/chatList";
   import { checkVoice, startVoice, useLocalLive, voiceActive, voiceSession } from "$lib/voice/voice.svelte";
+
+  /** the Spaces / Chats switch, shown in the caption */
+  let { modeToggle }: { modeToggle?: Snippet } = $props();
 
   // the server tabs' order
   const servers = $derived(ordered(app.servers, serverOrder.ids, (s) => s.id).map((s) => s.id));
@@ -223,6 +226,7 @@
   }
 </script>
 
+<div class="cap"><span class="cap-l">{t("Chats")}</span>{@render modeToggle?.()}</div>
 <div class="chatlist">
   <div class="new">
     <button class="add" disabled={!target || adding} onclick={() => void newOne()}>
@@ -304,31 +308,34 @@
 {/if}
 
 <style>
-  .chatlist { font-size: 13.5px; padding: 0 0 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .cap { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px; margin-top: 2px;
+    color: var(--dim); font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; }
+  .cap-l { flex: 1; min-width: 0; }
+  .chatlist { font-size: 13px; padding: 0 0 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .new { display: flex; gap: 6px; align-items: center; }
-  .add { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 10px;
-    border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font-size: 13px; font-weight: 600; }
+  .add { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px;
+    border-radius: var(--r-md, 10px); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); color: var(--fg); font-size: 13px; font-weight: 600; }
   .add:hover { background: color-mix(in srgb, var(--fg) 6%, var(--card)); }
   .add:focus-visible { outline: 2px solid var(--accent); }
   .add:disabled { opacity: .5; cursor: default; }
   .add.talk { flex: none; color: var(--green); }
-  .srv { max-width: 45%; font-size: 12px; padding: 5px 4px; border-radius: 7px; border: 1px solid var(--border); background: var(--card); color: var(--muted); }
-  .search { display: flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--bg); color: var(--dim); }
+  .srv { max-width: 45%; font-size: 12px; height: 32px; padding: 0 4px; border-radius: var(--r-md, 10px); border: 1px solid var(--border); background: var(--raised); color: var(--muted); }
+  .search { display: flex; align-items: center; gap: 7px; height: 32px; box-sizing: border-box; padding: 0 10px; border-radius: var(--r-md, 10px);
+    background: var(--raised); color: var(--dim); }
   .search:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
   .search input { all: unset; flex: 1; min-width: 0; font-size: 13px; color: var(--fg); }
-  .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
-  .ghead { padding: 6px 10px 3px; font-size: 11.5px; font-weight: 600; color: var(--dim); }
-  .srow { position: relative; border-radius: 8px; }
-  .srow:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
-  .srow.sel { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .ghead { padding: 8px 10px 3px; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--dim); }
+  .srow { position: relative; border-radius: var(--r-md, 10px); }
+  .srow:hover { background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); }
+  .srow.sel { background: var(--accent-soft, color-mix(in srgb, var(--accent) 15%, transparent)); }
   .srow.sel .name { font-weight: 600; color: var(--fg); }
-  .item { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; width: 100%;
-    padding: 6px 30px 6px 10px; min-width: 0; }
+  .item { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 9px; width: 100%; min-height: 30px;
+    padding: 4px 30px 4px 10px; min-width: 0; }
   .item:disabled { cursor: default; }
-  .item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+  .item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-md, 10px); }
   .dotbox { width: 9px; display: grid; place-items: center; flex: none; color: var(--dim); }
-  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
   .dot.working { background: var(--purple); animation: pulse 1.6s ease-in-out infinite; }
   .dot.blocked { background: var(--orange); }
   .dot.done { background: var(--accent); }
@@ -343,7 +350,7 @@
   .srow:hover .more, .srow:focus-within .more { opacity: 1; }
   .more:hover { background: var(--border); color: var(--fg); }
   .more:focus-visible { outline: 2px solid var(--accent); opacity: 1; }
-  .rename { box-sizing: border-box; width: 100%; font: inherit; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border);
+  .rename { box-sizing: border-box; width: 100%; font: inherit; padding: 5px 9px; border-radius: var(--r-md, 10px); border: 1px solid var(--border);
     background: var(--bg); color: var(--fg); }
   .rename:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .none { padding: 4px 10px 6px; font-size: 12px; color: var(--dim); }

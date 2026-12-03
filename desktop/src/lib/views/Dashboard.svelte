@@ -1,88 +1,88 @@
 <script lang="ts">
-  import { alertAsk } from "$lib/ask.svelte";
   import Icon from "$lib/components/git/Icon.svelte";
-  // Übersicht (DashboardView.swift, laid out for a wide window): usage limits, "Braucht dich" ordered by urgency
-  // with everything answerable in place, "Läuft gerade" (Zuletzt: one list, newest report first / Arbeitet / Neu by project), the sessions you
-  // opened in Hollr (grouped by machine, live previews). j/k + ↩ and single keys switch fast.
+  // Übersicht (next-inbox-2.html): the machines (online, CPU / RAM / disk, who works or waits), the spaces with
+  // their sessions' live dots, the usage limits as rings, then every running session as a live terminal thumbnail
+  // (Raster) or by project (Liste: Zuletzt / Arbeitet / Neu). What waits for you lives in the Inbox.
+  // j/k or arrows + ↩ and single keys (t g b r x ?) switch fast.
   import { onMount } from "svelte";
-  import * as api from "$lib/api";
-  import { byUrgency, isLong, mainCaps, pooled, projectOf, portsIn, type FocusKind } from "$lib/dashboard";
-  import { hideLong, longHidden } from "./dashboard/hiddenLong.svelte";
+  import type { Server, Workspace } from "$lib/api";
+  import { projectOf, portsIn } from "$lib/dashboard";
   import { t } from "$lib/i18n";
-  import {
-    allPanes, app, dialogs, findPane, go, mySessions, nav, refresh, type AgentOpen, type PaneRef,
-  } from "$lib/store.svelte";
-  import { ejectSpace } from "./spaces/spaces";
-  import { answer, dismiss, fetchInbox, inboxEntries, type InboxEntry } from "$lib/inbox.svelte";
-  import { hiddenSpaces, isHidden } from "$lib/hiddenSpaces.svelte";
-  import SessionCard from "./dashboard/SessionCard.svelte";
-  import ContextMenu from "./dashboard/ContextMenu.svelte";
-  import ConfirmDialog from "./dashboard/ConfirmDialog.svelte";
-  import LimitsDialog from "./dashboard/LimitsDialog.svelte";
+  import { isHidden, hiddenSpaces } from "$lib/hiddenSpaces.svelte";
+  import { fetchInbox } from "$lib/inbox.svelte";
+  import { spaceHue } from "$lib/shellLabels";
+  import { allPanes, app, dialogs, go, mySessions, refresh, type PaneRef } from "$lib/store.svelte";
   import BrowserDialog from "./dashboard/BrowserDialog.svelte";
-  import FocusCard from "./dashboard/FocusCard.svelte";
+  import ContextMenu from "./dashboard/ContextMenu.svelte";
+  import EndSessionDialog from "./dashboard/EndSessionDialog.svelte";
+  import LimitRings from "./dashboard/LimitRings.svelte";
+  import LimitsDialog from "./dashboard/LimitsDialog.svelte";
+  import MachineCard from "./dashboard/MachineCard.svelte";
   import ProjectCard from "./dashboard/ProjectCard.svelte";
-  import { providerName, refreshUsage, usage, usedColor } from "./dashboard/usage.svelte";
+  import SessionCard from "./dashboard/SessionCard.svelte";
   import { fetchContexts, fetchPorts, sessionCtx, type WorkRow } from "./dashboard/context.svelte";
-  import { arrowNav, refTitle, statusRank, type MenuItem } from "./dashboard/util";
+  import { refreshMachines } from "./dashboard/machines.svelte";
+  import { ending, openSession, portsOf, sessionMenu } from "./dashboard/sessionMenu.svelte";
+  import { capGroups, refreshUsage } from "./dashboard/usage.svelte";
+  import { arrowNav, statusColor, statusRank, type MenuItem } from "./dashboard/util";
+  import Kbd from "./inbox/Kbd.svelte";
 
   let now = $state(Date.now());
 
   onMount(() => {
-    const timer = setInterval(() => refreshUsage(), 120_000);
-    // inbox details and session context: only while the dashboard shows (each pane throttled on its own)
+    const slow = setInterval(() => refreshUsage(), 120_000);
+    // what each session does, web ports and machine numbers: only while the Übersicht shows (each throttled)
     const tick = () => {
       now = Date.now();
+      fetchContexts(listMode && filter === "recent" ? recentRows.map((w) => w.ref) : workRefs);
       fetchInbox();
-      fetchContexts([...new Set([...focus.map((f) => f.ref), ...workRefs, ...(filter === "recent" ? recentRows.map((w) => w.ref) : [])])]);
       fetchPorts(app.servers.map((s) => s.id));
+      refreshMachines(app.servers.map((s) => s.id));
     };
     tick();
     const fast = setInterval(tick, 2500);
     return () => {
-      clearInterval(timer);
+      clearInterval(slow);
       clearInterval(fast);
     };
   });
-
   // load as soon as the paired servers are known (on app start they come in after mount)
   $effect(() => {
     if (app.servers.length) refreshUsage();
   });
 
-  const entries = $derived(inboxEntries());
-  const anyLoaded = $derived(app.servers.some((s) => app.loaded[s.id]));
+  /** a server's tree came in (an unreachable one counts as loaded too, but shows nothing) */
+  const anyLoaded = $derived(app.servers.some((s) => app.loaded[s.id] && !app.errors[s.id]) || app.servers.every((s) => app.loaded[s.id]));
   const several = $derived(app.servers.length > 1);
 
-  // ------------------------------------------------------------ "Braucht dich" (by urgency)
+  // ------------------------------------------------------------ machine filter (Alle / workr / …)
 
-  interface Focus { kind: FocusKind; since: number; ref: PaneRef; entry?: InboxEntry & { ref: PaneRef } }
-
-  const focus = $derived.by((): Focus[] => {
-    const items: Focus[] = entries.map((e) => ({ kind: e.kind, since: e.since, ref: e.ref, entry: e }));
-    const listed = new Set(entries.map((e) => e.id));
-    for (const r of allPanes()) {
-      if (isHidden(r)) continue;
-      const ctx = sessionCtx.byId[r.id];
-      if (r.pane.agent && r.pane.status === "working" && !listed.has(r.id) && isLong(ctx, now) && !longHidden(r, ctx!.turnStartedAt!))
-        items.push({ kind: "long", since: ctx!.turnStartedAt!, ref: r });
-    }
-    return items.sort(byUrgency);
+  let machine = $state<string | null>(null);
+  $effect(() => {
+    if (machine && !app.servers.some((s) => s.id === machine)) machine = null;
   });
+  const onMachine = (r: PaneRef) => !machine || r.server.id === machine;
 
-  // ------------------------------------------------------------ "Woran ich arbeite" (by project)
+  // ------------------------------------------------------------ sessions
 
   const mineSet = $derived(new Set(mySessions.ids));
   /** what's going on: sessions you opened here plus every agent that works, waits or just finished – not from
    *  spaces taken off the list (unless the agent waits for you) */
   const workRefs = $derived(
-    allPanes().filter((r) => !isHidden(r) && (mineSet.has(r.id) || (!!r.pane.agent && ["working", "blocked", "done"].includes(r.pane.status)))),
+    allPanes()
+      .filter((r) => onMachine(r) && !isHidden(r) && (mineSet.has(r.id) || (!!r.pane.agent && ["working", "blocked", "done"].includes(r.pane.status))))
+      .sort((a, b) => statusRank(a) - statusRank(b) || (b.pane.since ?? 0) - (a.pane.since ?? 0)),
   );
   const rowOf = (r: PaneRef): WorkRow => {
     const ctx = sessionCtx.byId[r.id];
     const project = projectOf(r.server.id, r.workspace, r.pane.cwd, app.spaces[r.server.id], ctx);
     return { ref: r, project, ctx, changed: sessionCtx.changed[r.id], ports: portsIn(project.root, sessionCtx.ports[r.server.id]) };
   };
+
+  // Liste: by project, filtered (Zuletzt = every agent, newest report first / Arbeitet / Neu)
+  let listMode = $state(false);
+  let filter = $state<"recent" | "busy" | "new">("busy");
+  const FILTERS: [typeof filter, string][] = [["recent", "Zuletzt"], ["busy", "Arbeitet"], ["new", "Neu"]];
   const projects = $derived.by(() => {
     const byKey = new Map<string, WorkRow[]>();
     for (const r of workRefs) {
@@ -94,14 +94,9 @@
       .map((rows) => rows.sort((a, b) => order(a) - order(b) || (b.changed ?? 0) - (a.changed ?? 0)))
       .sort((a, b) => order(a[0]!) - order(b[0]!) || (b[0]!.changed ?? 0) - (a[0]!.changed ?? 0));
   });
-  // "Läuft gerade": the busy ones (default), Zuletzt (every agent, the one that reported last first) or the fresh results
-  let filter = $state<"recent" | "busy" | "new">("busy");
-  const FILTERS: [typeof filter, string][] = [["recent", "Zuletzt"], ["busy", "Arbeitet"], ["new", "Neu"]];
-  /** every agent (and every session you opened) not from a hidden space, by when it entered its current state –
-   *  finished, asked, started – newest first */
   const recentRows = $derived(
     allPanes()
-      .filter((r) => !isHidden(r) && (!!r.pane.agent || mineSet.has(r.id)))
+      .filter((r) => onMachine(r) && !isHidden(r) && (!!r.pane.agent || mineSet.has(r.id)))
       .map(rowOf)
       .sort((a, b) => (b.ref.pane.since ?? 0) - (a.ref.pane.since ?? 0)),
   );
@@ -111,75 +106,37 @@
       : projects.map((rows) => rows.filter((w) => (filter === "new" ? w.ref.pane.status === "done"
         : w.ref.pane.status === "working" || w.ref.pane.status === "blocked"))).filter((rows) => rows.length > 0),
   );
-  const workCount = $derived(filter === "recent" ? recentRows.length : projects.reduce((n, p) => n + p.length, 0));
 
-  // ------------------------------------------------------------ my sessions by machine (live previews)
+  // ------------------------------------------------------------ spaces strip
 
-  const mine = $derived(
-    mySessions.ids
-      .map((id) => {
-        const i = id.indexOf("|");
-        return findPane(id.slice(0, i), id.slice(i + 1));
-      })
-      .filter((r): r is PaneRef => !!r && !isHidden(r)),
-  );
-  const groups = $derived(
-    app.servers.map((server) => ({ server, refs: mine.filter((r) => r.server.id === server.id) })).filter((g) => g.refs.length),
-  );
-
-  // ------------------------------------------------------------ limits: "Claude 5h 2% 7d 64%  ChatGPT …" (pooled)
-
-  const capGroups = $derived.by(() => {
-    const caps = pooled(mainCaps(app.servers.flatMap((s) => usage.capacity[s.id] ?? [])));
-    return [...new Set(caps.map((c) => c.provider))].map((p) => ({ provider: p, rows: caps.filter((c) => c.provider === p) }));
+  /** the spaces strip: one chip per space name – the same repo on two machines is one chip (with both counted) */
+  const spaces = $derived.by(() => {
+    const byLabel = new Map<string, { label: string; at: { server: Server; ws: Workspace }[]; panes: number; dots: string[] }>();
+    for (const server of app.servers.filter((s) => !machine || s.id === machine))
+      for (const ws of app.trees[server.id] ?? []) {
+        if (hiddenSpaces.has(server.id, ws.id)) continue;
+        const panes = ws.tabs.flatMap((tab) => tab.panes);
+        const g = byLabel.get(ws.label) ?? { label: ws.label, at: [], panes: 0, dots: [] };
+        g.at.push({ server, ws });
+        g.panes += panes.length;
+        g.dots.push(...panes.filter((p) => p.agent).map((p) => p.status));
+        byLabel.set(ws.label, g);
+      }
+    return [...byLabel.values()];
   });
+  const spaceCount = $derived(spaces.reduce((n, s) => n + s.at.length, 0));
+  const sessionCount = $derived(spaces.reduce((n, s) => n + s.panes, 0));
+  const machineCount = $derived(machine ? 1 : app.servers.length);
 
   // ------------------------------------------------------------ actions
 
   let menu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
-  let ending = $state<PaneRef | null>(null);
-  let showLimits = $state(false);
+  let limits = $state<"limits" | "history" | null>(null);
   let showBrowser = $state(false);
   let showKeys = $state(false);
   let reloading = $state(false);
 
-  const open = (r: PaneRef, how?: AgentOpen, url?: string) =>
-    go({ view: "agent", server: r.server.id, pane: r.pane.pane, ...(how ? { open: how } : {}), ...(url ? { url } : {}) });
-
-  function cardMenu(e: MouseEvent, r: PaneRef) {
-    const row = rowOf(r);
-    menu = {
-      x: e.clientX, y: e.clientY,
-      items: [
-        { label: t("Chat öffnen"), icon: "↗", action: () => open(r) },
-        { label: t("Terminal öffnen"), icon: ">_", action: () => open(r, "terminal") },
-        { label: t("Git & Dateien"), icon: "⑂", action: () => open(r, "git") },
-        ...row.ports.map((p) => ({ label: t("Im Browser öffnen") + ` :${p.port}`, icon: "◍", action: () => open(r, "browser", `http://localhost:${p.port}`) })),
-        ...(mineSet.has(r.id) ? [{ label: t("Aus der Übersicht nehmen"), icon: "◌", action: () => mySessions.remove(r.id) }] : []),
-        { sep: true, label: t("Space verstecken"), icon: "◌", action: () => { const route = nav.route; if (route.view === "agent" && route.server === r.server.id && route.pane === r.pane.pane) go({ view: "dashboard" }); hiddenSpaces.hide(r.server.id, r.workspace.id).catch((e) => void alertAsk(t("Fehler"), e instanceof Error ? e.message : String(e))); } },
-        { label: t("Space beenden"), hint: t("Tabs und Agenten enden, Dateien und Branch bleiben"), icon: "⏹", danger: true, action: () => void ejectWorkspace(r) },
-        { label: t("Sitzung beenden"), icon: "✕", danger: true, action: () => (ending = r) },
-      ],
-    };
-  }
-
-  async function endSession(r: PaneRef) {
-    await api.closePane(r.server.id, r.pane.pane);
-    mySessions.remove(r.id);
-    ending = null;
-    await refresh(r.server.id);
-  }
-
-  async function ejectWorkspace(r: PaneRef) {
-    try {
-      // the close runs in the background: the space spins in the sidebar until it is gone
-      if (!(await ejectSpace(r.server.id, r.workspace.id, r.workspace.label))) return;
-      const route = nav.route;
-      if (route.view === "agent" && route.server === r.server.id && route.pane === r.pane.pane) go({ view: "dashboard" });
-    } catch (e) {
-      void alertAsk(t("Fehler"), e instanceof Error ? e.message : String(e));
-    }
-  }
+  const cardMenu = (e: MouseEvent, r: PaneRef) => (menu = { x: e.clientX, y: e.clientY, items: sessionMenu(r) });
 
   async function reload() {
     reloading = true;
@@ -187,61 +144,47 @@
     reloading = false;
   }
 
-  // ------------------------------------------------------------ keyboard: j/k ↩ 1–9 r t g b e x ?
+  // ------------------------------------------------------------ keyboard: j/k ↩ t g b r x ?
 
-  /** "f:<id>" (Braucht dich) or "w:<id>" (Woran ich arbeite) */
+  /** the selected session ("serverId|pane") */
   let sel = $state<string | null>(null);
-  const cards: Record<string, FocusCard | undefined> = $state({});
-  const navKeys = $derived([...focus.map((f) => `f:${f.ref.id}`), ...(filter === "recent" ? recentRows : shownProjects.flat()).map((w) => `w:${w.ref.id}`)]);
-  const selRef = $derived.by(() => {
-    if (!sel) return undefined;
-    const id = sel.slice(2);
-    return sel.startsWith("f:") ? focus.find((f) => f.ref.id === id)?.ref : allPanes().find((r) => r.id === id);
-  });
-  const selFocus = $derived(sel?.startsWith("f:") ? focus.find((f) => `f:${f.ref.id}` === sel) : undefined);
+  const navIds = $derived(listMode ? (filter === "recent" ? recentRows : shownProjects.flat()).map((w) => w.ref.id) : workRefs.map((r) => r.id));
+  const selRef = $derived(sel ? allPanes().find((r) => r.id === sel) : undefined);
 
-  function select(key: string, move = true) {
-    sel = key;
-    if (!move) return;
-    const el = document.querySelector<HTMLElement>(`[data-fid="${CSS.escape(key)}"]`);
+  function select(id: string) {
+    sel = id;
+    const el = document.querySelector<HTMLElement>(`[data-fid="${CSS.escape(`s:${id}`)}"], [data-fid="${CSS.escape(`w:${id}`)}"]`);
     el?.scrollIntoView({ block: "nearest" });
-    (el?.matches("[tabindex]") ? el : el?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
+    (el?.matches("button") ? el : el?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
   }
 
   function onKey(e: KeyboardEvent) {
-    if (e.metaKey || e.ctrlKey || e.altKey || menu || ending || showLimits || showBrowser) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || menu || ending.ref || limits || showBrowser) return;
     const el = e.target as HTMLElement | null;
     if (el?.matches?.("input, textarea, select") || el?.isContentEditable || document.querySelector("dialog[open], .modal")) return;
     const k = e.key;
     if (k === "?") return void ((showKeys = !showKeys), e.preventDefault());
     if (k === "j" || k === "k") {
-      if (!navKeys.length) return;
+      if (!navIds.length) return;
       e.preventDefault();
-      const i = sel ? navKeys.indexOf(sel) : -1;
-      const next = i === -1 ? (k === "j" ? 0 : navKeys.length - 1) : Math.min(navKeys.length - 1, Math.max(0, i + (k === "j" ? 1 : -1)));
-      return select(navKeys[next]!);
+      const i = sel ? navIds.indexOf(sel) : -1;
+      const next = i === -1 ? (k === "j" ? 0 : navIds.length - 1) : Math.min(navIds.length - 1, Math.max(0, i + (k === "j" ? 1 : -1)));
+      return select(navIds[next]!);
     }
     if (k === "Escape" && sel) return void ((sel = null), (document.activeElement as HTMLElement | null)?.blur());
-    const n = Number(k);
-    if (Number.isInteger(n) && n >= 1 && n <= 9) {
-      // the selected question, else the first open one
-      const ask = selFocus?.entry?.kind === "ask" ? selFocus.entry : focus.find((f) => f.entry?.kind === "ask")?.entry;
-      if (!ask || n > (ask.options?.length ?? 0)) return;
-      e.preventDefault();
-      return void answer(ask, n - 1);
-    }
     const r = selRef;
     if (!r) return;
     // a focused button handles ↩ itself
-    if (k === "Enter" && !el?.matches?.("button, a")) return void (e.preventDefault(), open(r));
-    const row = rowOf(r);
+    if (k === "Enter" && !el?.matches?.("button, a")) return void (e.preventDefault(), openSession(r));
     const actions: Record<string, () => void> = {
-      t: () => open(r, "terminal"),
-      g: () => open(r, "git"),
-      b: () => open(r, "browser", row.ports[0] ? `http://localhost:${row.ports[0].port}` : undefined),
-      r: () => open(r),
-      e: () => (selFocus?.entry ? dismiss(selFocus.entry) : selFocus?.kind === "long" && hideLong(selFocus.ref, selFocus.since)),
-      x: () => (selFocus?.entry ? dismiss(selFocus.entry) : selFocus?.kind === "long" ? hideLong(selFocus.ref, selFocus.since) : (ending = r)),
+      t: () => openSession(r, "terminal"),
+      g: () => openSession(r, "git"),
+      b: () => {
+        const port = portsOf(r)[0];
+        openSession(r, "browser", port ? `http://localhost:${port.port}` : undefined);
+      },
+      r: () => openSession(r),
+      x: () => (ending.ref = r),
     };
     const action = actions[k];
     if (action) {
@@ -253,13 +196,10 @@
   const KEYS: [string, string][] = [
     ["j / k", "Nächster / vorheriger Eintrag"],
     ["↩", "Chat öffnen"],
-    ["1 – 9", "Option der Frage wählen"],
-    ["r", "Antworten"],
     ["t", "Terminal öffnen"],
     ["g", "Git & Dateien"],
     ["b", "Browser (Port des Projekts)"],
-    ["e", "Als gesehen markieren"],
-    ["x", "Benachrichtigung ausblenden"],
+    ["x", "Sitzung beenden"],
     ["esc", "Auswahl aufheben"],
   ];
 </script>
@@ -267,173 +207,184 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="page dash">
-  <div class="page-head">
-    <h1>{t("Übersicht")}</h1>
-    <button class="btn" class:on={showKeys} onclick={() => (showKeys = !showKeys)} title="{t('Tastenkürzel')} (?)">?</button>
-    <button class="btn" disabled={reloading} onclick={reload} title={t("Aktualisieren")}>{reloading ? "…" : "↻"}</button>
-    <button class="btn" disabled={!app.servers.length} onclick={() => (showBrowser = true)} title={t("Browser")}>{t("Browser")}</button>
-    <button class="btn primary" disabled={!app.servers.length} onclick={() => (dialogs.newSession = {})}><Icon name="＋" size={15} /> {t("Neue Sitzung")}</button>
-  </div>
+  <header class="head">
+    <div class="titles">
+      <h1>{t("Übersicht")}</h1>
+      <div class="sub">
+        {t(machineCount === 1 ? "1 Maschine" : "{n} Maschinen", { n: machineCount })} ·
+        {t(spaceCount === 1 ? "1 Space" : "{n} Spaces", { n: spaceCount })} ·
+        {t(sessionCount === 1 ? "1 Sitzung" : "{n} Sitzungen", { n: sessionCount })}
+      </div>
+    </div>
+    <button class="btn ghost icon" disabled={reloading} onclick={reload} title={t("Aktualisieren")} aria-label={t("Aktualisieren")}>
+      <Icon name="reload" size={16} spin={reloading} /></button>
+    <button class="btn ghost icon" disabled={!app.servers.length} onclick={() => (showBrowser = true)} title={t("Browser")} aria-label={t("Browser")}>
+      <Icon name="globe" size={16} /></button>
+    <button class="btn ghost icon" class:on={showKeys} onclick={() => (showKeys = !showKeys)} title="{t('Tastenkürzel')} (?)" aria-label={t("Tastenkürzel")}>
+      <Icon name="help" size={16} /></button>
+    {#if several}
+      <div class="seg" role="radiogroup" aria-label={t("Maschine")}>
+        <button role="radio" aria-checked={!machine} class:on={!machine} onclick={() => (machine = null)}>{t("Alle")}</button>
+        {#each app.servers as s (s.id)}
+          <button role="radio" aria-checked={machine === s.id} class:on={machine === s.id} onclick={() => (machine = s.id)}>{s.label}</button>
+        {/each}
+      </div>
+    {/if}
+    <button class="btn primary" disabled={!app.servers.length} onclick={() => (dialogs.newSession = machine ? { server: machine } : {})}>
+      <Icon name="plus" size={15} /> {t("Neue Sitzung")}</button>
+  </header>
 
   {#if showKeys}
-    <div class="keys card">
-      {#each KEYS as [key, what]}<span><kbd>{key}</kbd> {t(what)}</span>{/each}
-    </div>
+    <div class="keys">{#each KEYS as [key, what]}<span><Kbd k={key} /> {t(what)}</span>{/each}</div>
   {/if}
 
-  {#if capGroups.length}
-    <button class="limits" onclick={() => (showLimits = true)} title={t("Nutzungslimits")}>
-      {#each capGroups as g}
-        <span class="lg"><span class="muted">{providerName(g.provider)}</span>
-          {#each g.rows as c}<span style="color:{usedColor(c.used, true)}">{c.window} {Math.round(c.used * 100)}%</span>{/each}
-        </span>
-      {/each}
-      <span class="grow"></span><span class="dim">›</span>
-    </button>
-  {/if}
-
-  <div class="cols">
-    <!-- needs you, most urgent first -->
-    <section class="needs">
-      <div class="section head">
-        <span class="sdot warn" class:quiet={!focus.length}></span><span class="grow">{t("Braucht dich")}</span>
-        {#if focus.length}<span class="dim">{focus.length}</span>{/if}
-      </div>
-      {#if focus.length}
-        <div class="stack">
-          {#each focus as f (f.ref.id)}
-            {@const row = rowOf(f.ref)}
-            <FocusCard bind:this={cards[f.ref.id]} kind={f.kind} since={f.since} ref={f.ref} entry={f.entry} ctx={row.ctx}
-              project={row.project} selected={sel === `f:${f.ref.id}`}
-              onSelect={() => select(`f:${f.ref.id}`, false)} onOpen={(how, url) => open(f.ref, how, url)}
-              onHide={() => hideLong(f.ref, f.since)} />
-          {/each}
-        </div>
-      {:else}
-        <div class="quiet card">
-          <span class="ok"><Icon name="✓" size={15} /></span>
-          <span>{anyLoaded ? t("Nichts wartet auf dich.") : t("Lädt …")}
-            {#if anyLoaded}<span class="muted small">{t("Fragen, fertige und lange laufende Agents erscheinen hier.")}</span>{/if}</span>
-        </div>
-      {/if}
-    </section>
-
-    <!-- what you're working on, by project -->
-    <section class="working">
-      <div class="section head">
-        <span class="grow">{t("Läuft gerade")}</span>{#if workCount}<span class="dim">{workCount}</span>{/if}
-      </div>
-      {#if projects.length || recentRows.length}
-        <div class="seg" role="radiogroup" aria-label={t("Filter")}>
-          {#each FILTERS as [v, label] (v)}
-            <button role="radio" aria-checked={filter === v} class:on={filter === v} onclick={() => (filter = v)}>{t(label)}</button>
-          {/each}
-        </div>
-        <div class="stack" use:arrowNav>
-          {#if filter === "recent"}
-            <ProjectCard flat rows={recentRows} {several} {now}
-              selectedId={sel?.startsWith("w:") ? sel.slice(2) : undefined}
-              onOpen={open} onSelect={(r) => select(`w:${r.id}`, false)} onMenu={cardMenu} />
-          {:else}
-            {#if !shownProjects.length}<div class="card muted small">{t("Nichts mit diesem Filter.")}</div>{/if}
-            {#each shownProjects as rows (rows[0]!.project.key)}
-              <ProjectCard name={rows[0]!.project.name} server={several ? rows[0]!.ref.server.label : undefined} {rows} {now}
-                selectedId={sel?.startsWith("w:") ? sel.slice(2) : undefined}
-                onOpen={open} onSelect={(r) => select(`w:${r.id}`, false)} onMenu={cardMenu} />
-            {/each}
-          {/if}
-        </div>
-      {:else if !anyLoaded && app.servers.length}
-        <div class="skeleton" style="height:120px; border-radius:16px"></div>
-      {:else}
-        <div class="empty card">
-          <div class="muted">{t("Gerade arbeitet kein Agent. Starte eine Sitzung oder öffne eine aus „Alle Agents“.")}</div>
-          <div class="row-buttons">
-            <button class="btn primary" disabled={!app.servers.length} onclick={() => (dialogs.newSession = {})}><Icon name="＋" size={15} /> {t("Neue Sitzung")}</button>
-            <button class="btn" onclick={() => go({ view: "agents" })}>{t("Alle Agents")}</button>
+  <div class="top">
+    <div class="left">
+      <div class="machines">
+        {#each app.servers.filter((s) => !machine || s.id === machine) as s (s.id)}
+          <MachineCard server={s} selected={machine === s.id} />
+        {:else}
+          <div class="mempty">
+            <span class="muted">{t("Kein Server gekoppelt")}</span>
+            <button class="btn primary small" onclick={() => (dialogs.pair = true)}>{t("Server koppeln")}</button>
           </div>
-        </div>
-      {/if}
-    </section>
+        {/each}
+      </div>
+      <div class="spaces">
+        <span class="dim"><Icon name="layers" size={16} /></span>
+        <button class="slabel" onclick={() => go({ view: "spaces" })}>{t("Spaces")}</button>
+        <span class="chips">
+          {#each spaces as s (s.label)}
+            <button class="chip" title={s.at.map((a) => (several ? `${a.ws.label} · ${a.server.label}` : a.ws.label)).join("\n")}
+              onclick={() => (s.at.length === 1 ? go({ view: "space", server: s.at[0]!.server.id, ws: s.at[0]!.ws.id }) : go({ view: "spaces" }))}>
+              <i class="hue" style:background={spaceHue(s.label)}></i>{s.label}
+              {#if s.at.length > 1}<span class="n">×{s.at.length}</span>{/if}
+              {#if s.dots.length}<span class="dots">{#each s.dots.slice(0, 5) as st, i (i)}<i style:background={statusColor(st)} class:live={st === "working" || st === "blocked"}></i>{/each}</span>{/if}
+              <span class="n">{s.panes}</span>
+            </button>
+          {:else}
+            <span class="dim small">{anyLoaded ? t("Noch kein Space") : t("Lädt …")}</span>
+          {/each}
+        </span>
+        <button class="btn ghost small" disabled={!app.servers.length} onclick={() => (dialogs.newSpace = machine ? { server: machine } : {})}>
+          <Icon name="plus" size={14} /> {t("Neuer Space")}</button>
+      </div>
+    </div>
+    {#if capGroups().length}
+      <LimitRings onOpen={() => (limits = "limits")} onHistory={() => (limits = "history")} />
+    {/if}
   </div>
 
-  <!-- sessions you opened in Hollr, by machine -->
-  {#if !mine.length && !anyLoaded && mySessions.ids.length}
-    <div class="skeleton" style="width:120px; height:12px; margin: 22px 0 14px"></div>
+  <div class="cap">
+    <span>{t("Live")} · {t(workRefs.length === 1 ? "1 Sitzung" : "{n} Sitzungen", { n: workRefs.length })}</span>
+    <span class="views">
+      {#if listMode}
+        {#each FILTERS as [v, label] (v)}<button class:on={filter === v} onclick={() => (filter = v)}>{t(label)}</button>{/each}
+        <span class="sep"></span>
+      {/if}
+      <button class:on={!listMode} onclick={() => (listMode = false)}>{t("Raster")}</button> ·
+      <button class:on={listMode} onclick={() => (listMode = true)}>{t("Liste")}</button>
+    </span>
+  </div>
+
+  {#if !anyLoaded && app.servers.length}
     <div class="grid">
-      {#each Array(Math.min(4, mySessions.ids.length)) as _}
-        <div><div class="skeleton" style="height:160px; border-radius:12px"></div>
-          <div class="skeleton" style="height:12px; width:60%; margin-top:10px"></div></div>
+      {#each [0, 1, 2] as _}<div class="skeleton" style="height:160px; border-radius:16px"></div>{/each}
+    </div>
+  {:else if listMode}
+    <div class="list" use:arrowNav>
+      {#if filter === "recent"}
+        {#if recentRows.length}
+          <ProjectCard flat rows={recentRows} {several} {now} selectedId={sel ?? undefined}
+            onOpen={openSession} onSelect={(r) => (sel = r.id)} onMenu={cardMenu} />
+        {:else}<div class="quiet">{t("Nichts mit diesem Filter.")}</div>{/if}
+      {:else}
+        {#each shownProjects as rows (rows[0]!.project.key)}
+          <ProjectCard name={rows[0]!.project.name} server={several ? rows[0]!.ref.server.label : undefined} {rows} {now}
+            selectedId={sel ?? undefined} onOpen={openSession} onSelect={(r) => (sel = r.id)} onMenu={cardMenu} />
+        {:else}
+          <div class="quiet">{t("Nichts mit diesem Filter.")}</div>
+        {/each}
+      {/if}
+    </div>
+  {:else if workRefs.length}
+    <div class="grid" use:arrowNav>
+      {#each workRefs as r (r.id)}
+        <SessionCard ref={r} {several} {now} selected={sel === r.id} onOpen={() => openSession(r)} onSelect={() => (sel = r.id)}
+          onMenu={(e) => cardMenu(e, r)} onHide={mineSet.has(r.id) ? () => mySessions.remove(r.id) : undefined} onEnd={() => (ending.ref = r)} />
       {/each}
     </div>
-  {:else if !mine.length}
-    <div class="section">{t("Sitzungen")}</div>
-    <div class="empty card">
-      <div class="muted">{t("Hier erscheinen die Sitzungen, die du in Hollr öffnest oder startest – Agents und Terminals, nach Maschine sortiert.")}</div>
+  {:else}
+    <div class="empty">
+      <div class="muted">{t("Gerade läuft nichts. Starte eine Sitzung oder öffne eine aus „Alle Agents“ – Sitzungen, die du in Hollr öffnest, erscheinen hier mit ihrem Terminal.")}</div>
       <div class="row-buttons">
-        <button class="btn primary" disabled={!app.servers.length} onclick={() => (dialogs.newSession = {})}><Icon name="＋" size={15} /> {t("Neue Sitzung")}</button>
+        <button class="btn primary" disabled={!app.servers.length} onclick={() => (dialogs.newSession = {})}><Icon name="plus" size={15} /> {t("Neue Sitzung")}</button>
         <button class="btn" onclick={() => go({ view: "agents" })}>{t("Alle Agents")}</button>
       </div>
     </div>
   {/if}
-
-  {#each groups as g (g.server.id)}
-    <div class="section head">
-      <span class="sdot" class:bad={!!app.errors[g.server.id]}></span>
-      <span class="grow">{g.server.label}</span><span class="dim">{g.refs.length}</span>
-    </div>
-    <div class="grid" use:arrowNav>
-      {#each g.refs as r (r.id)}
-        <SessionCard ref={r} onOpen={() => open(r)} onMenu={(e) => cardMenu(e, r)}
-          onHide={() => mySessions.remove(r.id)} onEnd={() => (ending = r)} />
-      {/each}
-    </div>
-  {/each}
-
 </div>
 
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => (menu = null)} />
 {/if}
-{#if ending}
-  {@const r = ending}
-  <ConfirmDialog title={t("Sitzung beenden?")} confirmLabel={t("Sitzung beenden")}
-    message={`${t("„{title}“ wird in herdr geschlossen und {agent} beendet.", { title: refTitle(r), agent: r.pane.agent ?? "Shell" })}${api.lastPaneOf(r.workspace) ? ` ${t("Der Space bleibt – mit einem leeren Terminal.")}` : ""}`}
-    onConfirm={() => endSession(r)} onClose={() => (ending = null)} />
-{/if}
-{#if showLimits}
-  <LimitsDialog onClose={() => (showLimits = false)} />
+<EndSessionDialog />
+{#if limits}
+  <LimitsDialog history={limits === "history"} onClose={() => (limits = null)} />
 {/if}
 {#if showBrowser}
   <BrowserDialog onClose={() => (showBrowser = false)} />
 {/if}
 
 <style>
-  /* wide: "Läuft gerade" on the left (the wider column), "Braucht dich" on the right; stacked: what needs you first */
-  .cols { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 0 26px; align-items: start; }
-  .cols > .needs { order: 2; }
-  @media (max-width: 1100px) { .cols { grid-template-columns: minmax(0, 1fr); } .cols > .needs { order: 0; } }
-  .stack { display: grid; gap: 12px; }
-  .quiet { display: flex; align-items: flex-start; gap: 12px; padding: 16px; }
-  .quiet > span:last-child { display: grid; gap: 2px; }
-  .ok { color: var(--green); font-weight: 700; }
-  .keys { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; color: var(--muted); margin-bottom: 12px; }
-  kbd { font: 600 11px var(--mono); padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border); background: var(--raised); color: var(--fg); }
-  .btn.on { border-color: var(--accent); color: var(--accent); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px 16px; }
-  .head { display: flex; align-items: center; gap: 8px; }
-  .sdot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; }
-  .sdot.warn { background: var(--orange); }
-  .sdot.quiet { background: var(--dim); }
-  .sdot.bad { background: var(--orange); }
-  .limits { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 16px; width: 100%;
-    padding: 7px 12px; border-radius: 10px; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
-  .limits:hover, .limits:focus-visible { background: var(--card); }
-  .lg { display: inline-flex; gap: 6px; }
-  .empty { display: grid; gap: 12px; padding: 18px; max-width: 640px; }
-  .row-buttons { display: flex; gap: 8px; }
-  .seg { display: inline-flex; margin-bottom: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 2px; }
-  .seg button { all: unset; cursor: pointer; padding: 3px 10px; border-radius: 6px; font-size: 12px; color: var(--muted); }
-  .seg button.on { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--fg); }
+  .dash { padding: 16px 28px 28px; }
+  .head { display: flex; align-items: flex-end; gap: 8px; margin: 0 0 18px; flex-wrap: wrap; }
+  .titles { flex: 1; min-width: 220px; }
+  .head h1 { margin: 0; font-size: var(--text-display, 34px); line-height: 1.1; letter-spacing: -0.6px; font-weight: 650; }
+  .sub { margin-top: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .btn.icon { width: 32px; padding: 0; }
+  .btn.on { color: var(--accent); }
+  .seg { display: inline-flex; align-items: center; gap: 2px; height: 30px; padding: 0 2px; border-radius: 99px; background: var(--raised); flex: none; margin-left: 4px; }
+  .seg button { all: unset; cursor: pointer; display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border-radius: 99px;
+    font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+  .seg button.on { background: var(--elevated); box-shadow: var(--shadow-card); color: var(--fg); }
   .seg button:focus-visible { outline: 2px solid var(--accent); }
+  .keys { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12px; color: var(--muted); margin: -6px 0 16px; }
+  .keys span { display: inline-flex; align-items: center; gap: 6px; }
+
+  .top { display: flex; gap: 14px; align-items: stretch; }
+  .left { flex: 1; min-width: 0; display: grid; gap: 14px; align-content: start; }
+  .machines { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; min-width: 0; }
+  /* narrow: limits under the machines (side by side), the machine switch on its own row under the title */
+  @media (max-width: 1200px) {
+    .top { flex-direction: column; }
+    .top { --usage-w: 100%; }
+    .seg { order: 10; margin-left: 0; }
+  }
+  .mempty { flex: 1; display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: var(--r-lg, 16px); background: var(--card); box-shadow: var(--shadow-card); }
+  .spaces { display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-radius: var(--r-lg, 16px); background: var(--card); box-shadow: var(--shadow-card); min-width: 0; }
+  .slabel { all: unset; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .slabel:hover { color: var(--accent); }
+  .chips { flex: 1; min-width: 0; display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border-radius: 99px;
+    background: var(--raised); font-size: 13px; white-space: nowrap; }
+  .chip:hover, .chip:focus-visible { box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .hue { width: 3px; height: 12px; border-radius: 2px; }
+  .dots { display: inline-flex; gap: 3px; }
+  .dots i { width: 6px; height: 6px; border-radius: 50%; }
+  .dots i.live { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .n { color: var(--dim); font-size: 11px; }
+
+  .cap { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 10px; color: var(--dim); font-size: 11px;
+    font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase; }
+  .views { display: inline-flex; align-items: center; gap: 4px; text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .views button { all: unset; cursor: pointer; color: var(--dim); }
+  .views button.on, .views button:hover { color: var(--fg); }
+  .views .sep { width: 1px; height: 12px; background: var(--border); margin: 0 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+  .list { display: grid; gap: 12px; }
+  .quiet { font-size: 13px; color: var(--dim); padding: 8px 2px; }
+  .empty { display: grid; gap: 12px; padding: 18px; max-width: 640px; border-radius: var(--r-lg, 16px); background: var(--card); box-shadow: var(--shadow-card); }
+  .row-buttons { display: flex; gap: 8px; }
 </style>

@@ -106,7 +106,8 @@ async function load(r: PaneRef, now: number) {
   // the pane moved on while we waited for the answer → drop it
   const current = () => lastState[r.id] === state;
   try {
-    if (r.pane.agent === "omp") {
+    // omp and Claude have a timeline (Claude's carries the dialog on its screen: permission, plan, trust)
+    if (r.pane.agent === "omp" || r.pane.agent === "claude") {
       const tl = await api.timeline(r.server.id, r.pane.pane, inbox.details[r.id] ? etags[r.id] : undefined);
       if (tl && current()) {
         etags[r.id] = tl.etag;

@@ -10,13 +10,30 @@ enum Theme {
     /// page background (--color-bg)
     static var bg: Color { Color(hex: p.bg) }
     /// sheets, dialogs, menus, tab bar (--color-side: halfway between page and card on dark themes)
-    static var side: Color { p.isDark ? Color(hex: Palette.mix(p.bg, p.surface, 0.5)) : Color(hex: p.surface) }
+    static var side: Color { if let side = p.side { return Color(hex: side) }; return p.isDark ? Color(hex: Palette.mix(p.bg, p.surface, 0.5)) : Color(hex: p.surface) }
     /// cards and row groups (--color-card)
     static var card: Color { Color(hex: p.surface) }
     /// inputs, focus cards, the composer, tool output (--color-raised)
     static var raised: Color { Color(hex: p.raised) }
     /// 1 px card and divider lines (--color-border)
-    static var border: Color { Color(hex: p.border) }
+    static var border: Color { if let line = p.line { return fg.opacity(line) }; return Color(hex: p.border) }
+    /// popovers, menus, the raised layer above cards (--elevated)
+    static var elevated: Color {
+        if let e = p.elevated { return Color(hex: e) }
+        return Color(hex: p.isDark ? Palette.mix(p.raised, p.fg, 0.05) : p.surface)
+    }
+    /// stronger hairline: hover, focus rings at rest, dividers that must read (--border-strong)
+    static var borderStrong: Color {
+        if let line = p.line { return fg.opacity(line * 1.8) }
+        return Color(hex: Palette.mix(p.border, p.fg, 0.2))
+    }
+    /// dimmed backdrop behind sheets and overlays (--scrim)
+    static var scrim: Color { p.isDark ? Color(hex: 0x05060A).opacity(0.6) : fg.opacity(0.26) }
+    /// terminal background (--term-bg)
+    static var termBg: Color {
+        if let t = p.termBg { return Color(hex: t) }
+        return Color(hex: p.isDark ? Palette.mix(p.bg, 0x000000, 0.4) : Palette.mix(p.bg, p.fg, 0.03))
+    }
 
     // MARK: text
 
@@ -25,17 +42,19 @@ enum Theme {
     /// secondary text (--color-text-muted)
     static var muted: Color { Color(hex: p.muted) }
     /// hints, times, counts – mixed towards muted for contrast, like the desktop app (--color-dim)
-    static var dim: Color { Color(hex: Palette.mix(p.dim, p.muted, 0.6)) }
+    static var dim: Color { Color(hex: p.isNext ? p.dim : Palette.mix(p.dim, p.muted, 0.6)) }
     /// a subtle fill: the text colour at `amount` (color-mix(in srgb, var(--color-text) N%, transparent))
     static func wash(_ amount: Double) -> Color { fg.opacity(amount) }
+    /// the standard subtle fill (--wash: text at 5 % dark, 4 % light)
+    static var washSoft: Color { fg.opacity(p.isDark ? 0.05 : 0.04) }
 
     // MARK: accent
 
     static var accent: Color { Color(hex: p.accent) }
     /// selected options, active icon buttons (--color-accent-soft)
-    static var accentSoft: Color { accent.opacity(0.2) }
+    static var accentSoft: Color { accent.opacity(p.isNext ? (p.isDark ? 0.15 : 0.1) : 0.2) }
     /// text/icons on an accent-filled surface (--color-on-accent)
-    static var onAccent: Color { p.isDark ? Color(hex: 0x0B0C0F) : .white }
+    static var onAccent: Color { p.isDark ? Color(hex: p.isNext ? p.bg : 0x0B0C0F) : .white }
 
     // MARK: hues
 
@@ -65,12 +84,19 @@ enum Theme {
         Color(hex: Palette.readable(p[keyPath: hue], text: p.fg, on: p.bg))
     }
 
-    /// A workspace's own colour (same name → same colour on every device): the project bar on cards and rows.
+    /// A workspace's own colour (same name → same colour on every device and the desktop app): the project bar on
+    /// cards and rows. FNV-1a 32-bit over the lowercased UTF-8 name, the TOP 3 bits pick the hue – the low bits only
+    /// see the bytes' low bits (hollr, tendr, magicfink and kasse all landed on one colour with `% 8`).
     static func identity(_ name: String) -> Color {
         let hues: [UInt32] = [p.accent, p.purple, p.orange, p.cyan, p.pink, p.green, p.blue, p.yellow]
-        var hash: UInt64 = 1469598103934665603 // FNV-1a: stable, unlike hashValue
-        for byte in name.lowercased().utf8 { hash = (hash ^ UInt64(byte)) &* 1099511628211 }
-        return Color(hex: hues[Int(hash % UInt64(hues.count))])
+        return Color(hex: hues[identityIndex(name)])
+    }
+
+    /// index into the 8 identity hues – the desktop app computes the same
+    static func identityIndex(_ name: String) -> Int {
+        var hash: UInt32 = 2166136261
+        for byte in name.lowercased().utf8 { hash = (hash ^ UInt32(byte)) &* 16777619 }
+        return Int(hash >> 29)
     }
 
     static func statusColor(_ status: String) -> Color { PaneState(status: status).color }
@@ -143,6 +169,14 @@ enum Typo {
     static let xl = Font.title2.weight(.bold)
     /// 28 bold – large titles (navigation bar)
     static let xxl = Font.title.weight(.bold)
+    /// 34 bold – Next display (page titles); pair with `.displayTracking()` (-0.6)
+    static let display = Font.system(size: 34, weight: .bold)
+    static let displayTracking: CGFloat = -0.6
+    /// 24 bold – Next heading, tracking -0.3
+    static let heading = Font.system(size: 24, weight: .bold)
+    static let headingTracking: CGFloat = -0.3
+    /// 18 semibold – Next title (card / sheet titles)
+    static let title = Font.system(size: 18, weight: .semibold)
     /// mono (font.family-mono): branches, paths, tool names, diff lines
     static let mono = Font.system(.footnote, design: .monospaced)
     static let monoSmall = Font.system(.caption, design: .monospaced)
@@ -160,24 +194,134 @@ enum Gap {
     static let xxxl: CGFloat = 48
 }
 
-/// Corner radii (radius.*), all drawn as continuous rounded rectangles.
+/// Corner radii (Hollr Next radius-*), all drawn as continuous rounded rectangles.
 enum Radius {
-    static let sm: CGFloat = 6
-    static let md: CGFloat = 8
+    static let sm: CGFloat = 8
+    static let md: CGFloat = 10
     /// option rows, inputs, menus' items
-    static let row: CGFloat = 10
-    static let lg: CGFloat = 12
-    /// dialogs, sheets' inner cards
-    static let dialog: CGFloat = 14
-    static let xl: CGFloat = 16
+    static let row: CGFloat = 12
+    /// cards, row groups
+    static let lg: CGFloat = 16
+    /// dialogs, sheets
+    static let dialog: CGFloat = 20
+    static let xl: CGFloat = 24
     /// the composer
-    static let composer: CGFloat = 18
+    static let composer: CGFloat = 22
 }
 
-/// Control sizes (size.*): 44 pt touch targets on the phone, 30 pt compact controls.
+/// Control sizes (size.*): 44 pt touch targets on the phone, 32 pt compact controls, 36 pt buttons, 22 pt pills.
 enum Metric {
     static let touch: CGFloat = 44
-    static let control: CGFloat = 30
+    static let control: CGFloat = 32
+    static let button: CGFloat = 36
+    static let pill: CGFloat = 22
+}
+
+/// Hollr Next shadows (--shadow-*). Apply with `.elevation(.card, radius: Radius.lg)`.
+enum Shadow {
+    case card, float, overlay, menu
+
+    /// (y offset, blur radius, dark opacity, light opacity) of the drop shadow
+    fileprivate var drop: (y: CGFloat, blur: CGFloat, dark: Double, light: Double) {
+        switch self {
+        case .card: return (1, 1, 0.3, 0.06)
+        case .float: return (16, 20, 0.45, 0.12)
+        case .overlay: return (24, 32, 0.55, 0.18)
+        case .menu: return (12, 16, 0.45, 0.14)
+        }
+    }
+
+    /// dark: inset top highlight; light: 1 px ring
+    fileprivate var edge: (dark: Double, light: Double) {
+        switch self {
+        case .card: return (0.04, 0.04)
+        case .float: return (0.06, 0.05)
+        case .overlay, .menu: return (0.06, 0.06)
+        }
+    }
+}
+
+/// Hollr Next state glows (--glow-*): a tinted 1 px ring plus a soft halo. Apply with `.glow(.waiting, radius: Radius.lg)`.
+enum Glow {
+    case working, waiting, live
+
+    var color: Color {
+        switch self {
+        case .working: return Theme.work
+        case .waiting: return Theme.warn
+        case .live: return Theme.live
+        }
+    }
+
+    fileprivate var ring: Double {
+        let dark = Palette.current.isDark
+        switch self {
+        case .working: return dark ? 0.35 : 0.3
+        case .waiting, .live: return dark ? 0.4 : 0.35
+        }
+    }
+
+    fileprivate var halo: (opacity: Double, blur: CGFloat) {
+        let dark = Palette.current.isDark
+        switch self {
+        case .working: return dark ? (0.18, 12) : (0.12, 10)
+        case .waiting: return dark ? (0.16, 12) : (0.12, 10)
+        case .live: return dark ? (0.22, 16) : (0.14, 12)
+        }
+    }
+}
+
+private struct ElevationModifier: ViewModifier {
+    let shadow: Shadow
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let dark = Palette.current.isDark
+        let drop = shadow.drop
+        content
+            .overlay {
+                if dark {
+                    shape.strokeBorder(LinearGradient(colors: [.white.opacity(shadow.edge.dark), .clear],
+                                                      startPoint: .top, endPoint: .center), lineWidth: 1)
+                } else {
+                    shape.strokeBorder(Theme.fg.opacity(shadow.edge.light), lineWidth: 1)
+                }
+            }
+            .shadow(color: (dark ? Color.black : Theme.fg).opacity(dark ? drop.dark : drop.light),
+                    radius: drop.blur, x: 0, y: drop.y)
+    }
+}
+
+private struct GlowModifier: ViewModifier {
+    let glow: Glow
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        let halo = glow.halo
+        content
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(glow.color.opacity(glow.ring), lineWidth: 1))
+            .shadow(color: glow.color.opacity(halo.opacity), radius: halo.blur)
+    }
+}
+
+extension View {
+    /// A Hollr Next shadow around a rounded shape of `radius`.
+    func elevation(_ shadow: Shadow, radius: CGFloat = Radius.lg) -> some View {
+        modifier(ElevationModifier(shadow: shadow, radius: radius))
+    }
+
+    /// A Hollr Next state glow around a rounded shape of `radius` (999 for capsules/circles).
+    func glow(_ glow: Glow, radius: CGFloat = Radius.lg) -> some View {
+        modifier(GlowModifier(glow: glow, radius: radius))
+    }
+
+    /// Display tracking (-0.6) for `Typo.display` titles.
+    func displayTracking() -> some View { tracking(Typo.displayTracking) }
+
+    /// Heading tracking (-0.3) for `Typo.heading`.
+    func headingTracking() -> some View { tracking(Typo.headingTracking) }
 }
 
 extension Color {

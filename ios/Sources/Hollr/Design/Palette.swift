@@ -22,22 +22,31 @@ struct Palette: Identifiable, Equatable {
     let cyan: UInt32
     let pink: UInt32
     let blue: UInt32
+    /// Next extras (theme.css hollr-next): set on the default Hollr palettes; other palettes derive them in `Theme`.
+    var side: UInt32? = nil
+    var elevated: UInt32? = nil
+    var termBg: UInt32? = nil
+    /// hairline borders as the text colour at this opacity (Next: 7 % dark, 8 % light) instead of `border`
+    var line: Double? = nil
+    /// the palette carries the Next tokens (exact dim, translucent lines)
+    var isNext: Bool { line != nil }
     var id: String { name }
 
     /// set by `ThemedRoot` before the view tree is built
     nonisolated(unsafe) static var current: Palette = .hollr
     nonisolated(unsafe) static var applied = false
 
-    /// The v9 design tokens (MagicFink hollr-desktop): bg, card, raised, text, muted, border, accent … `dim` is stored
-    /// darker so that `Theme.dim` (mixed 60 % towards muted, like the desktop app) lands on the token #7d8491.
-    static let hollr = Palette(name: "Hollr", isDark: true, bg: 0x0B0C0F, surface: 0x1A1B21, raised: 0x16171C, fg: 0xE8E9EC,
-                               muted: 0x8A8F99, dim: 0x697385, border: 0x2C2F37, accent: 0x7C9CFF, red: 0xFC3A4B, green: 0x4FCF8C,
-                               yellow: 0xE4C00F, orange: 0xFEBC38, purple: 0xA07CF0, cyan: 0x5ED3C1, pink: 0xF286C4, blue: 0x5AA9F0)
-    /// The design's light variant (desktop app.css, prefers-color-scheme: light); dim mixes to #6e7781.
-    static let hollrLight = Palette(name: "Hollr Hell", isDark: false, bg: 0xFFFFFF, surface: 0xEEF0F4, raised: 0xF7F8FA,
-                                    fg: 0x1F2328, muted: 0x59636E, dim: 0x8E959E, border: 0xD0D7DE, accent: 0x0969DA,
-                                    red: 0xCF222E, green: 0x1A7F37, yellow: 0x9A6700, orange: 0xBC4C00, purple: 0x8250DF,
-                                    cyan: 0x1B7C83, pink: 0xBF3989, blue: 0x0969DA)
+    /// Hollr Next dark (theme.css hollr-next). `border` is the 7 % line flattened on the card for code that needs a hex.
+    static let hollr = Palette(name: "Hollr", isDark: true, bg: 0x0A0B0F, surface: 0x15161D, raised: 0x1B1C24, fg: 0xEEEFF3,
+                               muted: 0xA0A4AE, dim: 0x6E7380, border: 0x25262D, accent: 0x8EA2FF, red: 0xFF5D6C, green: 0x46DC9B,
+                               yellow: 0xF2CC3D, orange: 0xFFB547, purple: 0xB48CFF, cyan: 0x5FD8C8, pink: 0xF58CCB, blue: 0x62B0FF,
+                               side: 0x0F1015, elevated: 0x21222B, termBg: 0x06070A, line: 0.07)
+    /// Hollr Next light (theme.css hollr-next-light).
+    static let hollrLight = Palette(name: "Hollr Hell", isDark: false, bg: 0xFBFBFD, surface: 0xFFFFFF, raised: 0xF6F7F9,
+                                    fg: 0x16181D, muted: 0x5B6270, dim: 0x858B97, border: 0xEBEBEC, accent: 0x4F63F0,
+                                    red: 0xD92D3F, green: 0x138A52, yellow: 0xA57800, orange: 0xC25E00, purple: 0x7C4DDB,
+                                    cyan: 0x0F7F78, pink: 0xC2378A, blue: 0x1F6FD1,
+                                    side: 0xF3F4F7, elevated: 0xFFFFFF, termBg: 0xF4F5F8, line: 0.08)
     static let moshi = Palette(name: "Moshi", isDark: true, bg: 0x1E1F26, surface: 0x2A2B33, raised: 0x24252C, fg: 0xE6E6EA,
                                muted: 0x9A9BA5, dim: 0x6C6E78, border: 0x3A3B44, accent: 0xA98BF5, red: 0xE5737F, green: 0x6CCB8C,
                                yellow: 0xE3C46B, orange: 0xE39A4C, purple: 0xB48CF2, cyan: 0x5ED3C1, pink: 0xE05CA8, blue: 0x7FA3F5)
@@ -109,8 +118,8 @@ struct ThemedRoot<Content: View>: View {
             .preferredColorScheme(follow ? nil : (palette.isDark ? .dark : .light))
     }
 
-    /// Global state + UIKit chrome (lists are UICollectionViews; bar titles follow the type scale: 28 pt bold
-    /// large titles like the design's page heads, 15 pt semibold inline titles). The bars keep the system
+    /// Global state + UIKit chrome (lists are UICollectionViews; bar titles follow the type scale: 34 pt bold
+    /// large titles (Next display) like the design's page heads, 15 pt semibold inline titles). The bars keep the system
     /// background: an opaque scroll-edge appearance hides large titles over scroll views on iOS 26.
     private static func apply(_ palette: Palette) {
         guard Palette.current != palette || !Palette.applied else { return }
@@ -128,7 +137,8 @@ struct ThemedRoot<Content: View>: View {
         nav.titleTextAttributes = [.foregroundColor: fg,
                                    .font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))]
         nav.largeTitleTextAttributes = [.foregroundColor: fg,
-                                        .font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: 28, weight: .bold))]
+                                        .font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: .systemFont(ofSize: 34, weight: .bold)),
+                                        .kern: -0.6]
         let edge = UINavigationBarAppearance()
         edge.configureWithTransparentBackground()
         edge.titleTextAttributes = nav.titleTextAttributes
@@ -140,6 +150,7 @@ struct ThemedRoot<Content: View>: View {
         tab.configureWithOpaqueBackground()
         tab.backgroundColor = UIColor(Theme.side)
         tab.shadowColor = UIColor(Theme.border)
+        tab.backgroundEffect = nil
         for item in [tab.stackedLayoutAppearance, tab.inlineLayoutAppearance, tab.compactInlineLayoutAppearance] {
             item.normal.iconColor = UIColor(Theme.muted)
             item.normal.titleTextAttributes = [.foregroundColor: UIColor(Theme.muted)]

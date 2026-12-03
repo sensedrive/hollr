@@ -2,9 +2,13 @@
   import Icon from "$lib/components/git/Icon.svelte";
   // The agent's question (AskCard in TimelineViews.swift) – omp's ask, Claude's question, permission prompt or
   // trust dialog: one question with one choice answers on click, several questions or multi-select are filled
-  // in here and sent together. The server types the keys.
+  // in here and sent together. The server types the keys. A permission prompt (Claude's „Do you want to proceed?“)
+  // reads like in the Inbox: „Freigabe“, the command, Erlauben · Immer erlauben in <space> · Ablehnen – each sends
+  // the original option's index (the same rule as the Inbox, inbox/parts.ts).
   import type { AskPick, TimelineItem } from "../api";
   import { t } from "../i18n";
+  import { findPane, nav } from "../store.svelte";
+  import { commandOf, permissionOf } from "../views/inbox/parts";
 
   let { item, onAnswer, agent = "omp" }: {
     item: Extract<TimelineItem, { k: "ask" }>;
@@ -58,9 +62,41 @@
   }
 
   const chosen = (qi: number, i: number, opt: string) => !!picks[qi]?.options.includes(i) || !!item.answer?.includes(opt);
+
+  const perm = $derived(byClick ? permissionOf(questions[0]?.options) : undefined);
+  const cmd = $derived(perm ? commandOf(questions[0]?.question ?? "") : undefined);
+  /** the session's space, for „Immer erlauben in <space>“ – the card shows in the session on screen */
+  const space = $derived(nav.route.view === "agent" ? findPane(nav.route.server, nav.route.pane)?.workspace.label : undefined);
+  /** a permission prompt's answer in the buttons' words: the agent's reported one, else the one just sent */
+  const answerLabel = $derived.by(() => {
+    const opts = questions[0]?.options ?? [];
+    const answer = item.answer ?? (perm && (sending || sent) ? opts[picks[0]?.options[0] ?? -1] : undefined);
+    if (!perm || !answer) return answer;
+    if (answer === opts[perm.always]) return t("Immer erlaubt");
+    if (answer === opts[perm.allow]) return t("Erlaubt");
+    if (answer === opts[perm.deny]) return t("Abgelehnt");
+    return answer;
+  });
 </script>
 
 <div class="ask" class:pending={item.pending}>
+  {#if perm && cmd}
+    <div class="hrow"><span class="tag">{t("Freigabe")}</span>{#if item.pending}<span class="small warn">{t("{agent} wartet auf dich", { agent })}</span>{/if}</div>
+    <div class="cmd mono"><span class="muted">$</span><span class="cmdtext">{cmd.command}</span></div>
+    {#if cmd.note}<div class="small muted">{cmd.note}</div>{/if}
+    {#if open}
+      <div class="acts">
+        <button class="btn primary" onclick={() => tap(0, perm.allow)}><Icon name="check" size={15} /> {t("Erlauben")}</button>
+        {#if perm.always >= 0}
+          <button class="btn" title={questions[0]?.options[perm.always]} onclick={() => tap(0, perm.always)}>
+            {space ? t("Immer erlauben in {space}", { space }) : t("Immer erlauben")}</button>
+        {/if}
+        <button class="btn deny" onclick={() => tap(0, perm.deny)}>{t("Ablehnen")}</button>
+      </div>
+    {:else if !item.answer && answerLabel}
+      <div class="mono small muted"><Icon name="✔" size={15} /> {answerLabel} …</div>
+    {/if}
+  {:else}
   <div class="mono hrow"><b class="acc">?</b> <b class="small" class:warn={item.pending}>{item.pending ? t("Ask – {agent} wartet auf dich", { agent }) : t("Ask")}</b>{#if questions.length === 1 && item.header}<span class="small muted"> · {item.header}</span>{/if}</div>
   {#each questions as q, qi}
     {#if questions.length > 1}
@@ -90,7 +126,8 @@
       <button class="btn send" disabled={!complete || sending} onclick={submit}>{sending ? "…" : t("Antworten senden")}</button>
     {/if}
   {/if}
-  {#if item.answer}<div class="mono small" class:ok={item.answer !== "abgebrochen"} class:warn={item.answer === "abgebrochen"}><Icon name="✔" size={15} /> {item.answer}</div>{/if}
+  {/if}
+  {#if item.answer}<div class="mono small" class:ok={item.answer !== "abgebrochen"} class:warn={item.answer === "abgebrochen"}><Icon name="✔" size={15} /> {answerLabel}</div>{/if}
 </div>
 
 <style>
@@ -105,7 +142,7 @@
   .rec { margin-left: 8px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
     background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
   .small { font-size: 12px; }
-  .ask { border: 1px solid color-mix(in srgb, var(--border) 60%, transparent); border-radius: 10px; padding: 12px; background: var(--raised);
+  .ask { border: 1px solid color-mix(in srgb, var(--border) 60%, transparent); border-radius: var(--r-md); padding: 12px; background: var(--raised);
     display: flex; flex-direction: column; gap: 8px; }
   .ask.pending { border-color: color-mix(in srgb, var(--yellow) 70%, transparent); }
   .qhead { margin-top: 6px; }
@@ -115,4 +152,14 @@
   .opt.live:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   .own { font-size: 13.5px; padding: 8px 10px; border-radius: 8px; }
   .send { align-self: stretch; }
+  /* the permission prompt, as in the Inbox */
+  .tag { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 500;
+    color: var(--orange); background: color-mix(in srgb, var(--orange) 14%, transparent); }
+  .tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .hrow:has(.tag) { align-items: center; gap: 10px; }
+  .cmd { display: flex; gap: 8px; min-width: 0; padding: 9px 12px; border-radius: var(--r-md, 10px); background: var(--bg); font-size: 12.5px; }
+  .cmdtext { white-space: pre-wrap; word-break: break-word; user-select: text; }
+  .acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .btn.deny { background: color-mix(in srgb, var(--red) 12%, transparent); border-color: transparent; color: var(--red); }
+  .btn.deny:hover { background: color-mix(in srgb, var(--red) 20%, transparent); }
 </style>

@@ -533,7 +533,7 @@
     border: 1px solid color-mix(in srgb, var(--fg) 10%, transparent); }
   .chip:hover { color: var(--fg); border-color: var(--accent); }
   .mentions { position: absolute; bottom: calc(100% + 6px); left: 10px; z-index: 20; min-width: 260px; max-width: min(520px, calc(100% - 20px));
-    background: var(--side); border: 1px solid var(--border); border-radius: 12px; padding: 5px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    background: var(--elevated); border: 1px solid var(--border-strong); border-radius: var(--r-row); padding: 5px; box-shadow: var(--shadow-menu);
     display: flex; flex-direction: column; }
   .mention { all: unset; cursor: pointer; display: flex; align-items: baseline; gap: 10px; padding: 5px 8px; border-radius: 7px; font-size: 12.5px;
     min-width: 0; }
@@ -560,8 +560,8 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   .uploading { font-size: 11px; color: var(--muted); white-space: nowrap; }
   .menuwrap { position: relative; }
-  .menu { position: absolute; bottom: calc(100% + 8px); left: -6px; z-index: 20; min-width: 220px; background: var(--side);
-    border: 1px solid var(--border); border-radius: 12px; padding: 6px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+  .menu { position: absolute; bottom: calc(100% + 8px); left: -6px; z-index: 20; min-width: 220px; background: var(--elevated);
+    border: 1px solid var(--border); border-radius: var(--r-row); padding: 6px; box-shadow: var(--shadow-menu); }
   .mtitle { font-size: 11px; color: var(--muted); padding: 4px 8px 6px; }
   .mitem { all: unset; cursor: pointer; display: flex; justify-content: space-between; gap: 16px; width: calc(100% - 16px);
     padding: 5px 8px; border-radius: 7px; font-size: 13px; }

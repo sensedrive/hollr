@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from "$lib/components/git/Icon.svelte";
-  // A newer Hollr (sidebar, above Einstellungen): offered, loading, or installed and waiting for the restart.
+  // A newer Hollr (sidebar, above the Live card): offered, loading, or installed and waiting for the restart.
   // A click on the text leads to Settings › Über.
   import { relaunch } from "@tauri-apps/plugin-process";
   import { t } from "../i18n";
@@ -36,17 +36,19 @@
 {/if}
 
 <style>
-  .pill { --tone: var(--accent); display: flex; align-items: center; gap: 4px; margin-bottom: 6px; padding: 5px 5px 5px 4px; border-radius: 10px;
-    background: color-mix(in srgb, var(--tone) 14%, var(--card)); border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent); }
+  .pill { --tone: var(--accent); display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: var(--r-lg, 16px);
+    background: color-mix(in srgb, var(--tone) 8%, var(--card)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone) 28%, transparent); }
   .pill.fail { --tone: var(--orange); }
-  .go { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 2px 4px; border-radius: 7px; }
-  .go:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
-  .ico { width: 16px; display: grid; place-items: center; color: var(--tone); flex: none; }
+  .go { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border-radius: 10px; }
+  .go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .ico { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--tone); flex: none;
+    background: color-mix(in srgb, var(--tone) 14%, transparent); }
   .text { display: grid; min-width: 0; line-height: 1.3; }
   .text b, .state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .text b { font-size: 12.5px; }
-  .state { font-size: 11.5px; color: var(--muted); }
-  .b { all: unset; cursor: pointer; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; flex: none;
-    background: var(--tone); color: #fff; }
+  .text b { font-size: 13px; font-weight: 600; }
+  .state { font-size: 11px; color: var(--muted); }
+  .b { all: unset; cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--r-md, 10px); flex: none;
+    background: var(--tone); color: var(--on-accent, #fff); }
   .b:hover { filter: brightness(1.1); }
+  .b:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 </style>

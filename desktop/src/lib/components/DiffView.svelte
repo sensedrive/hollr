@@ -117,7 +117,7 @@
   .chip:hover { border-color: var(--accent); }
   .a { color: var(--green); } .d { color: var(--red); }
 
-  .file { margin-bottom: 14px; border: 1px solid var(--border); border-radius: 10px; overflow: clip; background: var(--bg); }
+  .file { margin-bottom: 14px; border: 1px solid var(--border); border-radius: var(--r-md); overflow: clip; background: var(--bg); }
   .head { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 12px;
     background: var(--card); position: sticky; top: 0; z-index: 1; border-bottom: 1px solid var(--border); font-size: 13px; }
   .chev { color: var(--dim); display: inline-flex; }

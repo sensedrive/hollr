@@ -225,7 +225,7 @@
 <style>
   .sstart { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 640px; margin: 0 auto; padding: 8vh 0 16px; }
   .id { display: flex; align-items: center; gap: 14px; }
-  .mark { flex: none; width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; background: var(--raised);
+  .mark { flex: none; width: 52px; height: 52px; border-radius: var(--r-lg); display: grid; place-items: center; background: var(--raised);
     border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent); }
   .mark svg { display: block; shape-rendering: crispEdges; }
   .loading .mark { animation: breathe 1.8s ease-in-out infinite; }
@@ -239,7 +239,7 @@
   .sub { margin: 0; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
   .ready { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
 
-  .facts { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border-radius: 12px; overflow: hidden;
+  .facts { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; border-radius: var(--r-row); overflow: hidden;
     border: 1px solid var(--border); background: var(--border); }
   .fact { background: var(--card); padding: 10px 14px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   dt { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; }
@@ -254,7 +254,7 @@
   .bar span { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
   .sk { display: block; height: 12px; border-radius: 6px; }
 
-  .conn { border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+  .conn { border: 1px solid var(--border); border-radius: var(--r-row); background: var(--card); }
   .conn.bad { border-color: color-mix(in srgb, var(--red) 30%, var(--border)); }
   .head { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 9px 14px;
     font-size: 13px; color: var(--muted); cursor: pointer; border-radius: inherit; }
@@ -279,7 +279,7 @@
   .hint { margin: 0; padding: 0 14px 10px; font-size: 12px; color: var(--dim); }
   .sstart > .hint { padding: 0; }
 
-  .update { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 12px; font-size: 13px; color: var(--orange);
+  .update { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: var(--r-row); font-size: 13px; color: var(--orange);
     background: var(--card); border: 1px solid var(--border); }
   .update .grow { color: var(--fg); }
   .update .btn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 4px 10px; white-space: nowrap; }

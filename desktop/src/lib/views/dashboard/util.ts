@@ -14,13 +14,13 @@ export function agentName(pane: Pane): string {
   }
 }
 
-/** short badge text + color for an agent kind */
+/** short badge text + color for an agent kind (Hollr Next: omp orange, Claude pink, Codex blue, a shell muted) */
 export function badge(agent?: string): { short: string; color: string } {
   switch (agent) {
-    case "omp": return { short: "omp", color: "var(--green)" };
-    case "claude": return { short: "CC", color: "#d97857" };
-    case "codex": return { short: "CX", color: "var(--accent)" };
-    case undefined: case null: case "": return { short: "$_", color: "var(--dim)" };
+    case "omp": return { short: "omp", color: "var(--orange)" };
+    case "claude": return { short: "CC", color: "var(--pink)" };
+    case "codex": return { short: "cx", color: "var(--blue)" };
+    case undefined: case null: case "": return { short: ">_", color: "var(--muted)" };
     default: return { short: agent.slice(0, 3), color: "var(--accent)" };
   }
 }

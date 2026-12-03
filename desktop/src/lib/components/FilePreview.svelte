@@ -265,7 +265,7 @@
   .err { color: var(--red); max-width: 520px; }
   .imgbox { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; padding: 24px; cursor: zoom-in;
     background: repeating-conic-gradient(color-mix(in srgb, var(--fg) 4%, transparent) 0 25%, transparent 0 50%) 0 0 / 20px 20px; }
-  .imgbox img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; border-radius: 10px; border: 1px solid var(--border);
+  .imgbox img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; border-radius: var(--r-md); border: 1px solid var(--border);
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); }
   .imgbox.full { display: block; overflow: auto; cursor: grab; padding: 0; }
   .imgbox.full:active { cursor: grabbing; }

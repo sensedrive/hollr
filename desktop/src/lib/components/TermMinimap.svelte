@@ -127,7 +127,7 @@
  /* the note's label: a card left of the bar */
   .tip { display: none; position: absolute; right: calc(100% + 8px); top: 50%; translate: 0 -50%; z-index: 10; width: max-content; max-width: 320px;
     padding: 7px 10px; border-radius: 9px; background: var(--side); border: 1px solid color-mix(in srgb, var(--orange) 55%, var(--border));
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); text-align: left; pointer-events: none; }
+    box-shadow: var(--shadow-menu); text-align: left; pointer-events: none; }
   .tip b { display: block; font-size: 12.5px; font-weight: 600; color: var(--fg); white-space: normal; }
   .tip i { display: block; margin-top: 3px; font-size: 11px; font-style: normal; color: var(--dim); }
   .band:hover .tip { display: block; }

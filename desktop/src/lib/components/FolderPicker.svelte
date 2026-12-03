@@ -127,7 +127,7 @@
   .places { display: flex; flex-wrap: wrap; gap: 6px; }
   .places .pill { cursor: pointer; border: none; font: inherit; font-size: 12px; }
   .places .pill:hover { color: var(--accent); }
-  .list { border: 1px solid var(--border); border-radius: 10px; max-height: 36vh; overflow-y: auto; }
+  .list { border: 1px solid var(--border); border-radius: var(--r-md); max-height: 36vh; overflow-y: auto; }
   .item { display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 2px; border-bottom: 1px solid var(--border); min-height: 32px; }
   .item:last-child { border-bottom: none; }
   .item.muted, .item:has(.skeleton) { padding: 8px 12px; }

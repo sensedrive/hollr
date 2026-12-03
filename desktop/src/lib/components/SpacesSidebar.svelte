@@ -1,15 +1,18 @@
 <script lang="ts">
   import { alertAsk } from "$lib/ask.svelte";
-  // Sidebar like herdr's "spaces" list, for every paired server: repos with their branch, worktrees nested
-  // below (├─ / └─, foldable), plain workspaces standalone; spaces and worktrees reorder by dragging (kept on the
-  // server, so the phone shows the same order). One status dot per space from its sessions.
+  // The machine's spaces in the sidebar (Hollr Next): a color bar per space, its name, one dot per busy session;
+  // repos with their worktrees nested below (foldable), plain workspaces standalone; spaces and worktrees reorder
+  // by dragging (kept on the server, so the phone shows the same order). The space you are in lists its sessions
+  // below it (agent badge, title, status dot).
   // A click jumps straight into the session that needs you most; ✕ closes the space in herdr (tabs and agents end).
   // „Verstecken“ (− , drag onto „Versteckt“) takes it off the list on every device – the server keeps it; „Versteckt“
   // at the bottom shows them without bringing them back. 〰 shows where a live call runs. A space whose
   // folder is gone (a worktree removed outside herdr) says so and offers closing.
-  import { onMount, tick, untrack } from "svelte";
+  import { onMount, tick, untrack, type Snippet } from "svelte";
   import { statusLabel, t } from "$lib/i18n";
   import Icon from "./git/Icon.svelte";
+  import AgentBadge from "./AgentBadge.svelte";
+  import { sessionTitle, spaceHue } from "$lib/shellLabels";
   import { allPanes, app, dialogs, findPane, go, lastTabRoute, nav, pollSpaces, refresh, refreshSpaces } from "$lib/store.svelte";
   import ContextMenu from "$lib/views/dashboard/ContextMenu.svelte";
   import { statusRank, type MenuItem } from "$lib/views/dashboard/util";
@@ -27,6 +30,9 @@
   import { shared, showError } from "$lib/shared.svelte";
   import { staleEntries } from "$lib/sharedState";
   import { orderAfterMove } from "$lib/tabOrder";
+
+  /** the Spaces / Chats switch, shown in the caption */
+  let { modeToggle }: { modeToggle?: Snippet } = $props();
 
   const FOLDED = "hollr.sidebar.folded";
   const loadSet = (key: string) => {
@@ -99,6 +105,11 @@
   /** the space's sessions, the one that needs you first */
   const panesOf = (server: string, ws: string) =>
     allPanes(server).filter((r) => r.workspace.id === ws).sort((a, b) => statusRank(a) - statusRank(b));
+  /** the space's sessions in their tab order (the list below the space you are in) */
+  const sessionsOf = (server: string, ws: string) => allPanes(server).filter((r) => r.workspace.id === ws);
+  /** one dot per session that is working, waiting for you or has a new result */
+  const busyDots = (server: string, ws: string) =>
+    sessionsOf(server, ws).map((r) => dotStatus(server, r.pane)).filter((s) => s === "working" || s === "blocked" || s === "done").slice(0, 5);
 
   /** live status from the sessions (fresher than the space list), else what the server reported */
   function statusOf(server: string, sp: FullSpace): string {
@@ -136,6 +147,9 @@
     }
     return "";
   });
+  /** the space's own page is open (its row is selected, not one of its sessions) */
+  const spacePage = $derived(nav.route.view === "space" ? `${nav.route.server}|${nav.route.ws}` : "");
+  const currentPane = $derived(nav.route.view === "agent" ? nav.route.pane : "");
 
   // one click waits a moment, so a double click can open the space itself instead
   let clickTimer: ReturnType<typeof setTimeout> | undefined;
@@ -291,7 +305,7 @@
     const r = nav.route;
     const showing = (r.view === "space" && r.server === server && r.ws === id)
       || (r.view === "agent" && r.server === server && findPane(server, r.pane)?.workspace.id === id);
-    if (showing) go({ view: "dashboard" });
+    if (showing) go({ view: "inbox" });
   }
 
   async function ejectFromList(server: string, sp: FullSpace) {
@@ -377,17 +391,27 @@
   });
 </script>
 
+<div class="cap">
+  <span class="cap-l">{t("Spaces")}</span>
+  {@render modeToggle?.()}
+  <button class="cap-add" disabled={!currentServer() || adding} title={t("Neuer Space")} aria-label={t("Neuer Space")} onclick={() => void newMain()}>
+    <Icon name={adding ? "loader" : "plus"} size={13} spin={adding} /></button>
+</div>
+{#if addErr}<div class="adderr">{addErr}</div>{/if}
+
 <div class="tree" data-drop="spaces">
   {#each sections as sec (sec.server.id)}
     {#if app.errors[sec.server.id]}
-      <!-- the server's switcher above shows which one; here only what is wrong with it -->
+      <!-- the machine switcher above shows which one; here only what is wrong with it -->
       <button class="note" title={t("Server-Info")} onclick={() => go({ view: "serverinfo", server: sec.server.id })}>
         <span class="nhead"><Icon name="offline" size={14} />{t("Keine Verbindung zu {server}", { server: sec.server.label })}</span>
         <span class="ntext">{app.errors[sec.server.id]}</span>
       </button>
     {/if}
     {#if !sec.loaded}
-      {#each [110, 80, 130] as w}<div class="skeleton" style="height:12px; width:{w}px; margin:10px 0 10px 29px"></div>{/each}
+      {#each [110, 80, 130] as w}<div class="skeleton" style="height:12px; width:{w}px; margin:9px 0 9px 22px"></div>{/each}
+    {:else if !sec.groups.length && !app.errors[sec.server.id]}
+      <div class="none">{t("Noch keine Spaces.")}</div>
     {/if}
     <div class="spaces" class:stale={!!app.errors[sec.server.id]} use:sortable={{ axis: "y", attr: "sort-group", onMove: (id, before) => reorderGroups(sec.server.id, id, before), dropOn: "[data-drop=hidden]", onDropOn: (id) => void hideSpace(sec.server.id, id) }}>
     {#each sec.groups as g (g.key)}
@@ -395,31 +419,54 @@
       {@const fkey = `${sec.server.id}|${repo.id}`}
       {@const trees = sortTrees(sec.server.id, repo.id, g.spaces.slice(1))}
       {@const open_ = !folded.has(fkey)}
+      {@const hue = spaceHue(repo.label)}
       <div class="grp" data-sort-group={repo.id} use:sortable={{ axis: "y", onMove: reorder, dropOn: "[data-drop=hidden]", onDropOn: (id) => void hideSpace(sec.server.id, id) }}>
       {#each open_ ? [repo, ...trees] : [repo] as sp, i (sp.id)}
         {@const st = statusOf(sec.server.id, sp)}
         {@const nested = i > 0}
-        {@const busy = st === "working" || st === "blocked" || st === "done"}
-        <div class="srow" class:sel={currentWs === `${sec.server.id}|${sp.id}`} class:nested class:pending={!!pendingOf(sec.server.id, sp.id)} data-sort-id={nested ? sp.id : undefined}>
+        {@const key = `${sec.server.id}|${sp.id}`}
+        {@const here = currentWs === key}
+        {@const dots = busyDots(sec.server.id, sp.id)}
+        <div class="srow" class:sel={spacePage === key} class:here class:nested class:pending={!!pendingOf(sec.server.id, sp.id)} data-sort-id={nested ? sp.id : undefined}>
           <button class="item" onclick={() => onRowClick(sec.server.id, sp)} ondblclick={() => onRowDblClick(sec.server.id, sp)}
             oncontextmenu={(e) => rowMenu(e, sec.server.id, sp)}
             title={[sp.label, sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
-            <span class="dotbox">{#if pendingOf(sec.server.id, sp.id)}<span class="spin" title={pendingOf(sec.server.id, sp.id)}></span>{:else if busy}<span class="dot {st}"></span>{/if}</span>
+            {#if pendingOf(sec.server.id, sp.id)}<span class="spin" title={pendingOf(sec.server.id, sp.id)}></span>
+            {:else}<span class="hue" style:background={hue}></span>{/if}
             <span class="name ellipsis" class:gone={sp.missing}>{sp.label}</span>
             {#if sp.missing}<span class="lost" title={t("Der Ordner dieses Spaces fehlt.")}>{t("Ordner fehlt")}</span>{/if}
             {#if !nested && sp.git}
               <span class="stats" title={statsTitle(sp.git)}>{#if sp.git.dirty > 0}<span>*{sp.git.dirty}</span>{/if}{#if sp.git.ahead > 0}<span>↑{sp.git.ahead}</span>{/if}{#if sp.git.behind > 0}<span>↓{sp.git.behind}</span>{/if}</span>
             {/if}
             <LiveMark server={sec.server.id} ws={sp.id} />
+            <span class="dots">
+              {#each dots as d, j (j)}<span class="dot {d}"></span>{/each}
+              {#if !dots.length && (st === "working" || st === "blocked" || st === "done")}<span class="dot {st}"></span>{/if}
+            </span>
           </button>
           {#if !nested && trees.length}
-            <button class="fold" data-sort-ignore title={open_ ? t("Worktrees einklappen") : t("Worktrees zeigen")} aria-label={open_ ? t("Worktrees einklappen") : t("Worktrees zeigen")}
+            <button class="fold" class:shut={!open_} data-sort-ignore title={open_ ? t("Worktrees einklappen") : t("Worktrees zeigen")} aria-label={open_ ? t("Worktrees einklappen") : t("Worktrees zeigen")}
               aria-expanded={open_} onclick={() => (folded = toggle(folded, FOLDED, fkey, open_))}>
-              <Icon name={open_ ? "chevronD" : "chevronR"} size={13} />{#if !open_}<span>{trees.length}</span>{/if}</button>
+              <Icon name={open_ ? "chevronD" : "chevronR"} size={12} />{#if !open_}<span>{trees.length}</span>{/if}</button>
           {/if}
           <button class="hide" data-sort-ignore title={t("Verstecken – läuft weiter")} aria-label={t("Verstecken")}
             onclick={() => void hideSpace(sec.server.id, sp.id)}><Icon name="minus" size={12} /></button>
         </div>
+        {#if here}
+          <div class="sessions" class:nested data-sort-ignore>
+            {#each sessionsOf(sec.server.id, sp.id) as r (r.pane.pane)}
+              {@const ds = dotStatus(sec.server.id, r.pane)}
+              {@const name = sessionTitle(r.tab, r.pane, t("Terminal"))}
+              <button class="sess" class:sel={currentPane === r.pane.pane} title={[name, statusLabel(ds)].join(" · ")}
+                onclick={() => go({ view: "agent", server: sec.server.id, pane: r.pane.pane })}>
+                <AgentBadge agent={r.pane.agent} size={18} />
+                <span class="sname ellipsis">{name}</span>
+                <LiveMark server={sec.server.id} pane={r.pane.pane} />
+                {#if ds === "working" || ds === "blocked" || ds === "done"}<span class="dot {ds}"></span>{/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
       {/each}
       </div>
     {/each}
@@ -427,86 +474,84 @@
   {/each}
 </div>
 
-<!-- pinned to the sidebar's bottom edge: „Neuer Space“, then below a line Hollr's own spaces and the hidden ones; a
-     space dragged onto „Versteckt“ is hidden, one dragged up from it comes back -->
+<!-- Hollr's own spaces and the hidden ones below the list; a space dragged onto „Versteckt“ is hidden, one dragged up
+     from it comes back -->
 <div class="foot">
-  <button class="addspace" disabled={!currentServer() || adding} onclick={() => void newMain()}>
-    <Icon name="plus" size={14} /> {t("Neuer Space")}
-  </button>
-  {#if addErr}<div class="adderr">{addErr}</div>{/if}
-  <div class="groups">
-    {#if hollrCount}
-      {@const server = currentServer()}
-      <div class="hollr-box">
-        <button class="hidden-head" onclick={toggleHollr} aria-expanded={hollrOpen}
-          title={t("Spaces, die Hollr für Sandcastle-Läufe und Grills geöffnet hat")}>
-          <Icon name={hollrOpen ? "chevronD" : "chevronR"} size={12} />
-          <span>{t("Sandcastle & Grills")}</span>
-          <span class="hcount">{hollrCount}</span>
-        </button>
-        {#if hollrOpen}
-          {#each HOLLR_SECTIONS.filter((s) => hollrBy[s].length) as section (section)}
-            <button class="sec-head" onclick={() => toggleSection(section)} aria-expanded={sectionOpen(section)}>
-              <Icon name={sectionOpen(section) ? "chevronD" : "chevronR"} size={10} />
-              <span>{t(SECTION_LABEL[section])}</span>
-              <span class="sec-count">{hollrBy[section].length}</span>
-            </button>
-            {#if sectionOpen(section)}
-              {#each hollrBy[section] as e (e.key)}
-                {@const st = entryStatus(server, e)}
-                {@const pending = e.spaces.map((s) => pendingOf(server, s.id)).find(Boolean)}
-                <div class="srow" class:sel={e.spaces.some((s) => currentWs === `${server}|${s.id}`)} class:pending={!!pending}>
-                  <button class="item" onclick={() => open(server, e.primary)} oncontextmenu={(ev) => rowMenu(ev, server, e.primary, entryMenu(server, e))}
-                    title={[e.name, e.pr ? `PR #${e.pr.n}${e.pr.title ? ` – ${e.pr.title}` : ""}` : "", statusLabel(st), e.primary.root].filter(Boolean).join(" · ")}>
-                    <span class="dotbox">{#if pending}<span class="spin" title={pending}></span>{:else if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
-                    {#if e.kind === "grill"}<span class="kind" title={t("Grill")}>🔥</span>{/if}
-                    <span class="name ellipsis">{e.name}</span>
-                    {#each e.spaces as s (s.id)}<LiveMark server={server} ws={s.id} />{/each}
-                  </button>
-                  {#if e.pr}
-                    {@const pr = e.pr}
-                    <button class="prlink" title={t("Pull Request #{n} auf GitHub öffnen", { n: pr.n })} aria-label={t("Pull Request #{n} öffnen", { n: pr.n })}
-                      onclick={() => openPr(pr.url)}><Icon name="pr" size={12} /></button>
-                  {/if}
-                  <button class="hide" title={t("Verstecken – läuft weiter")} aria-label={t("Verstecken")}
-                    onclick={() => { for (const s of e.spaces) void hideSpace(server, s.id); }}><Icon name="minus" size={12} /></button>
-                </div>
-              {/each}
-            {/if}
-          {/each}
-        {/if}
-      </div>
-    {/if}
-    <div class="hidden-box" data-drop="hidden" class:empty={!hiddenList.length}>
-      <button class="hidden-head" onclick={toggleHidden} aria-expanded={hiddenOpen}
-        title={hiddenOpen ? t("Versteckte Spaces zuklappen – sie bleiben versteckt") : t("Versteckte Spaces zeigen – sie bleiben versteckt")}>
-        <Icon name={hiddenOpen ? "chevronD" : "chevronR"} size={12} />
-        <span>{t("Versteckt")}</span>
-        {#if hiddenList.length}<span class="hcount">{hiddenList.length}</span>{/if}
+  {#if hollrCount}
+    {@const server = currentServer()}
+    <div class="hollr-box">
+      <button class="cap cap-btn" onclick={toggleHollr} aria-expanded={hollrOpen}
+        title={t("Spaces, die Hollr für Sandcastle-Läufe und Grills geöffnet hat")}>
+        <span class="cap-l">{t("Sandcastle & Grills")}</span>
+        <span class="hcount">{hollrCount}</span>
+        <Icon name={hollrOpen ? "chevronD" : "chevronR"} size={12} />
       </button>
-      {#if hiddenOpen}
-        {#if hiddenList.length}
-          <div class="hidden-list" use:sortable={{ axis: "y", attr: "hidden-id", dropOn: "[data-drop=spaces]", onDropOn: (id) => void unhideSpace(currentServer(), id) }}>
-            {#each hiddenList as sp (sp.id)}
-              {@const st = statusOf(currentServer(), sp)}
-              <div class="srow hrow" class:sel={currentWs === `${currentServer()}|${sp.id}`} class:pending={!!pendingOf(currentServer(), sp.id)} data-hidden-id={sp.id}>
-                <button class="item" onclick={() => open(currentServer(), sp)} oncontextmenu={(e) => hiddenMenu(e, currentServer(), sp)}
-                  title={[sp.label, sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
-                  <span class="dotbox">{#if pendingOf(currentServer(), sp.id)}<span class="spin" title={pendingOf(currentServer(), sp.id)}></span>{:else if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
-                  <span class="name ellipsis">{sp.label}</span>
+      {#if hollrOpen}
+        {#each HOLLR_SECTIONS.filter((s) => hollrBy[s].length) as section (section)}
+          <button class="sec-head" onclick={() => toggleSection(section)} aria-expanded={sectionOpen(section)}>
+            <Icon name={sectionOpen(section) ? "chevronD" : "chevronR"} size={10} />
+            <span>{t(SECTION_LABEL[section])}</span>
+            <span class="sec-count">{hollrBy[section].length}</span>
+          </button>
+          {#if sectionOpen(section)}
+            {#each hollrBy[section] as e (e.key)}
+              {@const st = entryStatus(server, e)}
+              {@const pending = e.spaces.map((s) => pendingOf(server, s.id)).find(Boolean)}
+              <div class="srow" class:here={e.spaces.some((s) => currentWs === `${server}|${s.id}`)} class:pending={!!pending}>
+                <button class="item" onclick={() => open(server, e.primary)} oncontextmenu={(ev) => rowMenu(ev, server, e.primary, entryMenu(server, e))}
+                  title={[e.name, e.pr ? `PR #${e.pr.n}${e.pr.title ? ` – ${e.pr.title}` : ""}` : "", statusLabel(st), e.primary.root].filter(Boolean).join(" · ")}>
+                  {#if pending}<span class="spin" title={pending}></span>
+                  {:else if e.kind === "grill"}<span class="kind" title={t("Grill")}>🔥</span>
+                  {:else}<span class="kind"><Icon name="castle" size={13} /></span>{/if}
+                  <span class="name ellipsis">{e.name}</span>
+                  {#each e.spaces as s (s.id)}<LiveMark server={server} ws={s.id} />{/each}
+                  <span class="dots">{#if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
                 </button>
-                <button class="hact back" data-sort-ignore title={t("Zurückholen – wieder in der Liste oben")} aria-label={t("Zurückholen")}
-                  onclick={() => void unhideSpace(currentServer(), sp.id)}><Icon name="up" size={12} /></button>
-                <button class="hact end" data-sort-ignore title={t("Space beenden – Tabs und Agenten enden")} aria-label={t("Space beenden")}
-                  onclick={() => void ejectFromList(currentServer(), sp)}><Icon name="x" size={12} /></button>
+                {#if e.pr}
+                  {@const pr = e.pr}
+                  <button class="prlink" title={t("Pull Request #{n} auf GitHub öffnen", { n: pr.n })} aria-label={t("Pull Request #{n} öffnen", { n: pr.n })}
+                    onclick={() => openPr(pr.url)}><Icon name="pr" size={12} /></button>
+                {/if}
+                <button class="hide" title={t("Verstecken – läuft weiter")} aria-label={t("Verstecken")}
+                  onclick={() => { for (const s of e.spaces) void hideSpace(server, s.id); }}><Icon name="minus" size={12} /></button>
               </div>
             {/each}
-          </div>
-        {:else}
-          <div class="hidden-none">{t("Nichts versteckt. Einen Space hierher ziehen versteckt ihn.")}</div>
-        {/if}
+          {/if}
+        {/each}
       {/if}
     </div>
+  {/if}
+  <div class="hidden-box" data-drop="hidden" class:empty={!hiddenList.length}>
+    <button class="cap cap-btn" onclick={toggleHidden} aria-expanded={hiddenOpen}
+      title={hiddenOpen ? t("Versteckte Spaces zuklappen – sie bleiben versteckt") : t("Versteckte Spaces zeigen – sie bleiben versteckt")}>
+      <span class="cap-l">{t("Versteckt")}</span>
+      {#if hiddenList.length}<span class="hcount">{hiddenList.length}</span>{/if}
+      <Icon name={hiddenOpen ? "chevronD" : "chevronR"} size={12} />
+    </button>
+    {#if hiddenOpen}
+      {#if hiddenList.length}
+        <div class="hidden-list" use:sortable={{ axis: "y", attr: "hidden-id", dropOn: "[data-drop=spaces]", onDropOn: (id) => void unhideSpace(currentServer(), id) }}>
+          {#each hiddenList as sp (sp.id)}
+            {@const st = statusOf(currentServer(), sp)}
+            <div class="srow hrow" class:here={currentWs === `${currentServer()}|${sp.id}`} class:pending={!!pendingOf(currentServer(), sp.id)} data-hidden-id={sp.id}>
+              <button class="item" onclick={() => open(currentServer(), sp)} oncontextmenu={(e) => hiddenMenu(e, currentServer(), sp)}
+                title={[sp.label, sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
+                {#if pendingOf(currentServer(), sp.id)}<span class="spin" title={pendingOf(currentServer(), sp.id)}></span>
+                {:else}<span class="hue dim" style:background={spaceHue(sp.label)}></span>{/if}
+                <span class="name ellipsis">{sp.label}</span>
+                <span class="dots">{#if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
+              </button>
+              <button class="hact back" data-sort-ignore title={t("Zurückholen – wieder in der Liste oben")} aria-label={t("Zurückholen")}
+                onclick={() => void unhideSpace(currentServer(), sp.id)}><Icon name="up" size={12} /></button>
+              <button class="hact end" data-sort-ignore title={t("Space beenden – Tabs und Agenten enden")} aria-label={t("Space beenden")}
+                onclick={() => void ejectFromList(currentServer(), sp)}><Icon name="x" size={12} /></button>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="none">{t("Nichts versteckt. Einen Space hierher ziehen versteckt ihn.")}</div>
+      {/if}
+    {/if}
   </div>
 </div>
 
@@ -555,106 +600,125 @@
 {/if}
 
 <style>
+  /* section caption (Hollr Next): SPACES · the Spaces/Chats switch · ＋ */
+  .cap { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 10px; margin-top: 2px;
+    color: var(--dim); font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; }
+  .cap-l { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cap-btn { cursor: pointer; width: 100%; }
+  .cap-btn:hover, .cap-btn:focus-visible { color: var(--muted); }
+  .cap-btn:focus-visible { outline: 2px solid var(--accent); border-radius: 6px; }
+  .cap-add { all: unset; cursor: pointer; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--dim); }
+  .cap-add:hover:not(:disabled) { color: var(--fg); background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); }
+  .cap-add:disabled { opacity: .5; cursor: default; }
+  .cap-add:focus-visible { outline: 2px solid var(--accent); }
+  .hcount { font: 500 11px var(--mono); letter-spacing: 0; text-transform: none; color: var(--muted); }
+  .adderr { margin: 0 10px 4px; font-size: 12px; color: var(--orange); }
+  .none { padding: 4px 10px 6px; font-size: 12px; color: var(--dim); }
+
   /* minmax(0, 1fr): a long space name ellipsizes instead of widening the column past the sidebar */
-  .tree { font-size: 13.5px; padding: 0 0 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .spaces { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+  .tree { padding: 0 0 6px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .spaces { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .spaces.stale { opacity: .55; }
-  .note { all: unset; cursor: pointer; box-sizing: border-box; display: grid; gap: 4px; padding: 10px 12px; border-radius: 8px;
-    background: var(--card); border: 1px solid var(--border); }
+  .note { all: unset; cursor: pointer; box-sizing: border-box; display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--r-row, 12px);
+    background: var(--card); box-shadow: 0 0 0 1px color-mix(in srgb, var(--orange) 30%, transparent); }
   .note:focus-visible { outline: 2px solid var(--accent); }
   .nhead { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--orange); }
   .ntext { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
-  .grp { position: relative; }
-  .srow { position: relative; border-radius: 8px; }
+  .grp { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .srow { position: relative; border-radius: var(--r-md, 10px); }
   .srow[data-sort-id], .grp > .srow:first-child { cursor: grab; }
-  .srow:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
-  .srow.sel { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-  .srow.sel .name { font-weight: 600; color: var(--fg); }
-  .item { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; width: 100%;
-    padding: 6px 48px 6px 10px; min-width: 0; }
-  .item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
-  .nested .item { padding: 4px 48px 4px 29px; font-size: 13px; }
-  .nested .name { color: var(--muted); }
-  .dotbox { width: 9px; display: grid; place-items: center; flex: none; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .srow:hover { background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); }
+  .srow.sel { background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); }
+  .item { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 9px; width: 100%; height: 30px;
+    padding: 0 10px; min-width: 0; font-size: 13px; }
+  .item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-md, 10px); }
+  .nested .item { height: 28px; padding-left: 22px; font-size: 12.5px; }
+  .hue { width: 3px; height: 14px; border-radius: 2px; flex: none; }
+  .nested .hue, .hue.dim { opacity: .5; height: 12px; }
+  .name { color: var(--fg); min-width: 0; flex: 0 1 auto; font-weight: 550; }
+  .nested .name { color: var(--muted); font-weight: 500; }
+  .srow.here > .item .name, .srow.sel > .item .name { color: var(--fg); }
+  .name.gone { color: var(--dim); text-decoration: line-through; }
+  .lost { flex: none; font-size: 11px; color: var(--orange); }
+  /* git counts: there while you hover or are in the space (all three in the tooltip) */
+  .stats { display: none; gap: 5px; flex: none; font: 10.5px var(--mono); color: var(--dim); }
+  .srow:hover .stats, .srow.here .stats, .srow.sel .stats { display: flex; }
+  .dots { margin-left: auto; display: inline-flex; gap: 4px; flex: none; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
   .dot.working { background: var(--purple); animation: pulse 1.6s ease-in-out infinite; }
   .dot.blocked { background: var(--orange); }
   .dot.done { background: var(--accent); }
   @keyframes pulse { 50% { opacity: .35; } }
   @media (prefers-reduced-motion: reduce) { .dot.working { animation: none; } }
+  /* the buttons at the right edge cover the dots while the row is hovered */
+  .srow:hover .dots, .srow:focus-within .dots { visibility: hidden; }
+  .srow:has(.fold.shut) .dots { margin-right: 30px; }
   /* a close or worktree removal running in the background (pending.svelte.ts) */
   .srow.pending .name { opacity: .55; }
-  .spin { width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%; flex: none;
+  .spin { width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%; flex: none; margin: 0 -3px;
     border: 1.5px solid color-mix(in srgb, var(--fg) 22%, transparent); border-top-color: var(--accent); animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .name { color: var(--fg); min-width: 0; }
-  .name.gone { color: var(--dim); text-decoration: line-through; }
-  .lost { flex: none; font-size: 11px; color: var(--orange); }
-  .stats { margin-left: auto; display: flex; gap: 6px; flex: none; font: 11.5px var(--mono); color: var(--dim); }
   .fold, .hide { all: unset; cursor: pointer; position: absolute; top: 50%; translate: 0 -50%; height: 22px; display: flex; align-items: center; gap: 2px;
-    justify-content: center; border-radius: 5px; color: var(--dim); font-size: 11px; }
-  .fold { right: 26px; padding: 0 4px; }
+    justify-content: center; border-radius: 6px; color: var(--dim); font-size: 11px; }
+  .fold { right: 28px; padding: 0 4px; opacity: 0; }
+  .fold.shut { opacity: 1; right: 6px; }
+  .srow:hover .fold, .srow:focus-within .fold { opacity: 1; }
+  .srow:hover .fold.shut, .srow:focus-within .fold.shut { right: 28px; }
   .hide { right: 4px; width: 22px; opacity: 0; }
   .srow:hover .hide, .srow:focus-within .hide { opacity: 1; }
   .hide:hover, .fold:hover { background: var(--border); color: var(--fg); }
-  .hide:focus-visible, .fold:focus-visible { outline: 2px solid var(--accent); }
-  .prlink { all: unset; cursor: pointer; position: absolute; top: 50%; right: 26px; translate: 0 -50%; width: 22px; height: 22px;
-    display: grid; place-items: center; border-radius: 5px; color: var(--dim); opacity: 0; }
+  .hide:focus-visible, .fold:focus-visible { outline: 2px solid var(--accent); opacity: 1; }
+
+  /* the sessions of the space you are in */
+  .sessions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; cursor: default; }
+  .sess { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px 0 22px;
+    border-radius: var(--r-md, 10px); font-size: 12px; color: var(--muted); min-width: 0; }
+  .sessions.nested .sess { padding-left: 34px; }
+  .sess:hover { background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); color: var(--fg); }
+  .sess.sel { background: var(--accent-soft, color-mix(in srgb, var(--accent) 15%, transparent)); color: var(--fg); }
+  .sess:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .sname { flex: 1; min-width: 0; }
+
+  .prlink { all: unset; cursor: pointer; position: absolute; top: 50%; right: 28px; translate: 0 -50%; width: 22px; height: 22px;
+    display: grid; place-items: center; border-radius: 6px; color: var(--dim); opacity: 0; }
   .srow:hover .prlink, .prlink:focus-visible { opacity: 1; }
   .prlink:hover { background: var(--border); color: var(--fg); }
   .prlink:focus-visible { outline: 2px solid var(--accent); }
   .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* data-drop-over: set by sortable while a space hangs over the other list */
   .tree:global([data-drop-over]) { outline: 2px dashed color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; border-radius: 8px; }
-  /* the sidebar's list scrolls; this stays at its bottom edge (Shell's .list is a column) */
-  .foot { margin: auto -8px -4px; position: sticky; bottom: -4px; z-index: 2; padding: 6px 8px 6px; background: var(--side);
-    font-size: 13px; display: grid; grid-template-columns: minmax(0, 1fr); }
-  .groups { margin: 0 -8px; padding: 4px 8px 0; border-top: 1px solid var(--border); display: grid;
-    grid-template-columns: minmax(0, 1fr); gap: 2px; }
-  .hidden-box { border-radius: 6px; }
+  .foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .hidden-box { border-radius: var(--r-md, 10px); }
   .hidden-box:global([data-drop-over]) { background: color-mix(in srgb, var(--accent) 12%, var(--side)); }
-  .hidden-head { all: unset; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px;
-    font-size: 12px; color: var(--dim); }
-  .hidden-box.empty .hidden-head { opacity: .7; }
-  .hidden-head:hover, .hidden-head:focus-visible { color: var(--fg); }
-  .hidden-head:focus-visible { outline: 2px solid var(--accent); }
-  .hcount { font: 11px var(--mono); padding: 0 5px; border-radius: 99px; background: color-mix(in srgb, var(--fg) 8%, transparent); }
-  /* spaces Hollr opened for runs and grills, in the footer above the hidden ones */
-  .hollr-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; max-height: 30vh; overflow-y: auto; }
+  .hidden-box.empty .cap { opacity: .7; }
+  /* spaces Hollr opened for runs and grills */
+  .hollr-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
   /* Läuft / PR offen / Erledigt / Ältere Sitzungen inside „Sandcastle & Grills“ */
-  .sec-head { all: unset; cursor: pointer; display: flex; align-items: center; gap: 5px; padding: 5px 10px 1px 22px;
-    font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--dim); }
+  .sec-head { all: unset; cursor: pointer; display: flex; align-items: center; gap: 5px; padding: 4px 10px 1px 12px;
+    font-size: 11px; font-weight: 500; color: var(--dim); }
   .sec-head:hover, .sec-head:focus-visible { color: var(--fg); }
   .sec-head:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
-  .sec-count { font: 10.5px var(--mono); font-weight: 400; }
-  .kind { font-size: 11px; flex: none; margin-right: -4px; }
-  /* the footer's rows read alike, quieter than the user's own spaces above */
-  .foot .name { color: var(--muted); }
-  .foot .sel .name { color: var(--fg); }
-  .hidden-list { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; max-height: 40vh; overflow-y: auto; }
+  .sec-count { font: 10.5px var(--mono); }
+  .kind { font-size: 11px; flex: none; width: 13px; display: grid; place-items: center; color: var(--dim); margin-left: -3px; }
+  /* the lists below read quieter than the user's own spaces above */
+  .foot .name { color: var(--muted); font-weight: 500; }
+  .foot .here .name { color: var(--fg); }
+  .hidden-list { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .hrow { cursor: grab; }
-  .hrow .item { padding-right: 52px; }
-  .hrow .name { color: var(--muted); }
   .hact { all: unset; cursor: pointer; position: absolute; top: 50%; translate: 0 -50%; width: 22px; height: 22px; display: grid;
-    place-items: center; border-radius: 5px; color: var(--dim); opacity: 0; }
-  .hact.back { right: 26px; }
+    place-items: center; border-radius: 6px; color: var(--dim); opacity: 0; }
+  .hact.back { right: 28px; }
   .hact.end { right: 4px; }
   .hrow:hover .hact, .hrow:focus-within .hact { opacity: 1; }
   .hact:hover { background: var(--border); color: var(--fg); }
   .hact.end:hover { color: var(--red, var(--orange)); }
   .hact:focus-visible { outline: 2px solid var(--accent); opacity: 1; }
-  .hidden-none { padding: 4px 10px 6px; font-size: 12px; color: var(--dim); }
-  .addspace { all: unset; cursor: pointer; display: flex; align-items: center; gap: 8px; margin: 0 2px 6px;
-    padding: 6px 10px; border-radius: 8px; font-size: 13px; color: var(--muted); }
-  .addspace:hover, .addspace:focus-visible { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
-  .addspace:disabled { opacity: .5; cursor: default; }
-  .adderr { margin: -2px 12px 6px; font-size: 12px; color: var(--orange); }
   .wt-back { all: unset; position: fixed; inset: 0; z-index: 40; }
-  .wt { position: fixed; z-index: 41; width: 280px; display: grid; gap: 6px; padding: 10px; border-radius: 10px;
-    background: var(--card); border: 1px solid var(--border); box-shadow: 0 12px 40px color-mix(in srgb, #000 35%, transparent); }
+  .wt { position: fixed; z-index: 41; width: 280px; display: grid; gap: 6px; padding: 10px; border-radius: var(--r-row, 12px);
+    background: var(--elevated, var(--card)); border: 1px solid var(--border); box-shadow: var(--shadow-menu, 0 12px 40px color-mix(in srgb, #000 35%, transparent)); }
   .wt-h { display: flex; gap: 8px; align-items: baseline; font-size: 12px; font-weight: 600; }
   .wt-h span { font-weight: 400; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .wt input { width: 100%; box-sizing: border-box; font: 13px var(--mono); padding: 6px 8px; border-radius: 7px;
+  .wt input { width: 100%; box-sizing: border-box; font: 13px var(--mono); padding: 6px 8px; border-radius: var(--r-sm, 8px);
     border: 1px solid var(--border); background: var(--bg); color: var(--fg); }
   .wt input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .wt-err { font-size: 12px; color: var(--orange); }
