@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 115,
+    version: "0.65.2",
+    date: "03.12.2026",
+    items: [
+      { icon: "🩹", text: "Behoben: Beim Beenden und beim Neustart nach einem Update meldete macOS oft „Hollr Desktop wurde unerwartet beendet“. Das geladene Diktat-Modell wird jetzt vorher freigegeben." },
+      { icon: "🧭", text: "Springst du zu einer Sitzung, öffnet sich links der passende Reiter (Spaces, Chats oder Läufe & Grills), der Abschnitt klappt auf und der Eintrag ist markiert." },
+    ],
+  },
+  {
     build: 114,
     version: "0.65.1",
     date: "03.12.2026",

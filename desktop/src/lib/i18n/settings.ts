@@ -193,6 +193,10 @@ export default {
     "Context next to the session: a Sandcastle session shows ticket, PR with failed checks, test server, run and grill steps on the right – with jumps to the PR, run plan and ticket.",
   "Dateivorschau: HTML-Dateien erscheinen als Seite (ohne Skripte, umschaltbar auf den Quelltext), PDFs Seite für Seite mit Zoom. PDFs brauchen Hollr 0.64 auf dem Server.":
     "File preview: HTML files show as a page (without scripts, switchable to the source), PDFs page by page with zoom. PDFs need Hollr 0.64 on the server.",
+  "Behoben: Beim Beenden und beim Neustart nach einem Update meldete macOS oft „Hollr Desktop wurde unerwartet beendet“. Das geladene Diktat-Modell wird jetzt vorher freigegeben.":
+    "Fixed: on quit and on the restart after an update macOS often reported “Hollr Desktop quit unexpectedly”. The loaded dictation model is now freed first.",
+  "Springst du zu einer Sitzung, öffnet sich links der passende Reiter (Spaces, Chats oder Läufe & Grills), der Abschnitt klappt auf und der Eintrag ist markiert.":
+    "When you jump to a session, the sidebar opens the matching tab (Spaces, Chats or Runs & Grills), unfolds the section and marks the entry.",
   "Worktrees & Speicher: alle Worktrees eines Rechners – von herdr, Sandcastle, orca, buzz oder von Hand – mit ihrer Größe, dem freien Platz und den Build-Ordnern der Repos. „Aufräumbar“ zeigt, was gemergt und sauber ist; entfernt wird nur auf deinen Klick. Braucht Hollr 0.65.1 auf dem Server.":
     "Worktrees & storage: every worktree on a machine – from herdr, Sandcastle, orca, buzz or by hand – with its size, the free space and the repos' build folders. “Clean-up” shows what is merged and clean; nothing is removed unless you click. Needs Hollr 0.65.1 on the server.",
   "Spaces: der Branch steht dezent hinter Worktrees, hinter Sitzungen in einem anderen Checkout und hinter Spaces, die nicht auf main stehen.":
