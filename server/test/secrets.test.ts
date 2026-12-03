@@ -6,6 +6,9 @@ import { type GhRun, jiraCredentials, secrets, sessionEnv } from "../src/secrets
 
 let dir: string;
 let file: string;
+// the run's own secrets file (preload.ts): put back after each test – deleting it would let later test files
+// fall back to the machine's real ~/.config/hollr/secrets.json
+const preloaded = process.env.HOLLR_SECRETS_FILE;
 const calls: { url: string; auth: string }[] = [];
 const answer =
   (status: number, body: unknown = {}) =>
@@ -28,7 +31,8 @@ beforeEach(() => {
   calls.length = 0;
 });
 afterEach(() => {
-  delete process.env.HOLLR_SECRETS_FILE;
+  if (preloaded === undefined) delete process.env.HOLLR_SECRETS_FILE;
+  else process.env.HOLLR_SECRETS_FILE = preloaded;
   rmSync(dir, { recursive: true, force: true });
 });
 

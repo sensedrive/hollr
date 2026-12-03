@@ -17,14 +17,20 @@ import type { Agent } from "../src/herdr";
 import { handoffPrompt, summaryMessage } from "../src/summarize";
 
 let dir: string;
+// the run's own secrets file (preload.ts): restored after each test
+const secretsFile = Bun.env.HOLLR_SECRETS_FILE;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "hollr-fork-"));
-  // never the real ~/.config/hollr/forks.json
+  // never the real ~/.config/hollr/forks.json, nor its secrets.json: a stored JIRA access would join the herdr
+  // calls these tests compare as `--env` arguments
   Bun.env.HOLLR_FORKS_FILE = join(dir, "forks.json");
+  Bun.env.HOLLR_SECRETS_FILE = join(dir, "secrets.json");
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
   delete Bun.env.HOLLR_FORKS_FILE;
+  if (secretsFile === undefined) delete Bun.env.HOLLR_SECRETS_FILE;
+  else Bun.env.HOLLR_SECRETS_FILE = secretsFile;
 });
 
 const PARENT = "01a18d0d-a0b6-75f5-94ce-39f687e6424e";
