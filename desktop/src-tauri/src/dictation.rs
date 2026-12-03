@@ -401,6 +401,19 @@ impl Dictation {
         }
         self.loaded.get(&file)
     }
+
+    /// Before the app exits: ends a running dictation and frees the kept model. ggml's Metal backend aborts in its
+    /// exit-time destructor while a Whisper context is still alive (the „unerwartet beendet“ report on quit and on
+    /// update restarts) – and a chat opened once keeps one loaded (`dictation_prewarm`).
+    pub async fn shutdown(&self) {
+        if let Some(active) = self.current.lock().await.take() {
+            active.cancel.store(true, Ordering::Relaxed);
+            active.stop.store(true, Ordering::Relaxed);
+            // the recogniser holds the context until it returns
+            let _ = tokio::time::timeout(Duration::from_secs(3), active.done).await;
+        }
+        *self.loaded.0.lock().unwrap() = None;
+    }
 }
 
 fn err(e: anyhow::Error) -> String {
