@@ -4,13 +4,14 @@
   (the HTML is authoritative; Hollr tokens map to the plugin's variables: `--color-surface` = `--bg`,
   `--color-sidebar` = `--side`, `--color-surface-raised` = `--card`, `--color-field` = `--raised`, `--color-ink*` =
   `--fg`/`--muted`/`--dim`, `--color-brand` = `--accent`):
-  - `sandcastle-neu`, `-neu-2`, `-neu-iphone`: Laufplan and its Story-Details
+  - `sandcastle-neu`, `-neu-2`, `-neu-3`, `-neu-iphone`: Laufplan and its Story-Details
   - `sandcastle-tickets`, `-tickets-2`: Tickets view (board, filter, cards, card menu)
   - `sandcastle-details`, `-details-2`: Ticket-Details and Issue-Details side panels (sheets on the iPhone)
   - `sandcastle-laeufe`, `-laeufe-2`, `-laeufe-iphone`: Läufe und Logs
   - `sandcastle-versionen`: Versionen
   Every visible change goes into these pages first, then into `ui/` to match the frames. Logic without a visual
   effect may be built in parallel.
+  Keep each page under 450 KB (Recto stops editing a page above 527 KB); start a `-N` page instead.
 - Recto ledger below: every frame with its build status. A new frame is listed as „offen“ right away; building it
   sets it to „gebaut“. Nothing drawn stays invisible as „probably done“.
 - Data contracts: server gate `sandcastle` (`server/src/sandcastle.ts`) for per-machine runs, run tracks („Spuren“,
@@ -36,8 +37,8 @@ dem PR“ offers the choices in rising order „Nichts · Testserver · Testnoti
 | sandcastle-neu | Auf Maschine ziehen | gebaut (Abweichung: no extra „hier als Nr. N“ placeholder; the free track's drop zone lights up) |
 | sandcastle-neu | Sofort gestartet | gebaut („Rückgängig“ in the toast for 8 s: stops the track's run and takes the story back to „Bereit“) |
 | sandcastle-neu | Lauf einstellen | gebaut (Abweichungen above; agent chips = the project's agent harnesses, „Modell“ = its agents of that harness; „Befehl anzeigen“ shows the gate's `preview`) |
-| sandcastle-neu | Zwei Spuren | gebaut |
-| sandcastle-neu | Neue Spur | gebaut |
+| sandcastle-neu-3 | Zwei Spuren | gebaut |
+| sandcastle-neu-3 | Neue Spur | gebaut |
 | sandcastle-neu-2 | Story-Details | gebaut (Abweichung: a waiting or planned story shows its children and „Ticket öffnen“ / „Aus dem Plan nehmen“ instead of the run box) |
 | sandcastle-neu-2 | Maschinen-Zustände | gebaut (Abweichungen: „belegt“ is gone – tracks run at the same time, another project's run blocks none; offline without „seit …“ (unknown); an older hollr shows „hollr auf … aktualisieren“ and starts nothing) |
 | sandcastle-neu-2 | Erster Start | gebaut (Abweichung: step 3 „Anhalten, wann du willst“ instead of „„weiter“ anlassen“) |
