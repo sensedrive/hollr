@@ -1,6 +1,6 @@
 # Sandcastle plugin
 
-- Design source of truth: Recto project `/Users/martin/projects/hollr-design`, pages `pages/sandcastle-*.html`
+- Design source of truth: the Recto project in this repo, `design/` (open it in Recto), pages `pages/sandcastle-*.html`
   (the HTML is authoritative; Hollr tokens map to the plugin's variables: `--color-surface` = `--bg`,
   `--color-sidebar` = `--side`, `--color-surface-raised` = `--card`, `--color-field` = `--raised`, `--color-ink*` =
   `--fg`/`--muted`/`--dim`, `--color-brand` = `--accent`):

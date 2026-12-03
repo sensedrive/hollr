@@ -172,6 +172,15 @@ describe("file: kinds", () => {
     expect(big.text?.length).toBe(TEXT_LIMIT);
   });
 
+  test("PDF: binary with its bytes as base64; other binaries without data", () => {
+    const pdf = "%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n";
+    writeFileSync(join(project, "report.pdf"), pdf);
+    const r = readPath(join(project, "report.pdf"), ctx());
+    expect(r).toMatchObject({ kind: "binary", mime: "application/pdf", truncated: false });
+    expect(Buffer.from(r.data ?? "", "base64").toString()).toBe(pdf);
+    expect(readPath(join(project, "blob.bin"), ctx()).data).toBeUndefined();
+  });
+
   test("folder: a listing, folders first", () => {
     const d = readPath("~/code/app", ctx({ root: project }));
     expect(d.kind).toBe("dir");

@@ -8,13 +8,14 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BoardCache } from "./src/cache";
 import { hollrGate, type PluginEnv, pluginEnv } from "./src/env";
-import { fetchBoard, fetchChanged, updateIssue } from "./src/github";
+import { fetchBoard, fetchChanged, fetchPull, updateIssue } from "./src/github";
 import { Guard, guardDeps, idleExpired } from "./src/guard";
 import { type Ctx, handleApi } from "./src/http";
 import { JiraAccess } from "./src/jira";
 import { JiraCache } from "./src/jiracache";
 import { LiveRuns } from "./src/live";
 import { Prefs } from "./src/prefs";
+import { PullDetails } from "./src/pulldetail";
 import { Projects } from "./src/projects";
 
 let env: PluginEnv;
@@ -64,6 +65,7 @@ const base = {
   }),
   live: new LiveRuns(hollrGate),
   updateIssue,
+  pulls: new PullDetails(fetchPull),
 };
 const ctx: Ctx = { ...base, guard: new Guard(env.stateDir, base.prefs, guardDeps(base)) };
 

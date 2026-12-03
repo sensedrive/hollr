@@ -11858,6 +11858,66 @@
           }
         }
       }
+    },
+    "Gekürzt – nur der Anfang wird angezeigt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Truncated – only the beginning is shown"
+          }
+        }
+      }
+    },
+    "PDF ist zu groß für die Vorschau": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF is too large to preview"
+          }
+        }
+      }
+    },
+    "Hollr auf dem Server aktualisieren, um PDFs zu sehen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Hollr on the server to view PDFs"
+          }
+        }
+      }
+    },
+    "Keine Vorschau": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No preview"
+          }
+        }
+      }
+    },
+    "Dieses PDF lässt sich nicht anzeigen (%@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This PDF can't be displayed (%@)."
+          }
+        }
+      }
+    },
+    "Öffnen in …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in …"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

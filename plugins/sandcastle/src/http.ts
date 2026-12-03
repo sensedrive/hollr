@@ -1,7 +1,7 @@
 /**
  * The board's JSON API (/api/*), keyed by repo slug (contract C): GitHub issues, and JIRA tickets with their
  * GitHub family and drift (/api/jira/*, /api/drift/*), the drift guard (/api/guard) and the ticket search over all
- * projects (/api/search, src/search.ts). Queue order, runs and
+ * projects (/api/search, src/search.ts), one pull request in full (/api/pull, src/pulldetail.ts). Queue order, runs and
  * logs are the machines' business (`hollr gate sandcastle`, reached through the Hollr host relay, or
  * /api/host/gate when the page runs outside Hollr). Errors answer {error} with 400, 404, 409 (JIRA:
  * `jira-missing`, transition not possible) or 502.
@@ -18,6 +18,7 @@ import { applyDrift, jiraBoard, jiraComment, jiraIssue, jiraLabels, jiraTransiti
 import type { JiraCache } from "./jiracache";
 import type { LiveRuns } from "./live";
 import type { Prefs } from "./prefs";
+import type { PullDetails } from "./pulldetail";
 import type { Gate, Projects } from "./projects";
 import { searchTickets } from "./search";
 import type { CommentOut, Issue, IssueDetail, Project } from "./types";
@@ -37,6 +38,8 @@ export interface Ctx {
   live: LiveRuns;
   /** the GitHub label/state write of JIRA-driven fixes (github.updateIssue; tests record it) */
   updateIssue: typeof github.updateIssue;
+  /** pull requests with checks by name and size (github.fetchPull, 30 s cache) */
+  pulls: PullDetails;
   /** the drift guard: periodic apply of actionable drift */
   guard: Guard;
 }
@@ -184,6 +187,11 @@ async function route(req: Request, url: URL, ctx: Ctx): Promise<unknown> {
   }
 
   if (method === "GET" && path === "/api/issue") return issueDetail(ctx, await project(q.get("slug")), issueNumber(q.get("n")));
+
+  if (method === "GET" && path === "/api/pull") {
+    const p = await project(q.get("slug"));
+    return { pull: await ctx.pulls.get(p.slug, issueNumber(q.get("n"))) };
+  }
 
   if (method === "POST" && path === "/api/move") {
     const b = await json(req);

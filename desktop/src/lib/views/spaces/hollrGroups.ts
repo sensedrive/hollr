@@ -1,16 +1,47 @@
-// „Sandcastle & Grills“ in the sidebar: one entry per Sandcastle run (its session and worktree spaces share
-// `run.id`), per grill, per leftover session – sorted by where they stand instead of herdr's order:
-//   active  – works, waits for you, or a run without its PR yet, a grill still going
+// The sidebar's „Sandcastle“ mode: one entry per Sandcastle run (its session and worktree spaces share `run.id`),
+// per grill, per leftover session – of every machine in one list, sorted by where they stand instead of herdr's order:
+//   waiting – a session of it waits for you (question, Freigabe), or the run/grill reports it waits
+//   active  – works, a run without its PR yet, a grill still going
 //   review  – the run's PR is open
 //   done    – the PR is merged or closed, the grill finished (the server tidies these up, spacetidy.ts)
 //   older   – „Sandcastle …“ sessions no run is known for any more
+// The server's `sandcastle` gate (op status) adds what the spaces don't know: a grill's step, a run's progress.
 import type { FullSpace } from "./spaces";
 
-export type HollrSection = "active" | "review" | "done" | "older";
-export const HOLLR_SECTIONS: readonly HollrSection[] = ["active", "review", "done", "older"];
+export type HollrSection = "waiting" | "active" | "review" | "done" | "older";
+export const HOLLR_SECTIONS: readonly HollrSection[] = ["waiting", "active", "review", "done", "older"];
+
+/** A run as the `sandcastle` gate reports it (server/src/sandcastle.ts `Run`) – the fields used here. */
+export interface LiveRun {
+  pane: string | null;
+  cwd: string;
+  status: "running" | "waiting" | "loop-ended" | "ended";
+  progress: { total: number; merged: number };
+  issues: { n: number; title: string | null }[];
+  flow: { id: string; file: string; pass: { n: number } | null } | null;
+}
+
+/** A grill as the `sandcastle` gate reports it (server/src/grills.ts `Grill`) – the fields used here. */
+export interface LiveGrill {
+  slug: string | null;
+  n: number | null;
+  key: string | null;
+  pane: string | null;
+  status: "running" | "waiting" | "idle" | "done" | "ended";
+  /** the first step not done, 1–7; 8 when all are done; null without a flow */
+  step: number | null;
+  steps: { label: string }[] | null;
+}
+
+export interface SandcastleLive {
+  runs: LiveRun[];
+  grills: LiveGrill[];
+}
 
 export interface HollrEntry {
   key: string;
+  /** the machine it runs on */
+  server: string;
   kind: "run" | "grill" | "session";
   /** all its spaces – the session first */
   spaces: FullSpace[];
@@ -19,18 +50,24 @@ export interface HollrEntry {
   /** the run's worktree space, when it has one besides the session */
   worktree?: FullSpace;
   pr?: FullSpace["pr"];
+  /** the worktree's (else the session's) name without Hollr's „Sandcastle <project> · “ / „Grill “ prefix */
   name: string;
+  project?: string;
   section: HollrSection;
+  run?: LiveRun;
+  grill?: LiveGrill;
 }
 
-const busy = (status: string) => status === "working" || status === "blocked";
 const projectOf = (sp: FullSpace) => sp.run?.project ?? /^Sandcastle (\S+)/.exec(sp.label)?.[1] ?? sp.repo;
 
-/** The entries by section; `statusOf` is the sidebar's live status of a space. */
+/** The machine's entries. `statusOf` is the sidebar's live status of a space; `panesOf` its sessions' pane ids. */
 export function hollrEntries(
+  server: string,
   spaces: FullSpace[],
   statusOf: (sp: FullSpace) => string,
-): Record<HollrSection, HollrEntry[]> {
+  live?: SandcastleLive,
+  panesOf: (sp: FullSpace) => string[] = () => [],
+): HollrEntry[] {
   const byRun = new Map<string, FullSpace[]>();
   const single: FullSpace[] = [];
   for (const sp of spaces) {
@@ -39,37 +76,106 @@ export function hollrEntries(
   }
   const groups = [...byRun.values(), ...single.map((sp) => [sp])];
 
-  const entries = groups.map((members): HollrEntry & { project?: string } => {
+  return groups.map((members): HollrEntry => {
     const sorted = [...members].sort((a, b) => Number(a.run?.kind === "worktree") - Number(b.run?.kind === "worktree"));
     const primary = sorted[0]!;
     const worktree = sorted.find((s) => s.run?.kind === "worktree" || s.isWorktree);
     const pr = sorted.find((s) => s.pr)?.pr;
     const kind = primary.origin === "grill" ? "grill" : primary.run ? "run" : "session";
-    const working = sorted.some((s) => busy(statusOf(s)));
+    const panes = new Set(sorted.flatMap(panesOf));
+    const label = (worktree ?? primary).label;
+    // by the run's flow, else its session's pane, else its worktree's folder (a session sits in the repo's own folder,
+    // which every run of that repo shares)
+    const runs = kind === "grill" ? [] : (live?.runs ?? []);
+    const run = runs.find((r) => r.flow && sorted.some((s) => s.run && s.run.id === (r.flow!.id || r.flow!.file)))
+      ?? runs.find((r) => r.pane && panes.has(r.pane))
+      ?? runs.find((r) => sorted.some((s) => (s.isWorktree || s.run?.kind === "worktree") && s.root === r.cwd));
+    const grill = kind !== "grill" ? undefined : live?.grills.find((g) => g.pane && panes.has(g.pane))
+      ?? live?.grills.find((g) => g.n !== null && label.endsWith(`#${g.n}`));
+
+    const statuses = sorted.map(statusOf);
+    const waiting = statuses.includes("blocked") || grill?.status === "waiting" || run?.status === "waiting";
+    const working = statuses.includes("working") || grill?.status === "running" || run?.status === "running";
     const byPr: HollrSection | null =
       pr?.state === "merged" || pr?.state === "closed" ? "done" : pr ? "review" : null;
-    const section: HollrSection = working
-      ? "active"
-      : kind === "grill"
-        ? statusOf(primary) === "done" ? "done" : "active"
-        : (byPr ?? (kind === "run" ? "active" : "older"));
-    // the worktree's name carries PR and title; „Sandcastle tendr · …“ needs no prefix inside this group
+    const grillDone = statusOf(primary) === "done" || grill?.status === "done" || grill?.status === "ended";
+    const section: HollrSection = waiting
+      ? "waiting"
+      : working
+        ? "active"
+        : kind === "grill"
+          ? grillDone ? "done" : "active"
+          : (byPr ?? (kind === "run" ? "active" : "older"));
     const project = sorted.map(projectOf).find(Boolean);
-    const name = (worktree ?? primary).label
-      .replace(/^Sandcastle \S+(?: · )?/, "")
-      .replace(/^(?:Auto-)?Grill /, "");
-    return { key: primary.id, kind, spaces: sorted, primary, worktree: worktree !== primary ? worktree : undefined, pr, name: name || (project ?? primary.label), section, project };
+    const name = label.replace(/^Sandcastle \S+(?: · )?/, "").replace(/^(?:Auto-)?Grill /, "");
+    return {
+      key: `${server}|${primary.id}`, server, kind, spaces: sorted, primary,
+      worktree: worktree !== primary ? worktree : undefined, pr, name: name || (project ?? primary.label), project, section, run, grill,
+    };
   });
-  // the project only where it tells entries apart: several projects among what still runs or waits
-  const live = new Set(entries.filter((e) => e.section !== "older").map((e) => e.project).filter(Boolean));
-  for (const e of entries)
-    if (live.size > 1 && e.section !== "older" && e.project && !e.name.startsWith(e.project)) e.name = `${e.project} · ${e.name}`;
+}
 
-  const out: Record<HollrSection, HollrEntry[]> = { active: [], review: [], done: [], older: [] };
+/** Every machine's entries by section, newest first (by PR, else by herdr's number). */
+export function bySection(entries: HollrEntry[]): Record<HollrSection, HollrEntry[]> {
+  const out: Record<HollrSection, HollrEntry[]> = { waiting: [], active: [], review: [], done: [], older: [] };
   for (const e of entries) out[e.section].push(e);
-  // newest first: by PR, else by herdr's number
   const rank = (e: HollrEntry) => e.pr?.n ?? 0;
   const num = (e: HollrEntry) => Math.max(...e.spaces.map((s) => s.number ?? 0));
   for (const list of Object.values(out)) list.sort((a, b) => rank(b) - rank(a) || num(b) - num(a));
   return out;
+}
+
+/** The project only where it tells entries apart: several projects among what still runs or waits. */
+export function showsProject(by: Record<HollrSection, HollrEntry[]>): boolean {
+  const live = new Set(HOLLR_SECTIONS.filter((s) => s !== "older").flatMap((s) => by[s].map((e) => e.project)).filter(Boolean));
+  return live.size > 1;
+}
+
+const KEY = /^([A-Z][A-Z0-9]+-\d+)[\s,]*/;
+const ISSUE = /^(?:·\s*)?#(\d+)[\s,]*/;
+
+export interface EntryTitle {
+  pr?: number;
+  keys: string[];
+  /** GitHub issues: a grill's (#3278), a run's children when it has no ticket keys (#421 #422) */
+  issues: number[];
+  summary: string;
+}
+
+/** „PR 3809 · TENDR-1106 TENDR-1144 Lieferscheine“ → its PR number, ticket keys, GitHub issues (#3278) and the rest. */
+export function splitTitle(name: string): EntryTitle {
+  let rest = name.trim();
+  let pr: number | undefined;
+  const p = /^PR (\d+)\s*(?:·\s*)?/.exec(rest);
+  if (p) {
+    pr = Number(p[1]);
+    rest = rest.slice(p[0].length);
+  }
+  const keys: string[] = [];
+  for (let k = KEY.exec(rest); k; k = KEY.exec(rest)) {
+    keys.push(k[1]!);
+    rest = rest.slice(k[0].length).replace(/^[:–-]\s*/, "");
+  }
+  const issues: number[] = [];
+  for (let i = ISSUE.exec(rest); i; i = ISSUE.exec(rest)) {
+    issues.push(Number(i[1]));
+    rest = rest.slice(i[0].length);
+  }
+  return { ...(pr ? { pr } : {}), keys, issues, summary: rest.replace(/^[·:–-]\s*/, "").trim() };
+}
+
+/** What the sidebar shows of an entry: chips (PR, ticket keys, GitHub issues) and one line of what it is about – the
+ *  name's own words, else the PR's title, the run's first issue, the grill's issue title (`issueTitle`, looked up). */
+export function entryTitle(e: HollrEntry, issueTitle?: string): EntryTitle {
+  const own = splitTitle(e.name);
+  const pr = own.pr ?? e.pr?.n;
+  const issues = own.issues.length ? own.issues : e.grill?.n ? [e.grill.n] : [];
+  const keys = own.keys.length ? own.keys : e.grill?.key ? [e.grill.key] : [];
+  const firstIssue = e.run?.issues.find((x) => x.title)?.title;
+  const summary = own.summary
+    || (e.pr?.title && splitTitle(e.pr.title).summary)
+    || (firstIssue && splitTitle(firstIssue).summary)
+    || (issueTitle && splitTitle(issueTitle).summary)
+    || (keys.length || pr || issues.length ? "" : (e.project ?? e.primary.label));
+  return { ...(pr ? { pr } : {}), keys, issues, summary };
 }

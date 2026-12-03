@@ -141,8 +141,13 @@ export interface HostTheme {
   vars: Record<string, string>;
 }
 
-/** set by app.ts: Hollr pushes the palette when the user switches it, and `open` („Im Board zeigen“) while the page is open */
-export const hostEvents = { onTheme: (_t: HostTheme) => {}, onOpen: (_ticket: string, _repo?: string) => {} };
+/** set by app.ts: Hollr pushes the palette when the user switches it, `open` („Im Board zeigen“) and `show` (a view,
+ *  „Logs“ → Läufe) while the page is open */
+export const hostEvents = {
+  onTheme: (_t: HostTheme) => {},
+  onOpen: (_ticket: string, _repo?: string) => {},
+  onShow: (_view: string) => {},
+};
 
 function onReply(msg: unknown): void {
   if (!msg || typeof msg !== "object" || !("hollr" in msg)) return;
@@ -154,6 +159,10 @@ function onReply(msg: unknown): void {
   if (e.hollr === 1 && e.event === "open" && e.data && typeof e.data === "object" && "ticket" in e.data) {
     const d = e.data as { ticket: unknown; repo?: unknown };
     hostEvents.onOpen(String(d.ticket), typeof d.repo === "string" ? d.repo : undefined);
+    return;
+  }
+  if (e.hollr === 1 && e.event === "show" && e.data && typeof e.data === "object" && "view" in e.data) {
+    hostEvents.onShow(String((e.data as { view: unknown }).view));
     return;
   }
   if (!("id" in msg)) return;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hollrEntries } from "./hollrGroups";
+import { bySection, entryTitle, hollrEntries, type LiveGrill, type LiveRun, showsProject, splitTitle } from "./hollrGroups";
 import type { FullSpace } from "./spaces";
 
 const sp = (s: Partial<FullSpace> & { id: string; label: string }): FullSpace => ({
@@ -10,10 +10,11 @@ const sp = (s: Partial<FullSpace> & { id: string; label: string }): FullSpace =>
   ...s,
 });
 const run = (id: string, kind: "session" | "worktree", project = "tendr") => ({ id, project, kind });
-const pr = (n: number, state?: "open" | "merged" | "closed") => ({ n, url: `https://x/pull/${n}`, ...(state ? { state } : {}) });
+const pr = (n: number, state?: "open" | "merged" | "closed", title?: string) => ({ n, url: `https://x/pull/${n}`, ...(state ? { state } : {}), ...(title ? { title } : {}) });
 const names = (list: { name: string }[]) => list.map((e) => e.name);
+const status = (s: FullSpace) => s.status ?? "unknown";
 
-describe("Sandcastle & Grills", () => {
+describe("Sandcastle entries", () => {
   const spaces = [
     sp({ id: "w1", label: "Sandcastle tendr · PR 3772 · TENDR-1128", origin: "sandcastle", run: run("r1", "session"), pr: pr(3772, "open") }),
     sp({ id: "w2", label: "PR 3772 · TENDR-1128 TENDR-1110", origin: "sandcastle", isWorktree: true, run: run("r1", "worktree"), pr: pr(3772, "open") }),
@@ -24,12 +25,12 @@ describe("Sandcastle & Grills", () => {
     sp({ id: "w7", label: "Sandcastle tendr · Touren Patrick 26.11.", origin: "sandcastle" }),
     sp({ id: "w8", label: "hollr" }),
   ];
-  const by = hollrEntries(spaces, (s) => s.status ?? "unknown");
+  const by = bySection(hollrEntries("wk", spaces, status));
 
   test("a run's session and worktree are one entry, opened at the session, named like the worktree", () => {
     expect(by.review.length).toBe(1);
     const e = by.review[0]!;
-    expect([e.primary.id, e.worktree?.id, e.name, e.pr?.n]).toEqual(["w1", "w2", "PR 3772 · TENDR-1128 TENDR-1110", 3772]);
+    expect([e.primary.id, e.worktree?.id, e.name, e.pr?.n, e.server]).toEqual(["w1", "w2", "PR 3772 · TENDR-1128 TENDR-1110", 3772, "wk"]);
   });
 
   test("sorted by where they stand; leftover sessions and own spaces apart", () => {
@@ -40,15 +41,79 @@ describe("Sandcastle & Grills", () => {
     expect(Object.values(by).flat().some((e) => e.primary.id === "w8")).toBe(false);
   });
 
-  test("working wins over the PR; the project shows once there are several", () => {
-    const two = hollrEntries(
-      [
-        sp({ id: "w1", label: "PR 3 · A-1", origin: "sandcastle", isWorktree: true, run: run("r1", "worktree"), pr: pr(3, "open") }),
-        sp({ id: "w2", label: "Sandcastle ilims", origin: "sandcastle", status: "working" }),
-      ],
-      (s) => s.status ?? "unknown",
-    );
+  test("waiting for you wins over working and the PR; the project shows once there are several", () => {
+    const two = bySection(hollrEntries("wk", [
+      sp({ id: "w1", label: "PR 3 · A-1", origin: "sandcastle", isWorktree: true, run: run("r1", "worktree"), pr: pr(3, "open") }),
+      sp({ id: "w2", label: "Sandcastle ilims", origin: "sandcastle", status: "working" }),
+      sp({ id: "w3", label: "Grill B-2 · #9", origin: "grill", status: "blocked" }),
+    ], status));
+    expect(names(two.waiting)).toEqual(["B-2 · #9"]);
     expect(names(two.active)).toEqual(["ilims"]);
-    expect(names(two.review)).toEqual(["tendr · PR 3 · A-1"]);
+    expect(two.review.map((e) => e.project)).toEqual(["tendr"]);
+    expect(showsProject(two)).toBe(true);
+    expect(showsProject(by)).toBe(false);
+  });
+
+  test("machines merge into one list, each entry keeps its machine", () => {
+    const all = bySection([
+      ...hollrEntries("wk", [sp({ id: "w1", label: "PR 10 · A-1", origin: "sandcastle", isWorktree: true, run: run("r1", "worktree"), pr: pr(10, "open") })], status),
+      ...hollrEntries("mm", [sp({ id: "w1", label: "PR 12 · A-2", origin: "sandcastle", isWorktree: true, run: run("r1", "worktree"), pr: pr(12, "open") })], status),
+    ]);
+    expect(all.review.map((e) => e.key)).toEqual(["mm|w1", "wk|w1"]);
+  });
+});
+
+describe("what the gate adds", () => {
+  const liveRun = (over: Partial<LiveRun>): LiveRun => ({
+    pane: null, cwd: "/elsewhere", status: "ended", progress: { total: 5, merged: 3 }, issues: [], flow: null, ...over,
+  });
+  const liveGrill = (over: Partial<LiveGrill>): LiveGrill => ({
+    slug: "o/tendr", n: 3278, key: "TENDR-979", pane: null, status: "running", step: 2, steps: null, ...over,
+  });
+
+  test("a run is found by its flow, a grill by its pane or issue number", () => {
+    const [r, g] = hollrEntries("wk", [
+      sp({ id: "w1", label: "TENDR-1113", origin: "sandcastle", isWorktree: true, run: run("flow-7", "worktree") }),
+      sp({ id: "w2", label: "Grill TENDR-979 · #3278", origin: "grill" }),
+    ], status, { runs: [liveRun({ flow: { id: "flow-7", file: "f", pass: { n: 2 } } })], grills: [liveGrill({ status: "waiting" })] });
+    expect(r!.run?.flow?.pass?.n).toBe(2);
+    expect([g!.grill?.n, g!.section]).toEqual([3278, "waiting"]);
+  });
+
+  test("a session in the repo's own folder does not take another run of that repo", () => {
+    const [own, leftover] = hollrEntries("wk", [
+      sp({ id: "w1", label: "Sandcastle tendr · PR 3809", origin: "sandcastle", run: run("flow-3809", "session"), root: "/p/tendr", pr: pr(3809, "open") }),
+      sp({ id: "w2", label: "Sandcastle tendr · Touren", origin: "sandcastle", root: "/p/tendr" }),
+    ], status, { runs: [liveRun({ cwd: "/p/tendr", status: "running", flow: { id: "flow-412", file: "f", pass: null } }), liveRun({ cwd: "/p/tendr", flow: { id: "flow-3809", file: "g", pass: null } })], grills: [] });
+    expect([own!.run?.flow?.id, own!.section]).toEqual(["flow-3809", "review"]);
+    expect([leftover!.run, leftover!.section]).toEqual([undefined, "older"]);
+  });
+
+  test("a grill the gate reports done is done even while its session is idle", () => {
+    const [g] = hollrEntries("wk", [sp({ id: "w2", label: "Grill TENDR-979 · #3278", origin: "grill" })], status,
+      { runs: [], grills: [liveGrill({ status: "done" })] });
+    expect(g!.section).toBe("done");
+  });
+});
+
+describe("titles", () => {
+  test("PR, ticket keys, issue and summary come apart", () => {
+    expect(splitTitle("PR 3809 · TENDR-1106 TENDR-1144 Lieferscheine drucken")).toEqual({ pr: 3809, keys: ["TENDR-1106", "TENDR-1144"], issues: [], summary: "Lieferscheine drucken" });
+    expect(splitTitle("TENDR-1145 · #3776")).toEqual({ keys: ["TENDR-1145"], issues: [3776], summary: "" });
+    expect(splitTitle("TENDR-1104: Abweichende Öffnungszeiten")).toEqual({ keys: ["TENDR-1104"], issues: [], summary: "Abweichende Öffnungszeiten" });
+    expect(splitTitle("Touren Patrick 26.11.")).toEqual({ keys: [], issues: [], summary: "Touren Patrick 26.11." });
+    // a run without ticket keys is named after its children
+    expect(splitTitle("#421 #422 #425")).toEqual({ keys: [], issues: [421, 422, 425], summary: "" });
+  });
+
+  test("a name without words takes the PR's title, else the run's issue, else the grill's issue title", () => {
+    const [withPr, withIssue, grill] = hollrEntries("wk", [
+      sp({ id: "w1", label: "PR 3772 · TENDR-1128", origin: "sandcastle", isWorktree: true, run: run("r1", "worktree"), pr: pr(3772, "open", "TENDR-1128: Allergene im Bestellformular") }),
+      sp({ id: "w2", label: "TENDR-1113", origin: "sandcastle", isWorktree: true, run: run("r2", "worktree"), root: "/wt/r2" }),
+      sp({ id: "w3", label: "Grill TENDR-979 · #3278", origin: "grill" }),
+    ], status, { runs: [{ pane: null, cwd: "/wt/r2", status: "running", progress: { total: 1, merged: 0 }, issues: [{ n: 4, title: "Touren-Übersicht für Fahrer" }], flow: null }], grills: [] });
+    expect(entryTitle(withPr!).summary).toBe("Allergene im Bestellformular");
+    expect(entryTitle(withIssue!).summary).toBe("Touren-Übersicht für Fahrer");
+    expect(entryTitle(grill!, "TENDR-979 Abholzeiten je Standort")).toEqual({ keys: ["TENDR-979"], issues: [3278], summary: "Abholzeiten je Standort" });
   });
 });

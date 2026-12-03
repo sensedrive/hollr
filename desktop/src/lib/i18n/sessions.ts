@@ -55,8 +55,6 @@ export default {
   "Verstecken – läuft weiter": "Hide – keeps running",
   Verstecken: "Hide",
   Versteckt: "Hidden",
-  "Sandcastle & Grills": "Sandcastle & grills",
-  "Spaces, die Hollr für Sandcastle-Läufe und Grills geöffnet hat": "Spaces Hollr opened for Sandcastle runs and grills",
   Chats: "Chats",
   "Neuer Chat": "New chat",
   "Noch keine Chats.": "No chats yet.",
@@ -260,11 +258,10 @@ export default {
   "„{name}“ – Fehler": "“{name}” – error",
   "Pull Request #{n} öffnen": "Open pull request #{n}",
   "Pull Request #{n} auf GitHub öffnen": "Open pull request #{n} on GitHub",
-  // „Sandcastle & Grills“ by where each run stands (views/spaces/hollrGroups.ts)
+  // the sidebar's „Sandcastle“ mode by where each run stands (views/spaces/hollrGroups.ts)
   Läuft: "Running",
   "PR offen": "PR open",
   Erledigt: "Done",
-  "Ältere Sitzungen": "Older sessions",
   "Worktree-Space öffnen": "Open worktree space",
   Grill: "Grill",
 };

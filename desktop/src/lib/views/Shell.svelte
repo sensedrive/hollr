@@ -12,6 +12,7 @@
   } from "$lib/store.svelte";
   import SpacesSidebar from "$lib/components/SpacesSidebar.svelte";
   import ChatList from "$lib/components/ChatList.svelte";
+  import { sandcastleSections } from "$lib/views/spaces/sandcastle.svelte";
   import WorkspaceTabs from "$lib/components/WorkspaceTabs.svelte";
   import MachineSwitcher from "$lib/components/MachineSwitcher.svelte";
   import LiveCard from "$lib/components/LiveCard.svelte";
@@ -56,12 +57,12 @@
 
   // A plugin page once opened stays mounted (hidden while another view shows): going to a chat and back finds
   // it exactly as left – filters, open ticket panel, scroll – instead of a freshly loaded board.
-  type KeptPlugin = { server: string; id: string; open?: string; repo?: string; ask?: number };
+  type KeptPlugin = { server: string; id: string; open?: string; repo?: string; ask?: number; show?: "runs" };
   let keptPlugins = $state<KeptPlugin[]>([]);
   $effect(() => {
     const r = nav.route;
     if (r.view !== "plugin") return;
-    const next: KeptPlugin = { server: r.server, id: r.id, open: r.open, repo: r.repo, ask: r.ask };
+    const next: KeptPlugin = { server: r.server, id: r.id, open: r.open, repo: r.repo, ask: r.ask, show: r.show };
     untrack(() => {
       const i = keptPlugins.findIndex((k) => k.server === next.server && k.id === next.id);
       if (i < 0) keptPlugins.push(next);
@@ -192,15 +193,21 @@
   });
   const mod = navigator.platform.toLowerCase().includes("mac") ? "⌘" : "Ctrl+";
 
-  // ---- the sidebar below the navigation: the spaces of the current server, or the chats of all of them (remembered)
+  // ---- the sidebar below the navigation: the spaces of the current server, the chats of all of them, or the
+  // Sandcastle runs and grills of all of them (remembered)
+  type SideMode = "spaces" | "chats" | "sandcastle";
   const SIDE_MODE = "hollr.sidebar.mode";
-  let sideMode = $state<"spaces" | "chats">(localStorage.getItem(SIDE_MODE) === "chats" ? "chats" : "spaces");
-  function setSideMode(m: "spaces" | "chats") {
+  const savedMode = localStorage.getItem(SIDE_MODE);
+  let sideMode = $state<SideMode>(savedMode === "chats" || savedMode === "sandcastle" ? savedMode : "spaces");
+  function setSideMode(m: SideMode) {
     sideMode = m;
     try {
       localStorage.setItem(SIDE_MODE, m);
     } catch {}
   }
+  /** the Sandcastle switch's count: what waits for you or runs, on any machine – amber while something waits */
+  const sandcastle = $derived(sandcastleSections());
+  const sandcastleBusy = $derived(sandcastle.waiting.length + sandcastle.active.length);
 
   // ---- the sidebar shown or hidden (⌘\), remembered per computer
   const SIDE_HIDDEN = "hollr.sidebar.hidden";
@@ -293,17 +300,19 @@
     </nav>
 
     {#snippet modeToggle()}
-      <span class="mode" role="radiogroup" aria-label={t("Seitenleiste: Spaces oder Chats")}>
-        {#each [["spaces", t("Spaces"), "layers"], ["chats", t("Chats"), "message"]] as const as [m, label, icon] (m)}
-          <button role="radio" aria-checked={sideMode === m} class:on={sideMode === m} title={label} aria-label={label}
-            onclick={() => setSideMode(m)}><Icon name={icon} size={12} /></button>
+      <span class="mode" role="radiogroup" aria-label={t("Seitenleiste: Spaces, Chats oder Sandcastle")}>
+        {#each [["spaces", t("Spaces"), "layers"], ["chats", t("Chats"), "message"], ["sandcastle", t("Sandcastle"), "castle"]] as const as [m, label, icon] (m)}
+          {@const n = m === "sandcastle" ? sandcastleBusy : 0}
+          <button role="radio" aria-checked={sideMode === m} class:on={sideMode === m} class:wide={n > 0}
+            title={n ? t("{label} · {n} laufen oder warten", { label, n }) : label} aria-label={label}
+            onclick={() => setSideMode(m)}><Icon name={icon} size={12} />{#if n}<span class="mode-n" class:waits={sandcastle.waiting.length > 0}>{n}</span>{/if}</button>
         {/each}
       </span>
     {/snippet}
 
     <div class="list">
       <div class="keep" class:off={sideMode === "chats"}>
-        <SpacesSidebar {modeToggle} />
+        <SpacesSidebar {modeToggle} mode={sideMode === "sandcastle" ? "sandcastle" : "spaces"} />
       </div>
       {#if sideMode === "chats"}
         <ChatList {modeToggle} />
@@ -342,7 +351,7 @@
     <div class="view">
       {#each keptPlugins as k (`${k.server}|${k.id}`)}
         <div class="kept" class:off={!showsPlugin(k)} aria-hidden={!showsPlugin(k)}>
-          <PluginView server={k.server} id={k.id} open={k.open} repo={k.repo} ask={k.ask} />
+          <PluginView server={k.server} id={k.id} open={k.open} repo={k.repo} ask={k.ask} show={k.show} />
         </div>
       {/each}
       {#if nav.route.view === "agent"}
@@ -434,12 +443,15 @@
   .plugins { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .cap { display: flex; align-items: center; height: 26px; padding: 0 10px; color: var(--dim); font-size: 11px; font-weight: 600;
     letter-spacing: .6px; text-transform: uppercase; }
-  /* the Spaces / Chats switch in the caption */
+  /* the Spaces / Chats / Sandcastle switch in the caption; Sandcastle's count of what runs or waits beside its icon */
   .mode { display: inline-flex; padding: 2px; gap: 1px; border-radius: 99px; background: var(--raised); text-transform: none; letter-spacing: 0; }
   .mode button { all: unset; cursor: pointer; width: 20px; height: 18px; display: grid; place-items: center; border-radius: 99px; color: var(--dim); }
+  .mode button.wide { width: auto; display: inline-flex; gap: 3px; padding: 0 6px 0 5px; }
   .mode button:hover { color: var(--fg); }
   .mode button.on { background: var(--elevated, var(--card)); color: var(--fg); }
   .mode button:focus-visible { outline: 2px solid var(--accent); }
+  .mode-n { font: 700 10px var(--mono); color: var(--purple); }
+  .mode-n.waits { color: var(--orange); }
   .bottom { display: grid; gap: 10px; flex: none; }
   .me { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 6px;
     border-radius: var(--r-md, 10px); font-size: 13px; color: var(--muted); }

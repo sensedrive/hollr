@@ -22,7 +22,7 @@ import { listSpaces } from "./spaces";
 
 /** text beyond this is cut (the app shows "gekürzt") */
 export const TEXT_LIMIT = 1_000_000;
-/** images up to this size come along as base64 */
+/** images and PDFs up to this size come along as base64 */
 export const IMAGE_LIMIT = 15 * 1024 * 1024;
 /** entries a folder listing shows at most */
 export const DIR_LIMIT = 500;
@@ -45,9 +45,9 @@ export interface FileResult {
   kind: FileKind;
   mime: string;
   text?: string;
-  /** base64, images only */
+  /** base64: images, and PDFs (kind "binary", mime application/pdf) – the apps render both */
   data?: string;
-  /** text cut at TEXT_LIMIT, an image over IMAGE_LIMIT (no data), a folder with more than DIR_LIMIT entries */
+  /** text cut at TEXT_LIMIT, an image or PDF over IMAGE_LIMIT (no data), a folder with more than DIR_LIMIT entries */
   truncated: boolean;
   /** relative to the pane's space root when inside it ("" = the root itself) – the app's git panel can open it */
   inSpace?: string;
@@ -251,13 +251,18 @@ export function readPath(raw: string, ctx: FileContext = {}): FileResult {
     if (
       buf.subarray(0, 8000).includes(0) ||
       (mime.startsWith("application/") && mime !== "application/json")
-    )
+    ) {
+      // a PDF comes along whole (like an image) so the apps can render it; apps that don't know it still see "binary"
+      const pdf = mime === "application/pdf";
+      const big = pdf && st.size > IMAGE_LIMIT;
       return {
         ...base,
         kind: "binary",
         mime: mime || "application/octet-stream",
-        truncated: false,
+        truncated: big,
+        ...(pdf && !big ? { data: readFileSync(path).toString("base64") } : {}),
       };
+    }
     return {
       ...base,
       kind: "text",

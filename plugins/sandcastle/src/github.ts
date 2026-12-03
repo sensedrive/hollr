@@ -7,8 +7,9 @@
 import { blockedByOf, blockedNotesOf, jiraKeyOf, parentOf } from "./body";
 import { firstLine, HttpError, run } from "./env";
 import { type PullNode, toPull } from "./pulls";
+import { type PullDetailNode, pullDetail } from "./pulldetail";
 import { codeKeys, compareVersions, isVersionTag, type RangeCommit } from "./releases";
-import type { Assignee, Issue, LabelInfo, Pull, Release } from "./types";
+import type { Assignee, Issue, LabelInfo, Pull, PullDetail, Release } from "./types";
 
 /** Days the "Erledigt" column covers before „Ältere laden“. */
 export const CLOSED_DAYS = 14;
@@ -586,6 +587,32 @@ export async function fetchIssue(slug: string, n: number): Promise<{ issue: Issu
   const node = data.repository?.issue;
   if (!node) throw new HttpError(404, `Issue #${n} nicht gefunden.`);
   return { issue: toIssue(node), body: node.body ?? "", comments: node.thread.nodes };
+}
+
+const PULL_DETAIL_QUERY = `query PullDetail($owner: String!, $name: String!, $n: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $n) {
+      number title url state isDraft mergedAt closedAt headRefName headRefOid baseRefName updatedAt body
+      reviewDecision additions deletions changedFiles
+      closingIssuesReferences(first: 20) { nodes { number } }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state
+        contexts(first: 100) { totalCount nodes {
+          __typename
+          ... on CheckRun { name status conclusion detailsUrl }
+          ... on StatusContext { context state targetUrl }
+        } }
+      } } } }
+    }
+  }
+}`;
+
+/** One pull request with its size and the checks of its last commit (GET /api/pull). */
+export async function fetchPull(slug: string, n: number): Promise<PullDetail> {
+  const { owner, name } = splitSlug(slug);
+  const data = await graphql<{ repository: { pullRequest: PullDetailNode | null } | null }>(PULL_DETAIL_QUERY, { owner, name, n });
+  const node = data.repository?.pullRequest;
+  if (!node) throw new HttpError(404, `PR #${n} nicht gefunden.`);
+  return pullDetail(node);
 }
 
 /**

@@ -1,15 +1,19 @@
 <script lang="ts">
   // The preview for a path the agent mentioned (⌘-click in the terminal, click in the chat): the server resolves it
   // (`hollr gate file`, relative paths from the pane's folder) and this shows images (fit or 100 %, drag to pan),
-  // text and code with the `:line` in view (FileViewer), folders as a list to walk, refusals in words. Esc closes.
+  // text and code with the `:line` in view (FileViewer), HTML rendered without scripts (or as source), PDFs page by
+  // page, folders as a list to walk, refusals in words. Esc closes.
   import { onMount } from "svelte";
   import * as api from "../api";
   import * as git from "../git";
+  import { htmlMode, isHtml, setHtmlMode, type HtmlMode } from "../htmlPreview";
   import { t } from "../i18n";
   import { copy } from "../serverapi";
   import FileGlyph from "./git/FileGlyph.svelte";
   import FileViewer from "./git/FileViewer.svelte";
   import Icon from "./git/Icon.svelte";
+  import HtmlView from "./preview/HtmlView.svelte";
+  import PdfView from "./preview/PdfView.svelte";
 
   let { server, pane, path, line, onClose, onGit }: {
     server: string;
@@ -35,6 +39,8 @@
   let dialog: HTMLDivElement | undefined = $state();
   let img: HTMLImageElement | undefined = $state();
   let imgBox: HTMLDivElement | undefined = $state();
+  let htmlAs = $state<HtmlMode>(htmlMode());
+  let pdfPages = $state(0);
 
   function errorText(e: unknown): string {
     const code = e instanceof Error ? e.message : String(e);
@@ -55,6 +61,7 @@
     info = null;
     error = "";
     natural = null;
+    pdfPages = 0;
     zoom = "fit";
     api.file(server, pane, p).then(
       (r) => { if (n === seq) info = r; },
@@ -69,6 +76,9 @@
   const join = (dir: string, name: string) => (dir.endsWith("/") ? dir + name : `${dir}/${name}`);
   const parent = $derived(info?.kind === "dir" && info.path !== "/" ? info.path.split("/").slice(0, -1).join("/") || "/" : "");
   const src = $derived(info?.kind === "image" && info.data ? `data:${info.mime};base64,${info.data}` : "");
+  const html = $derived(info?.kind === "text" && isHtml(info.mime, info.name));
+  const pdf = $derived(info?.kind === "binary" && info.mime === "application/pdf");
+  const showHtml = (mode: HtmlMode) => setHtmlMode((htmlAs = mode));
   const shownPath = $derived(info?.path ?? cur.path);
   const nameOf = (p: string) => p.replace(/\/+$/, "").split("/").pop() || p;
   const dirOf = (p: string) => p.slice(0, p.replace(/\/+$/, "").length - nameOf(p).length);
@@ -170,10 +180,19 @@
         <span class="meta">{[
           info.kind === "dir" ? "" : git.bytes(info.size),
           natural ? `${natural.w} × ${natural.h}` : "",
+          pdfPages ? t(pdfPages === 1 ? "1 Seite" : "{n} Seiten", { n: pdfPages }) : "",
           info.mtime ? git.relative(info.mtime) : "",
         ].filter(Boolean).join(" · ")}</span>
       {/if}
       <span class="tools">
+        {#if html}
+          <span class="seg" role="radiogroup" aria-label={t("Vorschau oder Quelltext")}>
+            <button role="radio" aria-checked={htmlAs === "render"} class:on={htmlAs === "render"} onclick={() => showHtml("render")}>
+              <Icon name="eye" size={14} /><span>{t("Vorschau")}</span></button>
+            <button role="radio" aria-checked={htmlAs === "source"} class:on={htmlAs === "source"} onclick={() => showHtml("source")}>
+              <Icon name="code" size={14} /><span>{t("Quelltext")}</span></button>
+          </span>
+        {/if}
         {#if info?.kind === "image" && src}
           <button class="tb bordered" class:on={zoom === "full"} onclick={() => toggleZoom()} title={t("Einpassen / 100 %")}>
             {zoom === "fit" ? t("Einpassen") : "100 %"}</button>
@@ -212,6 +231,8 @@
           <div class="empty"><Icon name="doc" size={26} /><b>{t("Zu groß für die Vorschau")}</b>
             <span class="dim">{t("{size} – Bilder bis 15 MB", { size: git.bytes(info.size) })}</span></div>
         {/if}
+      {:else if info.kind === "text" && html && htmlAs === "render"}
+        <HtmlView html={info.text ?? ""} name={info.name} truncated={info.truncated} />
       {:else if info.kind === "text"}
         <FileViewer {server} ws="" path={info.path} line={cur.line}
           loaded={{ path: info.path, size: info.size, binary: false, truncated: info.truncated, text: info.text ?? "" }} />
@@ -231,6 +252,15 @@
           {/each}
           {#if info.truncated}<div class="more dim">{t("… weitere Einträge nicht gezeigt")}</div>{/if}
         </div>
+      {:else if pdf && info.data}
+        {#key info.path}
+          <PdfView data={info.data} onPages={(n) => (pdfPages = n)} />
+        {/key}
+      {:else if pdf}
+        {@const big = info.truncated || info.size > 15 * 1024 * 1024}
+        <div class="empty"><Icon name="doc" size={26} />
+          <b>{big ? t("PDF ist zu groß für die Vorschau") : t("Keine PDF-Vorschau")}</b>
+          <span class="dim">{big ? t("{size} – PDFs bis 15 MB", { size: git.bytes(info.size) }) : t("Hollr auf dem Server aktualisieren, um PDFs zu sehen")}</span></div>
       {:else}
         <div class="empty"><Icon name="doc" size={26} /><b>{t("Binärdatei")}</b>
           <span class="dim">{info.mime} · {git.bytes(info.size)}</span></div>
@@ -253,6 +283,12 @@
   .tb:hover { background: var(--card); color: var(--fg); }
   .tb.bordered { border-color: var(--border); margin-right: 4px; }
   .tb.on { background: var(--card); color: var(--fg); }
+  .seg { display: inline-flex; gap: 2px; padding: 2px; margin-right: 6px; border-radius: 9px; background: var(--raised); border: 1px solid var(--border); }
+  .seg button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 7px;
+    color: var(--muted); font-size: 12.5px; }
+  .seg button:hover { color: var(--fg); }
+  .seg button.on { background: var(--elevated); color: var(--fg); box-shadow: var(--shadow-card); }
+  .seg button:focus-visible { outline: 2px solid var(--accent); }
   .tb:focus-visible, .ib:focus-visible { outline: 2px solid var(--accent); }
   .ib { all: unset; cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); }
   .ib:hover { background: var(--card); color: var(--fg); }

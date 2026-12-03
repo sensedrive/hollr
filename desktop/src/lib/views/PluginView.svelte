@@ -15,8 +15,9 @@
   } from "$lib/plugins";
 
   /** `open`: board ticket (`<KEY>:<n>` / `:<n>`) – fragment `open=` on the first load, an `open` event once the page is up;
-   *  `repo` (`owner/name`) goes with it for an issue number; a new `ask` tells the page again (same ticket, panel closed) */
-  let { server, id, open: ticket, repo, ask }: { server: string; id: string; open?: string; repo?: string; ask?: number } = $props();
+   *  `repo` (`owner/name`) goes with it for an issue number; a new `ask` tells the page again (same ticket, panel closed);
+   *  `show`: a view of the page (Sandcastle „runs“ = Läufe) – fragment `show=` first, a `show` event later */
+  let { server, id, open: ticket, repo, ask, show }: { server: string; id: string; open?: string; repo?: string; ask?: number; show?: "runs" } = $props();
 
   let src = $state("");
   let error = $state("");
@@ -30,6 +31,9 @@
   let destroyed = false;
   /** the ticket (and repo) the page was last told about (fragment or event) */
   let told: string | undefined;
+  /** the view (and ask) the page was last told to show */
+  let toldShow: string | undefined;
+  const askedShow = $derived(show ? `${show}|${ask ?? ""}` : undefined);
   const asked = $derived(ticket ? `${ticket}|${repo ?? ""}|${ask ?? ""}` : undefined);
   /** the plugin's update state, checked when the page opens and after an update */
   let upd = $state<PluginUpdate>();
@@ -49,6 +53,10 @@
         target.hash += `&open=${encodeURIComponent(ticket)}`;
         if (repo) target.hash += `&repo=${encodeURIComponent(repo)}`;
         told = asked;
+      }
+      if (show && toldShow === undefined) {
+        target.hash += `&show=${encodeURIComponent(show)}`;
+        toldShow = askedShow;
       }
       if (destroyed) {
         api.tunnelClose(local).catch(() => {});
@@ -71,6 +79,12 @@
     if (!next || !ticket || !src || next === told) return;
     told = next;
     frame?.contentWindow?.postMessage({ hollr: 1, event: "open", data: repo ? { ticket, repo } : { ticket } }, "*");
+  });
+  $effect(() => {
+    const next = askedShow;
+    if (!next || !show || !src || next === toldShow) return;
+    toldShow = next;
+    frame?.contentWindow?.postMessage({ hollr: 1, event: "show", data: { view: show } }, "*");
   });
 
   /** links to public pages, asked for by the plugin page (it can't open windows from the sandboxed frame) */

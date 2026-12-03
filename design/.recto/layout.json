@@ -1,0 +1,1154 @@
+{
+  "boards": {
+    "pages/dashboard-2.html#4son7mj5j4": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/dashboard-2.html#gmojmrf32q": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/dashboard.html#3m53rslqwe": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/dashboard.html#halgmosypo": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/dashboard.html#hekxzmac65": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/design-system.html#n7mbsqsd3m": {
+      "x": 0,
+      "y": 2320
+    },
+    "pages/design-system.html#o2lulav2z2": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/design-system.html#squlrcmevm": {
+      "x": 1520,
+      "y": 0
+    },
+    "pages/design-system.html#ytlxo2uyin": {
+      "x": 3040,
+      "y": 0
+    },
+    "pages/design-system.html#zuyiomappd": {
+      "x": 1520,
+      "y": 2320
+    },
+    "pages/dialogs-2.html#5fva5bxzuc": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/dialogs-2.html#gdpinfrpf3": {
+      "x": 1360,
+      "y": 1140
+    },
+    "pages/dialogs-2.html#oia3lxh6qy": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/dialogs-2.html#oj3xdcgl73": {
+      "x": 0,
+      "y": 1140
+    },
+    "pages/dialogs-2.html#qukfj45qts": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/dialogs.html#6e5amue67y": {
+      "x": 0,
+      "y": 1140
+    },
+    "pages/dialogs.html#akpdkhnt2u": {
+      "x": 1360,
+      "y": 1140
+    },
+    "pages/dialogs.html#jglvqai73w": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/dialogs.html#r6dd7c7dwl": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/dialogs.html#vn7vgulkgm": {
+      "x": 2720,
+      "y": 1140
+    },
+    "pages/dialogs.html#x6lsbcqh3i": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/files.html#2azfhi2tju": {
+      "x": 4080,
+      "y": 1140
+    },
+    "pages/files.html#b4te2sobfe": {
+      "x": 1360,
+      "y": 1140
+    },
+    "pages/files.html#byheo4rs7i": {
+      "x": 2720,
+      "y": 1140
+    },
+    "pages/files.html#fcxydodvmu": {
+      "x": 5440,
+      "y": 1140
+    },
+    "pages/files.html#vjgp6kowge": {
+      "x": 0,
+      "y": 1140
+    },
+    "pages/git.html#2t6lgojybn": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/git.html#l4edcocgkf": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/git.html#pwievtmgby": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/git.html#sb25y44uau": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/git.html#xyijjtciut": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/light.html#dgri6cbquz": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/light.html#f7nuzdpdld": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/light.html#fdounfj2wl": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/light.html#xmwwu2chth": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/main-2.html#646ktryaix": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/main-2.html#jmirsgr34q": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/main-2.html#mv72ymbbg2": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/main-2.html#ogfpo6wko2": {
+      "x": 6800,
+      "y": 0
+    },
+    "pages/main-2.html#uwhk5vmev7": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/main-2.html#xeqdxg6mx4": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/main.html#45oirujzdv": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/main.html#4cltv57ctt": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/main.html#nkb26ovxhp": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/main.html#wnvun5hapf": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/main.html#yyapkrsyzp": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/plugins.html#7zmnq4pcsn": {
+      "x": 1360,
+      "y": 1140
+    },
+    "pages/plugins.html#boarbcskdx": {
+      "x": 0,
+      "y": 1140
+    },
+    "pages/plugins.html#e52brv6qt7": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/plugins.html#mu66ahnjuj": {
+      "x": 2720,
+      "y": 1140
+    },
+    "pages/plugins.html#w65mzzle2v": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-details-2.html#bksl3rss7f": {
+      "x": 4550,
+      "y": 0
+    },
+    "pages/sandcastle-details-2.html#e4rsl7ewxl": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-details-2.html#ewh3z6yene": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-details-2.html#omhqqejrly": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-details-2.html#ouosu7xsa5": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-details-2.html#pj3dq5jct7": {
+      "x": 5020,
+      "y": 0
+    },
+    "pages/sandcastle-details.html#4ym3a4gecs": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-details.html#hll53b2bqd": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-details.html#kaucgmjojo": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-details.html#wvphho77td": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-details.html#xp2eshsq7x": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#2pbshsfxo5": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#2tlxhnctmk": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#4g4klmxt7j": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#4p625jwj4u": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#5ritok65rr": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#6gkkrlxkl3": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#cvvslrqbom": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#e5atwvwl55": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#fpunai4sde": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#h5ztzewrmo": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#izohy6bghw": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#jf27qtwrfq": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#jrnmbpi2e7": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#khgngigjcu": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#mb26zrvigd": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#qgze5sz2qb": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#rlpokonats": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#sirhc2zxx4": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#soeqj67wir": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#tduywkf6bg": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#vzdpikhtei": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#wcdefarqlc": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#wrr5bqntw4": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#yac3pvgnsj": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#ykv3fnew7b": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#ylunehlafd": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-neu-2.html#zprtjskl62": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu-3.html#3hqf7esxyr": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu-3.html#u3n3zu2mai": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#2eh6qluqtw": {
+      "x": 3290,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#2tgjjjfibl": {
+      "x": 2350,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#2txekzzv55": {
+      "x": 470,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#32c47mmohx": {
+      "x": 2820,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#36b4vxjvan": {
+      "x": 1880,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#43hf57dmot": {
+      "x": 3290,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#47pipdo2m3": {
+      "x": 2350,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#4g5h4o5tfv": {
+      "x": 2350,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#57pvgaokpb": {
+      "x": 1410,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#6l26v4oxku": {
+      "x": 470,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#6omxaorz5o": {
+      "x": 1880,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#734xlrqi2w": {
+      "x": 940,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#7fpbij522g": {
+      "x": 1880,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#7ktne6o5dp": {
+      "x": 940,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#avo3vdud4w": {
+      "x": 940,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#azxaa3vr2l": {
+      "x": 1410,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#cmznpdr5aj": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#de2nwqsshd": {
+      "x": 470,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#dk5cel3pj4": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#e763uangni": {
+      "x": 2820,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#exa7fzb7bm": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#fm5v4vksfs": {
+      "x": 3290,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#fupdiv6vbr": {
+      "x": 3760,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#fxx5hhgark": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#hzmpio6a3f": {
+      "x": 1410,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#idabxkmwgn": {
+      "x": 470,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#jcgne4flfg": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#jg4qtk362f": {
+      "x": 470,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#jvncpgizgw": {
+      "x": 2820,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#kyxvgkezev": {
+      "x": 1880,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#loij2cxxdw": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#m7wya3nx6y": {
+      "x": 940,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#matkthy4pq": {
+      "x": 3290,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#mojfepaaqk": {
+      "x": 2820,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#nejeanm54h": {
+      "x": 2350,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#oozmhffli3": {
+      "x": 940,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#paijs5toyh": {
+      "x": 2350,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#r2po3d2okk": {
+      "x": 1410,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#risreboopy": {
+      "x": 470,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#sdcuvdkyy7": {
+      "x": 940,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#sdvcyl3lxk": {
+      "x": 1880,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#t4z4l56l4i": {
+      "x": 2350,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#tprkdzy47a": {
+      "x": 470,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#ttrpg6l3h7": {
+      "x": 1880,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#u4ypakqlm2": {
+      "x": 1410,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#uest7x7z2x": {
+      "x": 1410,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#vsqv3fiq6j": {
+      "x": 1410,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#vxw35ey4ny": {
+      "x": 2820,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#w7h563bcio": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#wmkqzbp64x": {
+      "x": 1880,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#wnmdxznbwq": {
+      "x": 3760,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#wnstarrxei": {
+      "x": 2350,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#xnvmrfx7ys": {
+      "x": 4230,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#yevcijpo44": {
+      "x": 940,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#ykmthvxpfb": {
+      "x": 2820,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#yvby6uetyd": {
+      "x": 4230,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#yynvf5tkay": {
+      "x": 2820,
+      "y": 0
+    },
+    "pages/sandcastle-neu-iphone.html#zmvcws6ip3": {
+      "x": 3760,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#3hqf7esxyr": {
+      "x": 9520,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#45kfvac7vt": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#4b2yn7gyrc": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#5ig7bwdury": {
+      "x": 9520,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#7faslwmlbq": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#7j6cop2jl4": {
+      "x": 8160,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#7qpmfxmz46": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#7tiqcqhutx": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#7xzmjakyf2": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#adfeckr4r7": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#atmcloazia": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#b4rw7pdbkx": {
+      "x": 6800,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#corrloy4sz": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#dflumg7poj": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#dr6msl6ypx": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#du2chcjwwi": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#eb7wd5epbi": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#erxqeucd3a": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#f537npxvw5": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#gtjdjkgeea": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#hnbtuvxh3x": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#hprvlf2k6c": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#ipznhzwpq5": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#iyp3fwz3xj": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#jysm64qnvs": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#kz5nzjg7ov": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#ln62tnd2kx": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#lryxt22obd": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#lzvvdj66cz": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#m3xu7uxehb": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#mxjrcmaza4": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#o7vunc326h": {
+      "x": 6800,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#owftda3e5j": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#q557qysrar": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#qe4dpyoct2": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#qjx3xaeedx": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#rlaek4m2h5": {
+      "x": 8160,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#rqlfkrmzf3": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#rvzx5teerh": {
+      "x": 6800,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#tzj6rjc2hs": {
+      "x": 6800,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#u3n3zu2mai": {
+      "x": 8160,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#u6k2vkvikv": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#u75i7boqy4": {
+      "x": 6800,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#ulya3gl4ag": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#uz3yaklbxd": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#vrpbf3y3zj": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#wn36btnjce": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#x2th6zxkmv": {
+      "x": 9520,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#xjvkho4wy4": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#y7dce37rzu": {
+      "x": 6800,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#yx47m2qfba": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-neu.html#z6jfwbehi4": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-tickets-2.html#tkiphfilt1": {
+      "x": 1830,
+      "y": 0
+    },
+    "pages/sandcastle-tickets-2.html#tkiphmenu1": {
+      "x": 2770,
+      "y": 0
+    },
+    "pages/sandcastle-tickets-2.html#tkiphone01": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-tickets-2.html#tkiphsave1": {
+      "x": 2300,
+      "y": 0
+    },
+    "pages/sandcastle-tickets-2.html#tklight001": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-tickets.html#tkcardmen1": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-tickets.html#tkdragcol1": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-tickets.html#tkfilter01": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sandcastle-tickets.html#tkoverv001": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-tickets.html#tkstates01": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-versionen.html#4efscn6uxp": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sandcastle-versionen.html#4nfbqjyuqk": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/sandcastle-versionen.html#dpzqx2w4kl": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/sandcastle-versionen.html#pgixyv7en4": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sandcastle-versionen.html#v6sxir65rc": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/server.html#422pyfc6hw": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/server.html#7mqcf5nhtf": {
+      "x": 2720,
+      "y": 1140
+    },
+    "pages/server.html#c6va52v7xz": {
+      "x": 0,
+      "y": 1140
+    },
+    "pages/server.html#gx6dy477j7": {
+      "x": 0,
+      "y": 2280
+    },
+    "pages/server.html#n45ej3zcju": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/server.html#n6syyvyt7d": {
+      "x": 1360,
+      "y": 2280
+    },
+    "pages/server.html#rs6tygo6v4": {
+      "x": 1360,
+      "y": 1140
+    },
+    "pages/server.html#whmuz3gns5": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sessions-2.html#6mjivmrap7": {
+      "x": 0,
+      "y": 2280
+    },
+    "pages/sessions-2.html#eq6dthun3u": {
+      "x": 0,
+      "y": 2280
+    },
+    "pages/sessions-2.html#fx7xdtjib2": {
+      "x": 1360,
+      "y": 2280
+    },
+    "pages/sessions-2.html#mxb377ezfr": {
+      "x": 1360,
+      "y": 2280
+    },
+    "pages/sessions-2.html#ss2n2mdc5w": {
+      "x": 2720,
+      "y": 2280
+    },
+    "pages/sessions-2.html#wusmw5lej5": {
+      "x": 2720,
+      "y": 2280
+    },
+    "pages/sessions.html#6hl6vyae2j": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sessions.html#6jovmiog3j": {
+      "x": 1360,
+      "y": 1140
+    },
+    "pages/sessions.html#ajt6mep57k": {
+      "x": 0,
+      "y": 1140
+    },
+    "pages/sessions.html#bx743lxn4z": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sessions.html#o6xcgrem2h": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sessions.html#t7453aeyf6": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/sessions.html#ttgdtaqnrl": {
+      "x": 2720,
+      "y": 1140
+    },
+    "pages/sessions.html#ufsukterpm": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/sessions.html#uraoifza2o": {
+      "x": 2720,
+      "y": 1140
+    },
+    "pages/sessions.html#vypza77u4o": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/sessions.html#x2q7d7temy": {
+      "x": 0,
+      "y": 1140
+    },
+    "pages/sessions.html#xxhj6lwh3b": {
+      "x": 1360,
+      "y": 1140
+    },
+    "pages/settings-2.html#2kpwc77ytn": {
+      "x": 2720,
+      "y": 1140
+    },
+    "pages/settings-2.html#cla3nihjwu": {
+      "x": 1360,
+      "y": 1140
+    },
+    "pages/settings-2.html#fyek6vetfg": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/settings-2.html#j2jp3t7mns": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/settings-2.html#jszcl4dln2": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/settings-2.html#p6ya4x33bc": {
+      "x": 0,
+      "y": 1140
+    },
+    "pages/settings-2.html#pm5zdz43hv": {
+      "x": 5440,
+      "y": 1140
+    },
+    "pages/settings-2.html#u6frhqk5md": {
+      "x": 4080,
+      "y": 1140
+    },
+    "pages/settings.html#b6fw3x3e2q": {
+      "x": 5440,
+      "y": 0
+    },
+    "pages/settings.html#efpa7dea4m": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/settings.html#ficuskqtv3": {
+      "x": 6800,
+      "y": 0
+    },
+    "pages/settings.html#sdrhd22clg": {
+      "x": 2720,
+      "y": 0
+    },
+    "pages/settings.html#uwzepnqdbb": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/settings.html#wiirv6cumv": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/settings.html#xfmr34cqy4": {
+      "x": 8160,
+      "y": 0
+    },
+    "pages/spaces-2.html#6wrtpn6okn": {
+      "x": 4080,
+      "y": 1140
+    },
+    "pages/spaces-2.html#g25vmkazpt": {
+      "x": 5440,
+      "y": 1140
+    },
+    "pages/spaces-2.html#gf57apymtq": {
+      "x": 0,
+      "y": 1140
+    },
+    "pages/spaces-2.html#gmbkhvkqqp": {
+      "x": 1360,
+      "y": 1140
+    },
+    "pages/spaces-2.html#rbp7k743pg": {
+      "x": 2720,
+      "y": 1140
+    },
+    "pages/spaces.html#3b4letpv7q": {
+      "x": 1360,
+      "y": 0
+    },
+    "pages/spaces.html#6boueq5m2n": {
+      "x": 4080,
+      "y": 0
+    },
+    "pages/spaces.html#p6jfkyn2hj": {
+      "x": 0,
+      "y": 0
+    },
+    "pages/spaces.html#yvqvphso33": {
+      "x": 2720,
+      "y": 0
+    }
+  },
+  "frames": {
+    "pages/dashboard-2.html": {
+      "width": 1280
+    },
+    "pages/dashboard.html": {
+      "width": 1280
+    },
+    "pages/design-system.html": {
+      "width": 1440
+    },
+    "pages/dialogs-2.html": {
+      "width": 1280
+    },
+    "pages/dialogs.html": {
+      "width": 1280
+    },
+    "pages/files.html": {
+      "width": 1280
+    },
+    "pages/git.html": {
+      "width": 1280
+    },
+    "pages/light.html": {
+      "width": 1280
+    },
+    "pages/main-2.html": {
+      "width": 1280
+    },
+    "pages/main.html": {
+      "width": 1280
+    },
+    "pages/plugins.html": {
+      "width": 1280
+    },
+    "pages/sandcastle-details-2.html": {
+      "width": 1280
+    },
+    "pages/sandcastle-details.html": {
+      "width": 1280
+    },
+    "pages/sandcastle-laeufe-2.html": {
+      "width": 1280
+    },
+    "pages/sandcastle-laeufe-iphone.html": {
+      "width": 390
+    },
+    "pages/sandcastle-laeufe.html": {
+      "width": 1280
+    },
+    "pages/sandcastle-neu-2.html": {
+      "width": 1280
+    },
+    "pages/sandcastle-neu-3.html": {
+      "width": 1280
+    },
+    "pages/sandcastle-neu-iphone.html": {
+      "width": 390
+    },
+    "pages/sandcastle-neu.html": {
+      "width": 1280
+    },
+    "pages/sandcastle-versionen.html": {
+      "width": 1280
+    },
+    "pages/server.html": {
+      "width": 1280
+    },
+    "pages/sessions-2.html": {
+      "width": 1280
+    },
+    "pages/sessions.html": {
+      "width": 1280
+    },
+    "pages/settings-2.html": {
+      "width": 1280
+    },
+    "pages/settings.html": {
+      "width": 1280
+    },
+    "pages/spaces-2.html": {
+      "width": 1280
+    },
+    "pages/spaces.html": {
+      "width": 1280
+    }
+  }
+}

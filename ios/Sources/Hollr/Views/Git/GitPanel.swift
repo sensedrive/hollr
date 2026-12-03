@@ -1,3 +1,4 @@
+import PDFKit
 import SwiftUI
 import UIKit
 
@@ -108,7 +109,7 @@ struct FilesTab: View {
     }
 }
 
-/// File content with line numbers and syntax colors (Markdown rendered).
+/// File content with line numbers and syntax colors (Markdown, HTML and PDF rendered).
 struct FileViewer: View {
     let server: Server
     let space: Space
@@ -116,14 +117,25 @@ struct FileViewer: View {
     @State private var content: FileContent?
     @State private var error: String?
     @State private var rendered = true
+    @State private var pdf: PDFDocument?
+    /// the PDF as a temporary file for „Öffnen in …“
+    @State private var pdfFile: URL?
+    @State private var pdfMissing: PDFUnavailable?
     @AppStorage("diff.wrap") private var wrap = false
+    @AppStorage("preview.html") private var htmlMode: HTMLMode = .preview
 
     var body: some View {
         Group {
-            if let content {
-                if content.binary {
+            if let pdf {
+                PDFPreview(document: pdf)
+            } else if let content {
+                if kind == .pdf {
+                    PDFUnavailableView(reason: pdfMissing ?? .oldServer, size: content.size)
+                } else if content.binary {
                     EmptyState(icon: .file, title: String(localized: "Binärdatei"),
                                text: ByteCountFormatter.string(fromByteCount: Int64(content.size), countStyle: .file))
+                } else if kind == .html && htmlMode == .preview {
+                    HTMLPreview(html: content.text, truncated: content.truncated)
                 } else if isMarkdown && rendered {
                     ScrollView { ScaledMarkdown(text: content.text).padding(Gap.l) }
                 } else if wrap {
@@ -138,24 +150,72 @@ struct FileViewer: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if kind == .html, let content, !content.binary {
+                Segmented(label: String(localized: "Ansicht"),
+                          options: HTMLMode.allCases.map { (value: $0, title: $0.title) },
+                          selection: $htmlMode)
+                    .padding(.horizontal, Gap.l).padding(.vertical, Gap.s)
+                    .frame(maxWidth: .infinity)
+                    .background(Theme.bg)
+            }
+        }
         .background(Theme.bg)
         .navigationTitle((path as NSString).lastPathComponent)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if isMarkdown {
                 Button(rendered ? "Quelltext" : "Vorschau") { rendered.toggle() }
-            } else {
+            } else if let pdfFile {
+                ShareLink(item: pdfFile) { Image(systemName: "square.and.arrow.up") }
+                    .accessibilityLabel("Öffnen in …")
+            } else if kind == nil || (kind == .html && htmlMode == .source) {
                 Button { wrap.toggle() } label: { Image(systemName: wrap ? "text.justify.left" : "arrow.turn.down.left") }
                     .accessibilityLabel(wrap ? "Nicht umbrechen" : "Zeilen umbrechen")
             }
         }
-        .task {
+        .task { await load() }
+    }
+
+    /// HTML and PDF come from `gate file` (1 MB of text, the PDF as base64); everything else – and both when the
+    /// server can't answer that – from `fs read`.
+    private func load() async {
+        if let kind {
             do {
-                content = try await HollrClient.fs(server, ["op": "read", "ws": space.id, "path": path], as: FileContent.self)
+                let file = try await HollrClient.fs(server, ["path": (space.root as NSString).appendingPathComponent(path)],
+                                                    as: FilePreview.self, command: "file", seconds: 120)
+                if show(file, as: kind) { return }
+            } catch HollrError.server(let code) where ["outside", "secret", "unreadable", "not_found"].contains(code) {
+                // refused by `gate file` (e.g. a space outside home): `fs read` still shows the source / the size
+                if kind == .pdf { pdfMissing = .unreadable }
             } catch {
-                self.error = error.localizedDescription
+                // an older server without `gate file`: as before
             }
         }
+        do {
+            content = try await HollrClient.fs(server, ["op": "read", "ws": space.id, "path": path], as: FileContent.self)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Shows `gate file`'s answer; false when it has nothing to show (HTML the server took for binary).
+    private func show(_ file: FilePreview, as kind: PreviewKind) -> Bool {
+        switch kind {
+        case .html:
+            guard let text = file.text else { return false }
+            content = FileContent(path: path, size: file.size, binary: false, truncated: file.truncated ?? false, text: text)
+        case .pdf:
+            if let base64 = file.data, let data = Data(base64Encoded: base64), let document = PDFDocument(data: data) {
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent((path as NSString).lastPathComponent)
+                pdfFile = (try? data.write(to: url, options: .atomic)) != nil ? url : nil
+                pdf = document
+            } else {
+                pdfMissing = file.data != nil ? .unreadable : file.truncated == true ? .tooBig : .oldServer
+                content = FileContent(path: path, size: file.size, binary: true, truncated: file.truncated ?? false, text: "")
+            }
+        }
+        return true
     }
 
     private func lines(_ content: FileContent) -> some View {
@@ -176,6 +236,7 @@ struct FileViewer: View {
     }
 
     private var isMarkdown: Bool { path.lowercased().hasSuffix(".md") }
+    private var kind: PreviewKind? { PreviewKind(path: path) }
 }
 
 // MARK: - Changes

@@ -116,6 +116,18 @@ export type PullOut = Pick<Pull, "n" | "title" | "url" | "state" | "checks" | "r
   docs: boolean;
 };
 
+/** GET /api/pull: one pull request with its size and the checks of its last commit (src/pulldetail.ts). */
+export type PullDetail = Omit<PullOut, "docs"> &
+  Pick<Pull, "keys"> & {
+    additions: number;
+    deletions: number;
+    files: number;
+    /** checks that ran or run (skipped/neutral ones left out): passed and pending; failed = `failed.length` */
+    checkCount: { total: number; passed: number; pending: number };
+    /** the failed checks by name, with their GitHub page */
+    failed: { name: string; url: string | null }[];
+  };
+
 /** A version tag and the JIRA keys of the code commits it shipped (src/releases.ts, cached by tag). */
 export interface Release {
   /** vX.Y.Z as tagged */

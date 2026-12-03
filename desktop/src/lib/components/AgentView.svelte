@@ -48,7 +48,7 @@
   import VoiceBar from "./VoiceBar.svelte";
   import { checkVoice, startVoice, stopVoice, stopVoiceOn, transcripts, useLocalLive, voice, voiceActive, voiceOn } from "../voice/voice.svelte";
   import { initialView, rememberViewPrefs, viewPrefsOf, type ViewMode } from "../viewPrefs";
-  import { parseSidePanel, SIDE_PANEL_KEY, sidePanelFor, type SidePanel } from "../layoutPrefs";
+  import { parseSidePanel, SIDE_PANEL_KEY, sidePanelFor } from "../layoutPrefs";
   import { parsePathHref } from "../paths";
   import FilePreview from "./FilePreview.svelte";
   import { jumpNotes, type JumpNote } from "../jumpNotes.svelte";
@@ -56,6 +56,11 @@
   import { promptAsk } from "../ask.svelte";
   import { jobOpen, openJob } from "../jobs.svelte";
   import JobDialog from "./JobDialog.svelte";
+  import ContextPanel from "./context/ContextPanel.svelte";
+  import {
+    CONTEXT_PANEL_KEY, CONTEXT_WIDTH, CONTEXT_WIDTH_KEY, parseContextPanel, sessionFacts, type ContextSidePanel,
+  } from "./context/facts";
+  import type { FullSpace } from "../views/spaces/spaces";
 
   let { server, pane, workspace, title, onClosed, open, url }: {
     server: string; pane: Pane; title: string;
@@ -103,6 +108,14 @@
       if (s === server && p === pane.pane) issueLinks = info;
     });
   });
+  /** a Sandcastle run's or grill's session, or one whose names/branch carry its tickets: the „Kontext“ tab */
+  const space = $derived(((app.spaces[server] ?? []) as FullSpace[]).find((s) => s.id === ws));
+  const ctxFacts = $derived(sessionFacts({
+    space,
+    tabLabel: workspace.tabs.find((tb) => tb.panes.some((p) => p.pane === pane.pane))?.label,
+    paneTitle: pane.title,
+    links: issueLinks,
+  }));
   /** a tapped ticket or issue: the Sandcastle board on it, else its GitHub/JIRA page in the side browser */
   async function openIssue(target: IssueTarget) {
     const at = await boardServer(server, app.servers.map((s) => s.id));
@@ -356,8 +369,9 @@
     // only "on" is kept: every session opened once would otherwise take a slot
     rememberViewPrefs(`${server}|${pane.pane}`, { zen: zen || undefined });
   });
-  // the side panel as last left in any session (one choice for all: switching session, space or worktree keeps it)
-  let panel = $state<SidePanel>(untrack(() => sidePanelFor(parseSidePanel(localStorage.getItem(SIDE_PANEL_KEY)), open, !!pane.fork)));
+  // the side panel as last left in any session (one choice for all: switching session, space or worktree keeps it);
+  // Sandcastle sessions keep their own choice, „Kontext“ until changed (below)
+  let panel = $state<ContextSidePanel>(untrack(() => sidePanelFor(parseSidePanel(localStorage.getItem(SIDE_PANEL_KEY)), open, !!pane.fork)));
   /** browser stays mounted (tunnels open) until its ✕, even while another panel tab shows */
   let browserOpen = $state(untrack(() => panel === "browser"));
   let browserRequest = $state<{ url: string } | null>(untrack(() => (open === "browser" && url ? { url } : null)));
@@ -412,7 +426,7 @@
     });
   });
 
-  function togglePanel(p: "chats" | "git" | "browser" | "info") {
+  function togglePanel(p: "context" | "chats" | "git" | "browser" | "info") {
     if (p === "browser") browserOpen = true;
     panel = panel === p ? "" : p;
     zen = false;
@@ -423,8 +437,23 @@
     if (panel === panelShown) return;
     panelShown = panel;
     try {
-      localStorage.setItem(SIDE_PANEL_KEY, panel);
+      localStorage.setItem(ctxFacts ? CONTEXT_PANEL_KEY : SIDE_PANEL_KEY, panel);
     } catch {}
+  });
+  // the session turns out to be a Sandcastle one (its space or its links arrive): split screen with its own
+  // panel and width – a dashboard quick action („Git“, „Browser“) still wins
+  let ctxApplied = false;
+  $effect(() => {
+    if (!ctxFacts || ctxApplied) return;
+    ctxApplied = true;
+    untrack(() => {
+      panelWidth = Number(localStorage.getItem(CONTEXT_WIDTH_KEY)) || CONTEXT_WIDTH;
+      if (open === "git" || open === "browser") return;
+      const p = parseContextPanel(localStorage.getItem(CONTEXT_PANEL_KEY));
+      panel = p === "chats" && pane.fork ? "git" : p;
+      panelShown = panel;
+      if (panel === "browser") browserOpen = true;
+    });
   });
 
   function startResize(e: PointerEvent) {
@@ -439,7 +468,7 @@
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
       try {
-        localStorage.setItem(PW, String(panelWidth));
+        localStorage.setItem(ctxFacts ? CONTEXT_WIDTH_KEY : PW, String(panelWidth));
       } catch {}
     };
     el.addEventListener("pointermove", move);
@@ -856,6 +885,9 @@
             <button class:on={mode === "terminal"} onclick={() => (mode = "terminal")} title={`${mod}${shift}T`}>{t("Terminal")}</button>
           </div>
         {/if}
+        {#if ctxFacts}
+          <button class="ib" class:on={panel === "context"} title={t("Kontext")} onclick={() => togglePanel("context")}><Icon name="castle" size={16} /></button>
+        {/if}
         {#if !pane.fork}
           <button class="ib" class:on={panel === "chats"} title={`${t("Nachfragen")}${chatCount ? ` · ${chatCount}` : ""} (${mod}${shift}K)`}
             onclick={() => togglePanel("chats")}><Icon name="message" size={16} /></button>
@@ -1000,16 +1032,20 @@
     {/if}
     <aside class="side" class:hidden={!panel || zen} style:width="{panelWidth}px">
       {#if panel || browserOpen}
+        <!-- a Sandcastle session's panel is narrower: only the open tab carries its name -->
         <div class="tabs">
-          {#if !pane.fork}<button class:on={panel === "chats"} onclick={() => (panel = "chats")}><Icon name="message" size={15} /> {t("Nachfragen")}</button>{/if}
-          <button class:on={panel === "git"} onclick={() => (panel = "git")}><Icon name="⑂" size={15} /> Git</button>
-          <button class:on={panel === "browser"} onclick={() => { browserOpen = true; panel = "browser"; }}><Icon name="◍" size={15} /> {t("Browser")}</button>
-          <button class:on={panel === "info"} onclick={() => (panel = "info")}><Icon name="ⓘ" size={15} /> {t("Info")}</button>
+          {#if ctxFacts}<button class:on={panel === "context"} title={t("Kontext")} onclick={() => (panel = "context")}><Icon name="castle" size={15} />{#if panel === "context"}{` ${t("Kontext")}`}{/if}</button>{/if}
+          {#if !pane.fork}<button class:on={panel === "chats"} title={t("Nachfragen")} onclick={() => (panel = "chats")}><Icon name="message" size={15} />{#if !ctxFacts || panel === "chats"}{` ${t("Nachfragen")}`}{/if}</button>{/if}
+          <button class:on={panel === "git"} title="Git" onclick={() => (panel = "git")}><Icon name="⑂" size={15} /> Git</button>
+          <button class:on={panel === "browser"} title={t("Browser")} onclick={() => { browserOpen = true; panel = "browser"; }}><Icon name="◍" size={15} />{#if !ctxFacts || panel === "browser"}{` ${t("Browser")}`}{/if}</button>
+          <button class:on={panel === "info"} title={t("Info")} onclick={() => (panel = "info")}><Icon name="ⓘ" size={15} />{#if !ctxFacts || panel === "info"}{` ${t("Info")}`}{/if}</button>
           <span class="grow"></span>
           <button class="x" title={t("Seitenleiste schließen")} onclick={() => (panel = "")}><Icon name="✕" size={15} /></button>
         </div>
         <div class="pbody">
-          {#if panel === "chats"}
+          {#if panel === "context" && ctxFacts}
+            <div class="fill"><ContextPanel {server} pane={pane.pane} facts={ctxFacts} {space} onTerminal={pane.agent ? () => (mode = "terminal") : undefined} /></div>
+          {:else if panel === "chats"}
             <div class="fill"><SideChats {server} main={pane.pane} {title} agent={pane.agent ?? undefined} bind:active={chatOpen} /></div>
           {:else if panel === "git"}
             <div class="fill"><GitPanel {server} {ws} openFile={gitOpen} /></div>

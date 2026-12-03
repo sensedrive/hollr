@@ -12,6 +12,7 @@ import { JiraAccess, type JiraCredentials } from "../src/jira";
 import { JiraCache } from "../src/jiracache";
 import { LiveRuns } from "../src/live";
 import { Prefs } from "../src/prefs";
+import { PullDetails } from "../src/pulldetail";
 import { Projects } from "../src/projects";
 import type { Issue, Pull, Release, Released } from "../src/types";
 import { issue, NOW, project, pull, snapshot } from "./fixtures";
@@ -28,6 +29,8 @@ let jira: FakeJira;
 let creds: JiraCredentials | null;
 /** GitHub label writes: issue id, removed label ids, and how many JIRA calls had happened before */
 let ghWrites: { id: string; remove: string[]; jiraCallsBefore: number }[];
+/** PR detail fetches (`slug#n`) */
+let pullFetches: string[];
 /** timers the guard set (none fire on their own) */
 let timers: { fn: () => void; ms: number }[];
 const TOKEN = "geheim-token-123";
@@ -53,6 +56,7 @@ async function call(path: string, init?: { method?: string; body?: unknown }) {
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "sc-http-"));
   gateCalls = [];
+  pullFetches = [];
   ghIssues = [issue(1, { labels: ["Sandcastle"] }), issue(2, { labels: ["story"] })];
   ghPulls = [];
   ghReleases = [];
@@ -82,6 +86,10 @@ beforeEach(() => {
       () => NOW,
     ),
     live: new LiveRuns(gate, () => NOW),
+    pulls: new PullDetails(async (slug, n) => {
+      pullFetches.push(`${slug}#${n}`);
+      return { ...pull(n), keys: [], additions: 1, deletions: 0, files: 1, checkCount: { total: 0, passed: 0, pending: 0 }, failed: [] };
+    }),
     async updateIssue(id, change) {
       ghWrites.push({ id, remove: change.removeLabelIds, jiraCallsBefore: jira.calls.length });
       const names = new Map(snapshot([]).labels.map((l) => [l.id, l.name]));
@@ -160,6 +168,16 @@ describe("API", () => {
     expect(err).toEqual({ status: 400, body: { error: "Unbekannte Operation." } });
     const servers = await call("/api/host/servers");
     expect((servers.body.servers as { id: string; self: boolean }[])[0]).toMatchObject({ id: "local", self: true });
+  });
+
+  test("pull: one PR from its project's repo; a bad number is 400, an unknown project 404", async () => {
+    const r = await call("/api/pull?slug=o/r&n=3809");
+    expect(r.status).toBe(200);
+    expect(r.body.pull).toMatchObject({ n: 3809, title: "PR 3809", failed: [] });
+    expect(pullFetches).toEqual(["o/r#3809"]);
+    expect((await call("/api/pull?slug=o/r&n=x")).status).toBe(400);
+    expect((await call("/api/pull?slug=o/nix&n=1")).status).toBe(404);
+    expect(pullFetches).toEqual(["o/r#3809"]);
   });
 });
 

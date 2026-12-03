@@ -50,6 +50,10 @@ hostEvents.onOpen = (ticket, repo) => {
   const t = parseOpen(ticket, repo);
   if (t) openTicket(t);
 };
+// „Logs“ in Hollr's session context: the Läufe view
+hostEvents.onShow = (view) => {
+  if (view === "runs") show("runs");
+};
 hostTheme().then(useTheme);
 
 const projectSelect = h("select", { class: "project", "aria-label": "Projekt" });
@@ -544,7 +548,13 @@ function tryOpen(): void {
 const initial = readHash(location.hash) || prefGet<string>("filter") || "";
 const linked = readOpen(location.hash);
 if (linked) history.replaceState(null, "", location.pathname + location.search + dropOpen(location.hash));
+// `show=runs` (Hollr's „Logs“): once, a reload keeps the remembered view
+const showRuns = new URLSearchParams(location.hash.replace(/^#/, "")).get("show") === "runs";
+if (showRuns) {
+  const rest = location.hash.replace(/^#/, "").split("&").filter((p) => p && p !== "show=runs").join("&");
+  history.replaceState(null, "", location.pathname + location.search + (rest ? `#${rest}` : ""));
+}
 pickSlug();
-show(state.view);
+show(showRuns ? "runs" : state.view);
 if (initial) setQuery(initial);
 if (linked) openTicket(linked);

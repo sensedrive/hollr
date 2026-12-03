@@ -8,6 +8,8 @@
   // „Verstecken“ (− , drag onto „Versteckt“) takes it off the list on every device – the server keeps it; „Versteckt“
   // at the bottom shows them without bringing them back. 〰 shows where a live call runs. A space whose
   // folder is gone (a worktree removed outside herdr) says so and offers closing.
+  // Mode „Sandcastle“: the runs, grills and leftover Sandcastle sessions of every machine instead (SandcastleList),
+  // with the same click and context menu; Spaces mode leaves them out.
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { statusLabel, t } from "$lib/i18n";
   import Icon from "./git/Icon.svelte";
@@ -15,24 +17,26 @@
   import { sessionTitle, spaceHue } from "$lib/shellLabels";
   import { allPanes, app, dialogs, findPane, go, lastTabRoute, nav, pollSpaces, refresh, refreshSpaces } from "$lib/store.svelte";
   import ContextMenu from "$lib/views/dashboard/ContextMenu.svelte";
-  import { statusRank, type MenuItem } from "$lib/views/dashboard/util";
+  import type { MenuItem } from "$lib/views/dashboard/util";
   import { ejectSpace, groupSpaces, space, type FullSpace } from "$lib/views/spaces/spaces";
   import { pendingSpaces } from "$lib/views/spaces/pending.svelte";
-  import { HOLLR_SECTIONS, hollrEntries, type HollrEntry, type HollrSection } from "$lib/views/spaces/hollrGroups";
+  import type { HollrEntry } from "$lib/views/spaces/hollrGroups";
+  import { panesOf, refreshSandcastle, spaceStatus } from "$lib/views/spaces/sandcastle.svelte";
+  import SandcastleList from "./SandcastleList.svelte";
   import CloseSpaceDialog from "$lib/views/spaces/CloseSpaceDialog.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import OpenWorktree from "./OpenWorktree.svelte";
   import LiveMark from "./LiveMark.svelte";
   import { hiddenSpaces } from "$lib/hiddenSpaces.svelte";
   import { sortable } from "$lib/sortable";
-  import { dotStatus, markUnread, resultSeen } from "$lib/inbox.svelte";
+  import { dotStatus, markUnread } from "$lib/inbox.svelte";
   import { currentServer } from "$lib/currentServer.svelte";
   import { shared, showError } from "$lib/shared.svelte";
   import { staleEntries } from "$lib/sharedState";
   import { orderAfterMove } from "$lib/tabOrder";
 
-  /** the Spaces / Chats switch, shown in the caption */
-  let { modeToggle }: { modeToggle?: Snippet } = $props();
+  /** the Spaces / Chats / Sandcastle switch, shown in the caption; `mode`: which list this shows */
+  let { modeToggle, mode = "spaces" }: { modeToggle?: Snippet; mode?: "spaces" | "sandcastle" } = $props();
 
   const FOLDED = "hollr.sidebar.folded";
   const loadSet = (key: string) => {
@@ -101,34 +105,32 @@
     const timer = setInterval(pollSpaces, 10_000);
     return () => clearInterval(timer);
   });
+  // the runs and grills of every machine (the Sandcastle switch's count needs them in every mode): once a server is
+  // connected, then every 20 s while the Sandcastle list shows, every minute otherwise
+  const reachable = $derived(app.servers.filter((s) => app.loaded[s.id] && !app.errors[s.id]).map((s) => s.id).join());
+  $effect(() => {
+    void reachable;
+    untrack(() => void refreshSandcastle());
+  });
+  $effect(() => {
+    const timer = setInterval(() => void refreshSandcastle(), mode === "sandcastle" ? 20_000 : 60_000);
+    return () => clearInterval(timer);
+  });
 
-  /** the space's sessions, the one that needs you first */
-  const panesOf = (server: string, ws: string) =>
-    allPanes(server).filter((r) => r.workspace.id === ws).sort((a, b) => statusRank(a) - statusRank(b));
   /** the space's sessions in their tab order (the list below the space you are in) */
   const sessionsOf = (server: string, ws: string) => allPanes(server).filter((r) => r.workspace.id === ws);
   /** one dot per session that is working, waiting for you or has a new result */
   const busyDots = (server: string, ws: string) =>
     sessionsOf(server, ws).map((r) => dotStatus(server, r.pane)).filter((s) => s === "working" || s === "blocked" || s === "done").slice(0, 5);
 
-  /** live status from the sessions (fresher than the space list), else what the server reported */
-  function statusOf(server: string, sp: FullSpace): string {
-    const panes = panesOf(server, sp.id);
-    for (const s of ["blocked", "working", "done", "idle"])
-      if (panes.some((r) => dotStatus(server, r.pane) === s)) return s;
-    const reported = sp.status ?? "unknown";
-    if (reported === "done" && panes.length && panes.every((r) => r.pane.status !== "done" || resultSeen(server, r.pane))) return "idle";
-    return reported;
-  }
 
   // only the current remote (the server tabs above switch it)
   const sections = $derived(
     app.servers.filter((s) => s.id === currentServer()).map((s) => {
       const spaces = (app.spaces[s.id] ?? []) as FullSpace[];
       // hidden ones (also off the dashboard) live in the „Versteckt“ list below until they need you; the ones Hollr
-      // opened for a Sandcastle run or a grill get their own list („Sandcastle & Grills“), the chats workspace is the
-      // sidebar's „Chats“ mode (ChatList)
-      const visible = spaces.filter((sp) => (!sp.hidden || statusOf(s.id, sp) === "blocked") && !sp.origin);
+      // opened for a Sandcastle run or a grill are the sidebar's „Sandcastle“ mode, the chats workspace its „Chats“ mode
+      const visible = spaces.filter((sp) => (!sp.hidden || spaceStatus(s.id, sp) === "blocked") && !sp.origin);
       return { server: s, loaded: app.spaces[s.id] !== undefined, groups: sortGroups(s.id, groupSpaces(visible)) };
     }),
   );
@@ -322,39 +324,18 @@
   const pendingOf = (server: string, id: string) => pendingSpaces.get(`${server}|${id}`);
 
   const hiddenList = $derived(hiddenSpaces.list(currentServer()));
-  /** spaces Hollr opened for runs and grills (server's `origin`): their own fold-out list – hidden ones only while
-   *  they wait for you, like the main list. The chats workspace is the sidebar's „Chats“ mode (ChatList). */
-  const hollrList = $derived(((app.spaces[currentServer()] ?? []) as FullSpace[])
-    .filter((sp) => sp.origin && sp.origin !== "chat" && (!sp.hidden || statusOf(currentServer(), sp) === "blocked")));
-  /** one entry per run (session + worktree), grill or leftover session, by where it stands (hollrGroups.ts) */
-  const hollrBy = $derived(hollrEntries(hollrList, (sp) => statusOf(currentServer(), sp)));
-  const hollrCount = $derived(HOLLR_SECTIONS.reduce((n, s) => n + hollrBy[s].length, 0));
-  const SECTION_LABEL: Record<HollrSection, string> = { active: "Läuft", review: "PR offen", done: "Erledigt", older: "Ältere Sitzungen" };
-  const HOLLR_OPEN = "hollr.sidebar.hollrOpen";
-  let hollrOpen = $state(localStorage.getItem(HOLLR_OPEN) !== "0");
-  function toggleHollr() {
-    hollrOpen = !hollrOpen;
-    try {
-      localStorage.setItem(HOLLR_OPEN, hollrOpen ? "1" : "0");
-    } catch {}
+  /** a Sandcastle entry's own menu items: its worktree space, its PR when only the worktree knows it */
+  function entryMenu(ev: MouseEvent, e: HollrEntry) {
+    rowMenu(ev, e.server, e.primary, [
+      ...(e.worktree ? [{ label: t("Worktree-Space öffnen"), icon: "⑂", action: () => go({ view: "space", server: e.server, ws: e.worktree!.id }) }] : []),
+      ...(e.pr && !e.primary.pr ? [{ label: t("Pull Request #{n} öffnen", { n: e.pr.n }), icon: "pr", action: () => openPr(e.pr!.url) }] : []),
+    ]);
   }
-  /** „Erledigt“ and „Ältere Sitzungen“ start folded; what the user opened stays open (this device) */
-  const SECTIONS_OPEN = "hollr.sidebar.hollrSections";
-  let sectionsOpen = $state(loadSet(SECTIONS_OPEN));
-  const sectionOpen = (s: HollrSection) => (s === "active" || s === "review" ? !sectionsOpen.has(`-${s}`) : sectionsOpen.has(s));
-  function toggleSection(s: HollrSection) {
-    const key = s === "active" || s === "review" ? `-${s}` : s;
-    sectionsOpen = toggle(sectionsOpen, SECTIONS_OPEN, key, !sectionsOpen.has(key));
-  }
-  /** the entry's own menu items: its worktree space, its PR when only the worktree knows it */
-  const entryMenu = (server: string, e: HollrEntry): MenuItem[] => [
-    ...(e.worktree ? [{ label: t("Worktree-Space öffnen"), icon: "⑂", action: () => go({ view: "space", server, ws: e.worktree!.id }) }] : []),
-    ...(e.pr && !e.primary.pr ? [{ label: t("Pull Request #{n} öffnen", { n: e.pr.n }), icon: "pr", action: () => openPr(e.pr!.url) }] : []),
-  ];
-  /** the entry's dot: the most urgent of its spaces */
-  function entryStatus(server: string, e: HollrEntry): string {
-    const all = e.spaces.map((s) => statusOf(server, s));
-    return ["blocked", "working", "done"].find((s) => all.includes(s)) ?? "idle";
+  let reloading = $state(false);
+  async function reloadSandcastle() {
+    reloading = true;
+    await refreshSandcastle(true);
+    reloading = false;
   }
   /** what *4 ↑1 ↓29 next to a space means */
   const statsTitle = (g: { dirty: number; ahead: number; behind: number }) =>
@@ -392,12 +373,22 @@
 </script>
 
 <div class="cap">
-  <span class="cap-l">{t("Spaces")}</span>
+  <span class="cap-l">{mode === "sandcastle" ? t("Sandcastle") : t("Spaces")}</span>
   {@render modeToggle?.()}
-  <button class="cap-add" disabled={!currentServer() || adding} title={t("Neuer Space")} aria-label={t("Neuer Space")} onclick={() => void newMain()}>
-    <Icon name={adding ? "loader" : "plus"} size={13} spin={adding} /></button>
+  {#if mode === "sandcastle"}
+    <button class="cap-add" disabled={reloading} title={t("Läufe und Grills neu laden")} aria-label={t("Läufe und Grills neu laden")}
+      onclick={() => void reloadSandcastle()}><Icon name={reloading ? "loader" : "reload"} size={13} spin={reloading} /></button>
+  {:else}
+    <button class="cap-add" disabled={!currentServer() || adding} title={t("Neuer Space")} aria-label={t("Neuer Space")} onclick={() => void newMain()}>
+      <Icon name={adding ? "loader" : "plus"} size={13} spin={adding} /></button>
+  {/if}
 </div>
-{#if addErr}<div class="adderr">{addErr}</div>{/if}
+{#if addErr && mode === "spaces"}<div class="adderr">{addErr}</div>{/if}
+
+{#if mode === "sandcastle"}
+<SandcastleList {currentWs} onOpen={(e) => open(e.server, e.primary)} onMenu={entryMenu} onPr={openPr}
+  onHide={(e) => { for (const s of e.spaces) void hideSpace(e.server, s.id); }} />
+{:else}
 
 <div class="tree" data-drop="spaces">
   {#each sections as sec (sec.server.id)}
@@ -422,7 +413,7 @@
       {@const hue = spaceHue(repo.label)}
       <div class="grp" data-sort-group={repo.id} use:sortable={{ axis: "y", onMove: reorder, dropOn: "[data-drop=hidden]", onDropOn: (id) => void hideSpace(sec.server.id, id) }}>
       {#each open_ ? [repo, ...trees] : [repo] as sp, i (sp.id)}
-        {@const st = statusOf(sec.server.id, sp)}
+        {@const st = spaceStatus(sec.server.id, sp)}
         {@const nested = i > 0}
         {@const key = `${sec.server.id}|${sp.id}`}
         {@const here = currentWs === key}
@@ -474,53 +465,8 @@
   {/each}
 </div>
 
-<!-- Hollr's own spaces and the hidden ones below the list; a space dragged onto „Versteckt“ is hidden, one dragged up
-     from it comes back -->
+<!-- the hidden spaces below the list; a space dragged onto „Versteckt“ is hidden, one dragged up from it comes back -->
 <div class="foot">
-  {#if hollrCount}
-    {@const server = currentServer()}
-    <div class="hollr-box">
-      <button class="cap cap-btn" onclick={toggleHollr} aria-expanded={hollrOpen}
-        title={t("Spaces, die Hollr für Sandcastle-Läufe und Grills geöffnet hat")}>
-        <span class="cap-l">{t("Sandcastle & Grills")}</span>
-        <span class="hcount">{hollrCount}</span>
-        <Icon name={hollrOpen ? "chevronD" : "chevronR"} size={12} />
-      </button>
-      {#if hollrOpen}
-        {#each HOLLR_SECTIONS.filter((s) => hollrBy[s].length) as section (section)}
-          <button class="sec-head" onclick={() => toggleSection(section)} aria-expanded={sectionOpen(section)}>
-            <Icon name={sectionOpen(section) ? "chevronD" : "chevronR"} size={10} />
-            <span>{t(SECTION_LABEL[section])}</span>
-            <span class="sec-count">{hollrBy[section].length}</span>
-          </button>
-          {#if sectionOpen(section)}
-            {#each hollrBy[section] as e (e.key)}
-              {@const st = entryStatus(server, e)}
-              {@const pending = e.spaces.map((s) => pendingOf(server, s.id)).find(Boolean)}
-              <div class="srow" class:here={e.spaces.some((s) => currentWs === `${server}|${s.id}`)} class:pending={!!pending}>
-                <button class="item" onclick={() => open(server, e.primary)} oncontextmenu={(ev) => rowMenu(ev, server, e.primary, entryMenu(server, e))}
-                  title={[e.name, e.pr ? `PR #${e.pr.n}${e.pr.title ? ` – ${e.pr.title}` : ""}` : "", statusLabel(st), e.primary.root].filter(Boolean).join(" · ")}>
-                  {#if pending}<span class="spin" title={pending}></span>
-                  {:else if e.kind === "grill"}<span class="kind" title={t("Grill")}>🔥</span>
-                  {:else}<span class="kind"><Icon name="castle" size={13} /></span>{/if}
-                  <span class="name ellipsis">{e.name}</span>
-                  {#each e.spaces as s (s.id)}<LiveMark server={server} ws={s.id} />{/each}
-                  <span class="dots">{#if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
-                </button>
-                {#if e.pr}
-                  {@const pr = e.pr}
-                  <button class="prlink" title={t("Pull Request #{n} auf GitHub öffnen", { n: pr.n })} aria-label={t("Pull Request #{n} öffnen", { n: pr.n })}
-                    onclick={() => openPr(pr.url)}><Icon name="pr" size={12} /></button>
-                {/if}
-                <button class="hide" title={t("Verstecken – läuft weiter")} aria-label={t("Verstecken")}
-                  onclick={() => { for (const s of e.spaces) void hideSpace(server, s.id); }}><Icon name="minus" size={12} /></button>
-              </div>
-            {/each}
-          {/if}
-        {/each}
-      {/if}
-    </div>
-  {/if}
   <div class="hidden-box" data-drop="hidden" class:empty={!hiddenList.length}>
     <button class="cap cap-btn" onclick={toggleHidden} aria-expanded={hiddenOpen}
       title={hiddenOpen ? t("Versteckte Spaces zuklappen – sie bleiben versteckt") : t("Versteckte Spaces zeigen – sie bleiben versteckt")}>
@@ -532,7 +478,7 @@
       {#if hiddenList.length}
         <div class="hidden-list" use:sortable={{ axis: "y", attr: "hidden-id", dropOn: "[data-drop=spaces]", onDropOn: (id) => void unhideSpace(currentServer(), id) }}>
           {#each hiddenList as sp (sp.id)}
-            {@const st = statusOf(currentServer(), sp)}
+            {@const st = spaceStatus(currentServer(), sp)}
             <div class="srow hrow" class:here={currentWs === `${currentServer()}|${sp.id}`} class:pending={!!pendingOf(currentServer(), sp.id)} data-hidden-id={sp.id}>
               <button class="item" onclick={() => open(currentServer(), sp)} oncontextmenu={(e) => hiddenMenu(e, currentServer(), sp)}
                 title={[sp.label, sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
@@ -554,6 +500,7 @@
     {/if}
   </div>
 </div>
+{/if}
 
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => (menu = null)} />
@@ -679,11 +626,6 @@
   .sess:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .sname { flex: 1; min-width: 0; }
 
-  .prlink { all: unset; cursor: pointer; position: absolute; top: 50%; right: 28px; translate: 0 -50%; width: 22px; height: 22px;
-    display: grid; place-items: center; border-radius: 6px; color: var(--dim); opacity: 0; }
-  .srow:hover .prlink, .prlink:focus-visible { opacity: 1; }
-  .prlink:hover { background: var(--border); color: var(--fg); }
-  .prlink:focus-visible { outline: 2px solid var(--accent); }
   .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* data-drop-over: set by sortable while a space hangs over the other list */
   .tree:global([data-drop-over]) { outline: 2px dashed color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 2px; border-radius: 8px; }
@@ -691,16 +633,7 @@
   .hidden-box { border-radius: var(--r-md, 10px); }
   .hidden-box:global([data-drop-over]) { background: color-mix(in srgb, var(--accent) 12%, var(--side)); }
   .hidden-box.empty .cap { opacity: .7; }
-  /* spaces Hollr opened for runs and grills */
-  .hollr-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
-  /* Läuft / PR offen / Erledigt / Ältere Sitzungen inside „Sandcastle & Grills“ */
-  .sec-head { all: unset; cursor: pointer; display: flex; align-items: center; gap: 5px; padding: 4px 10px 1px 12px;
-    font-size: 11px; font-weight: 500; color: var(--dim); }
-  .sec-head:hover, .sec-head:focus-visible { color: var(--fg); }
-  .sec-head:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
-  .sec-count { font: 10.5px var(--mono); }
-  .kind { font-size: 11px; flex: none; width: 13px; display: grid; place-items: center; color: var(--dim); margin-left: -3px; }
-  /* the lists below read quieter than the user's own spaces above */
+  /* the hidden list reads quieter than the user's own spaces above */
   .foot .name { color: var(--muted); font-weight: 500; }
   .foot .here .name { color: var(--fg); }
   .hidden-list { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
