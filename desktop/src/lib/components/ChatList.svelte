@@ -38,6 +38,8 @@
   import { ordered } from "$lib/tabOrder";
   import { serverOrder } from "$lib/tabOrders.svelte";
   import { machineFilter } from "$lib/machineScope.svelte";
+  import { scrollToReveal } from "$lib/views/spaces/reveal";
+  import { reveal, revealKeys, takeReveal } from "$lib/views/spaces/revealState.svelte";
   import { chatItems, groupChats, ownTitle, TITLE_MAX, togglePin, type ChatItem, type GroupKey } from "$lib/chatList";
   import { checkVoice, startVoice, useLocalLive, voiceActive, voiceSession } from "$lib/voice/voice.svelte";
 
@@ -97,6 +99,15 @@
   const keyOf = (c: ChatItem) => `${c.server}|${c.id ?? `pane:${c.pane}`}`;
   const isPinned = (c: ChatItem) => !!c.id && shared.of(c.server).chatPins.includes(c.id);
   const currentKey = $derived(nav.route.view === "agent" ? `${nav.route.server}|${nav.route.pane}` : "");
+  // a jump to a chat (revealState.svelte.ts): scroll it into view – the list has nothing to unfold
+  let listEl = $state<HTMLElement>();
+  $effect(() => {
+    void reveal.req?.seq;
+    untrack(() => {
+      const r = takeReveal("chats");
+      if (r) void tick().then(() => requestAnimationFrame(() => scrollToReveal([listEl], revealKeys(r))));
+    });
+  });
   const label = (s: string) => serverById(s)?.label ?? s;
   /** in a row the title comes first: the label's first word („MBP-von-Martin.localdomain“ → „MBP“), whole in the tooltip */
   const shortLabel = (s: string) => label(s).split(/[-.\s]/)[0] || label(s);
@@ -228,7 +239,7 @@
 </script>
 
 <div class="cap"><span class="cap-l">{t("Chats")}</span>{@render modeToggle?.()}</div>
-<div class="chatlist">
+<div class="chatlist" bind:this={listEl}>
   <div class="new">
     <button class="add" disabled={!target || adding} onclick={() => void newOne()}>
       <Icon name={adding ? "loader" : "chat-plus"} size={15} spin={adding} /><span>{t("Neuer Chat")}</span>
@@ -260,7 +271,7 @@
         {@const ref = c.pane ? findPane(c.server, c.pane) : undefined}
         {@const st = ref ? dotStatus(c.server, ref.pane) : ""}
         {@const busy = resuming === key}
-        <div class="srow" class:sel={!!c.pane && currentKey === `${c.server}|${c.pane}`} class:past={!c.pane}>
+        <div class="srow" class:sel={!!c.pane && currentKey === `${c.server}|${c.pane}`} class:past={!c.pane} data-reveal={c.pane ? `${c.server}|${c.pane}` : undefined}>
           {#if editing === key}
             <input class="rename" bind:value={draft} maxlength={TITLE_MAX} aria-label={t("Umbenennen …")}
               placeholder={c.ompTitle} onblur={() => saveRename(c)}

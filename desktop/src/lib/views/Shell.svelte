@@ -12,7 +12,10 @@
   } from "$lib/store.svelte";
   import SpacesSidebar from "$lib/components/SpacesSidebar.svelte";
   import ChatList from "$lib/components/ChatList.svelte";
-  import { sandcastleSections } from "$lib/views/spaces/sandcastle.svelte";
+  import { sandcastleSections, spaceStatus } from "$lib/views/spaces/sandcastle.svelte";
+  import { revealMode } from "$lib/views/spaces/reveal";
+  import { requestReveal } from "$lib/views/spaces/revealState.svelte";
+  import type { FullSpace } from "$lib/views/spaces/spaces";
   import WorkspaceTabs from "$lib/components/WorkspaceTabs.svelte";
   import MachineSwitcher from "$lib/components/MachineSwitcher.svelte";
   import LiveCard from "$lib/components/LiveCard.svelte";
@@ -196,8 +199,8 @@
   });
   const mod = navigator.platform.toLowerCase().includes("mac") ? "⌘" : "Ctrl+";
 
-  // ---- the sidebar below the navigation: the spaces of the current server, the chats of all of them, or the
-  // Sandcastle runs and grills of all of them (remembered)
+  // ---- the sidebar below the navigation: the spaces of the machine in scope, its chats, or its Sandcastle runs and
+  // grills (remembered)
   type SideMode = "spaces" | "chats" | "sandcastle";
   const SIDE_MODE = "hollr.sidebar.mode";
   const savedMode = localStorage.getItem(SIDE_MODE);
@@ -211,6 +214,32 @@
   /** the Sandcastle switch's count: what waits for you or runs, on any machine – amber while something waits */
   const sandcastle = $derived(sandcastleSections());
   const sandcastleBusy = $derived(sandcastle.waiting.length + sandcastle.active.length);
+
+  // A jump to another session or space (Inbox, ⌘K, a notification, the Kontext panel, …) shows it in the sidebar: the
+  // mode that lists it, its folds opened, scrolled to (reveal.ts; the lists take the request). Only when the target
+  // changes – a mode picked by hand afterwards stays – and not for the session the app starts on. The machine scope
+  // follows by itself: a picked machine is the current server, which follows the open session (currentServer.svelte.ts).
+  const bootRoute = nav.route;
+  let revealed = "";
+  $effect(() => {
+    const r = nav.route;
+    if (r.view !== "agent" && r.view !== "space") return;
+    const server = r.server;
+    const pane = r.view === "agent" ? r.pane : undefined;
+    const ws = r.view === "agent" ? findPane(server, r.pane)?.workspace.id : r.ws;
+    const spaces = app.spaces[server] as FullSpace[] | undefined;
+    if (!ws || !spaces) return; // shown once the machine's sessions and spaces are there
+    const key = `${server}|${pane ?? ws}`;
+    if (key === revealed) return;
+    revealed = key;
+    if (r === bootRoute) return;
+    untrack(() => {
+      const sp = spaces.find((s) => s.id === ws);
+      const mode = revealMode(sp, !!sp?.hidden && spaceStatus(server, sp) !== "blocked");
+      if (mode !== sideMode) setSideMode(mode);
+      requestReveal({ mode, server, ws, ...(pane ? { pane } : {}) });
+    });
+  });
 
   // ---- the sidebar shown or hidden (⌘\), remembered per computer
   const SIDE_HIDDEN = "hollr.sidebar.hidden";

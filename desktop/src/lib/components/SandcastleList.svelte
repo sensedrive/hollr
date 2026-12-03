@@ -6,7 +6,7 @@
   // pill, then its PR / ticket chips and – under „Alle“ – the machine; what goes on shows the run's progress (children
   // merged or the stage) as a bar, the grill's seven steps as ticks (the server's `sandcastle` gate). Click and
   // right-click work like the Spaces list.
-  import { onMount } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { t } from "$lib/i18n";
   import Icon from "./git/Icon.svelte";
   import LiveMark from "./LiveMark.svelte";
@@ -16,6 +16,8 @@
   import { pendingSpaces } from "$lib/views/spaces/pending.svelte";
   import { byKind, showsProject, type HollrEntry } from "$lib/views/spaces/hollrGroups";
   import { refreshSandcastle, sandcastleSections, sandcastleTitle, spaceStatus } from "$lib/views/spaces/sandcastle.svelte";
+  import { sandcastleOpens, scrollToReveal } from "$lib/views/spaces/reveal";
+  import { reveal, revealKeys, takeReveal } from "$lib/views/spaces/revealState.svelte";
 
   let { currentWs, onOpen, onMenu, onHide, onPr }: {
     /** `server|ws` of the space shown now */
@@ -48,6 +50,19 @@
       localStorage.setItem(FOLD, JSON.stringify([...next]));
     } catch {}
   }
+
+  // a jump to one of these (revealState.svelte.ts): open the groups that hold it, scroll to it
+  let listEl = $state<HTMLElement>();
+  $effect(() => {
+    void reveal.req?.seq;
+    untrack(() => {
+      const r = takeReveal("sandcastle");
+      const e = r && Object.values(by).flat().find((x) => x.server === r.server && x.spaces.some((s) => s.id === r.ws));
+      if (!r || !e) return;
+      for (const g of sandcastleOpens(e)) if (!open(g)) toggle(g);
+      void tick().then(() => requestAnimationFrame(() => scrollToReveal([listEl], revealKeys(r))));
+    });
+  });
 
   /** the machine pill: its name, or – when long – its avatar label in the switcher (p16); dot red when unreachable */
   const machineTone = (id: string) => (app.errors[id] ? "danger" : app.loaded[id] ? "ok" : "idle");
@@ -135,7 +150,7 @@
   {@const pending = e.spaces.map((x) => pendingSpaces.get(`${e.server}|${x.id}`)).find(Boolean)}
   {@const here = e.spaces.some((x) => currentWs === `${e.server}|${x.id}`)}
   {@const st = e.spaces.map((x) => spaceStatus(e.server, x))}
-  <div class="ent" class:here class:pending={!!pending}>
+  <div class="ent" class:here class:pending={!!pending} data-reveal={e.spaces.map((x) => `${e.server}|${x.id}`).join(" ")}>
     <button class="item" onclick={() => onOpen(e)} oncontextmenu={(ev) => onMenu(ev, e)} title={tip(e, ti.summary)}>
       <span class="l1">
         {#if pending}<span class="badge"><span class="spin" title={pending}></span></span>
@@ -190,7 +205,7 @@
 {#if empty}
   <div class="none">{only ? t("Auf {machine} gibt es keine Sandcastle-Läufe oder Grills.", { machine: machineName(only) }) : t("Keine Sandcastle-Läufe oder Grills auf deinen Maschinen.")}</div>
 {/if}
-<div class="list">
+<div class="list" bind:this={listEl}>
   {#if k.waiting.length}
     {@render head("waiting", t("Wartet auf dich"), k.waiting.length, "waiting")}
     {#if open("waiting")}{#each k.waiting as e (e.key)}{@render entry(e)}{/each}{/if}

@@ -25,6 +25,8 @@
   import { pendingSpaces } from "$lib/views/spaces/pending.svelte";
   import type { HollrEntry } from "$lib/views/spaces/hollrGroups";
   import { panesOf, refreshSandcastle, spaceStatus } from "$lib/views/spaces/sandcastle.svelte";
+  import { scrollToReveal, spacesOpens } from "$lib/views/spaces/reveal";
+  import { reveal, revealKeys, takeReveal } from "$lib/views/spaces/revealState.svelte";
   import SandcastleList from "./SandcastleList.svelte";
   import CloseSpaceDialog from "$lib/views/spaces/CloseSpaceDialog.svelte";
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -360,6 +362,25 @@
       localStorage.setItem(HIDDEN_OPEN, hiddenOpen ? "1" : "0");
     } catch {}
   }
+
+  // a jump to a space or session in Spaces mode (revealState.svelte.ts): open „Versteckt“ or its repo group, scroll to it
+  let treeEl = $state<HTMLElement>();
+  let footEl = $state<HTMLElement>();
+  $effect(() => {
+    void reveal.req?.seq;
+    if (mode !== "spaces") return;
+    untrack(() => {
+      const r = takeReveal("spaces");
+      const spaces = r ? ((app.spaces[r.server] ?? []) as FullSpace[]) : [];
+      const sp = spaces.find((s) => s.id === r?.ws);
+      if (!r || !sp) return;
+      const shown = (s: FullSpace) => !s.hidden || spaceStatus(r.server, s) === "blocked";
+      const o = spacesOpens(sp, spaces.filter((s) => shown(s) && !s.origin), !shown(sp));
+      if (o.hidden && !hiddenOpen) toggleHidden();
+      if (o.repo) folded = toggle(folded, FOLDED, `${r.server}|${o.repo}`, false);
+      void tick().then(() => requestAnimationFrame(() => scrollToReveal([treeEl, footEl], revealKeys(r))));
+    });
+  });
   function hiddenMenu(e: MouseEvent, server: string, sp: FullSpace) {
     e.preventDefault();
     menu = {
@@ -398,7 +419,7 @@
   onHide={(e) => { for (const s of e.spaces) void hideSpace(e.server, s.id); }} />
 {:else}
 
-<div class="tree" data-drop="spaces">
+<div class="tree" data-drop="spaces" bind:this={treeEl}>
   {#each sections as sec (sec.server.id)}
     {#if sections.length > 1}
       <!-- under „Alle“: each machine's spaces under its name -->
@@ -437,7 +458,7 @@
         {@const here = currentWs === key}
         {@const dots = busyDots(sec.server.id, sp.id)}
         {@const branchShown = spaceBranch(sp, nested, here)}
-        <div class="srow" class:sel={spacePage === key} class:here class:nested class:pending={!!pendingOf(sec.server.id, sp.id)} data-sort-id={nested ? sp.id : undefined}>
+        <div class="srow" class:sel={spacePage === key} class:here class:nested class:pending={!!pendingOf(sec.server.id, sp.id)} data-sort-id={nested ? sp.id : undefined} data-reveal={key}>
           <button class="item" onclick={() => onRowClick(sec.server.id, sp)} ondblclick={() => onRowDblClick(sec.server.id, sp)}
             oncontextmenu={(e) => rowMenu(e, sec.server.id, sp)}
             title={[sp.label, sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
@@ -471,7 +492,7 @@
               {@const all = (app.spaces[sec.server.id] ?? []) as FullSpace[]}
               {@const sb = sessionBranch(all, sp, r.pane.cwd)}
               <button class="sess" class:sel={currentPane === r.pane.pane} title={[name, checkoutBranch(all, r.pane.cwd), statusLabel(ds)].filter(Boolean).join(" · ")}
-                onclick={() => go({ view: "agent", server: sec.server.id, pane: r.pane.pane })}>
+                data-reveal={`${sec.server.id}|${r.pane.pane}`} onclick={() => go({ view: "agent", server: sec.server.id, pane: r.pane.pane })}>
                 <AgentBadge agent={r.pane.agent} size={18} />
                 <span class="sname ellipsis" class:tight={!!sb}>{name}</span>
                 {#if sb}<span class="br" style:min-width="{Math.min(sb.length, 9)}ch">{sb}</span>{/if}
@@ -489,7 +510,7 @@
 </div>
 
 <!-- the hidden spaces below the list; a space dragged onto „Versteckt“ is hidden, one dragged up from it comes back -->
-<div class="foot">
+<div class="foot" bind:this={footEl}>
   <div class="hidden-box" data-drop="hidden" class:empty={!hiddenList.length}>
     <button class="cap cap-btn" onclick={toggleHidden} aria-expanded={hiddenOpen}
       title={hiddenOpen ? t("Versteckte Spaces zuklappen – sie bleiben versteckt") : t("Versteckte Spaces zeigen – sie bleiben versteckt")}>
@@ -502,7 +523,7 @@
         <div class="hidden-list" use:sortable={{ axis: "y", attr: "hidden-id", dropOn: "[data-drop=spaces]", onDropOn: (key) => { const [server, id] = key.split("|"); void unhideSpace(server!, id!); } }}>
           {#each hiddenList as { server, sp } (`${server}|${sp.id}`)}
             {@const st = spaceStatus(server, sp)}
-            <div class="srow hrow" class:here={currentWs === `${server}|${sp.id}`} class:pending={!!pendingOf(server, sp.id)} data-hidden-id={`${server}|${sp.id}`}>
+            <div class="srow hrow" class:here={currentWs === `${server}|${sp.id}`} class:pending={!!pendingOf(server, sp.id)} data-hidden-id={`${server}|${sp.id}`} data-reveal={`${server}|${sp.id}`}>
               <button class="item" onclick={() => open(server, sp)} oncontextmenu={(e) => hiddenMenu(e, server, sp)}
                 title={[sp.label, sp.git?.branch, statusLabel(st), sections.length > 1 ? app.servers.find((s) => s.id === server)?.label : "", sp.root].filter(Boolean).join(" · ")}>
                 {#if pendingOf(server, sp.id)}<span class="spin" title={pendingOf(server, sp.id)}></span>
