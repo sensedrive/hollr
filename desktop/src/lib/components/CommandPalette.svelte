@@ -48,14 +48,13 @@
           run: () => void startContextChat(forkable.server.id, forkable.pane.pane) }]
       : []),
     { id: "c:inbox", label: t("Inbox"), icon: "inbox", kbd: `${mod}1`, run: () => go({ view: "inbox" }) },
-    { id: "c:dash", label: t("Übersicht"), icon: "grid", kbd: `${mod}2`, run: () => go({ view: "dashboard" }) },
     // the server's page; ⌘⌥1…9 switches to the server itself (its last session), so no shortcut here
     ...app.servers.map((s): Item => ({
       id: `c:srv:${s.id}`, label: t("Server-Info: {server}", { server: s.label }), icon: "server",
       run: () => go({ view: "serverinfo", server: s.id }),
     })),
     { id: "c:agents", label: t("Alle Agents"), icon: "list", run: () => go({ view: "agents" }) },
-    { id: "c:spaces", label: t("Alle Spaces"), icon: "space", run: () => go({ view: "spaces" }) },
+    { id: "c:spaces", label: t("Alle Spaces"), icon: "space", kbd: `${mod}2`, run: () => go({ view: "spaces" }) },
     { id: "c:newspace", label: t("Neuer Space"), icon: "plus", run: () => (dialogs.newSpace = {}) },
     { id: "c:pair", label: t("Server koppeln"), icon: "plus", run: () => (dialogs.pair = true) },
     { id: "c:settings", label: t("Einstellungen"), icon: "sliders", kbd: `${mod},`, run: () => go({ view: "settings" }) },

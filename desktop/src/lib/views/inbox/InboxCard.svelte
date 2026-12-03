@@ -13,16 +13,20 @@
   import { openSession } from "../dashboard/sessionMenu.svelte";
   import { agentName, relTime } from "../dashboard/util";
   import AgentBadge from "$lib/components/AgentBadge.svelte";
+  import CastleMark from "./CastleMark.svelte";
   import Kbd from "./Kbd.svelte";
+  import MachinePill from "./MachinePill.svelte";
   import Pill from "./Pill.svelte";
   import { commandOf, permissionOf } from "./parts";
 
-  let { entry, ctx, project, several, now, glow = false, selected = false, expanded = false, folded = false, onSelect, onExpand, onMenu }: {
+  let { entry, ctx, project, several, castle, now, glow = false, selected = false, expanded = false, folded = false, onSelect, onExpand, onMenu }: {
     entry: InboxEntry & { ref: PaneRef };
     ctx?: SessionContext;
     project: Project;
-    /** several machines paired: name the machine */
+    /** name the machine (several paired, the switcher on „Alle“) */
     several: boolean;
+    /** a Sandcastle run's or a grill's session */
+    castle?: "sandcastle" | "grill";
     /** the view's clock, so „vor 3 Min.“ moves on */
     now: number;
     /** the top entry: the only one that glows */
@@ -162,7 +166,9 @@
 </script>
 
 {#snippet space()}
-  <span class="space">{#if several}<span class="dim">{r.server.label} ·</span>{/if}<i style:background={spaceHue(r.workspace.label)}></i>{r.workspace.label}</span>
+  {#if castle}<CastleMark kind={castle} />{/if}
+  <span class="space"><i style:background={spaceHue(r.workspace.label)}></i><span class="ellipsis">{r.workspace.label}</span></span>
+  {#if several}<MachinePill label={r.server.label} />{/if}
 {/snippet}
 
 {#if folded}

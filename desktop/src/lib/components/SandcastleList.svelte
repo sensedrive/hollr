@@ -1,16 +1,21 @@
 <script lang="ts">
-  // The sidebar's „Sandcastle“ mode (Hollr Next): the runs, grills and leftover Sandcastle sessions of every machine
-  // in one list, grouped by where they stand – Wartet auf dich, Läuft, PR offen, Erledigt, Ältere (folded). An entry:
-  // what it is about and its status pill, then its PR / ticket chips and the machine it runs on; what runs shows its
-  // grill step or run progress (the server's `sandcastle` gate). Click and right-click work like the Spaces list.
+  // The sidebar's „Läufe & Grills“ mode (Hollr Next): the Sandcastle runs, grills and leftover Sandcastle sessions of
+  // the machines in the switcher's scope (machineScope.svelte.ts) in one list, by kind – what waits for you (either
+  // kind) on top, then „Läufe“, then „Grills“, each going first and its finished ones folded into „Erledigt“, then the
+  // leftover sessions. Every row carries its kind badge (castle blue / flame orange): what it is about and its status
+  // pill, then its PR / ticket chips and – under „Alle“ – the machine; what goes on shows the run's progress (children
+  // merged or the stage) as a bar, the grill's seven steps as ticks (the server's `sandcastle` gate). Click and
+  // right-click work like the Spaces list.
   import { onMount } from "svelte";
   import { t } from "$lib/i18n";
   import Icon from "./git/Icon.svelte";
   import LiveMark from "./LiveMark.svelte";
   import { app } from "$lib/store.svelte";
+  import { machineFilter, setAllMachines } from "$lib/machineScope.svelte";
+  import { machineLabels } from "$lib/shellLabels";
   import { pendingSpaces } from "$lib/views/spaces/pending.svelte";
-  import { entryTitle, HOLLR_SECTIONS, showsProject, type HollrEntry, type HollrSection } from "$lib/views/spaces/hollrGroups";
-  import { issueTitle, refreshSandcastle, sandcastleSections, spaceStatus } from "$lib/views/spaces/sandcastle.svelte";
+  import { byKind, showsProject, type HollrEntry } from "$lib/views/spaces/hollrGroups";
+  import { refreshSandcastle, sandcastleSections, sandcastleTitle, spaceStatus } from "$lib/views/spaces/sandcastle.svelte";
 
   let { currentWs, onOpen, onMenu, onHide, onPr }: {
     /** `server|ws` of the space shown now */
@@ -25,37 +30,43 @@
   onMount(() => void refreshSandcastle());
 
   const by = $derived(sandcastleSections());
+  const k = $derived(byKind(by));
   const withProject = $derived(showsProject(by));
-  const empty = $derived(HOLLR_SECTIONS.every((s) => !by[s].length));
+  const only = $derived(machineFilter());
+  const empty = $derived(Object.values(k).every((l) => !l.length));
 
-  const LABEL: Record<HollrSection, string> = { waiting: "Wartet auf dich", active: "Läuft", review: "PR offen", done: "Erledigt", older: "Ältere" };
-  /** sections the user folded or opened (this device); „Ältere“ starts folded */
-  const FOLD = "hollr.sidebar.sandcastleFold";
+  /** groups the user folded or opened (this device); „Erledigt“ and „Ältere Sitzungen“ start folded */
+  const FOLD = "hollr.sidebar.sandcastleFold2";
+  const SHUT = new Set(["runsDone", "grillsDone", "older"]);
   let toggled = $state(new Set<string>(JSON.parse(localStorage.getItem(FOLD) ?? "[]") as string[]));
-  const open = (s: HollrSection) => toggled.has(s) !== (s !== "older");
-  function toggle(s: HollrSection) {
+  const open = (g: string) => toggled.has(g) !== !SHUT.has(g);
+  function toggle(g: string) {
     const next = new Set(toggled);
-    if (!next.delete(s)) next.add(s);
+    if (!next.delete(g)) next.add(g);
     toggled = next;
     try {
       localStorage.setItem(FOLD, JSON.stringify([...next]));
     } catch {}
   }
 
-  /** the machine pill's dot: unreachable red, connected green, not loaded yet grey */
+  /** the machine pill: its name, or – when long – its avatar label in the switcher (p16); dot red when unreachable */
   const machineTone = (id: string) => (app.errors[id] ? "danger" : app.loaded[id] ? "ok" : "idle");
-  const machineLabel = (id: string) => app.servers.find((s) => s.id === id)?.label ?? id;
+  const labels = $derived(new Map(machineLabels(app.servers.map((s) => s.label)).map((l, i) => [app.servers[i]!.id, l])));
+  const machineName = (id: string) => app.servers.find((s) => s.id === id)?.label ?? id;
+  const machineShort = (id: string) => (machineName(id).length <= 9 ? machineName(id) : (labels.get(id) ?? machineName(id)));
 
-  function title(e: HollrEntry) {
-    const g = e.grill;
-    return entryTitle(e, g?.slug && g.n !== null && !e.pr ? issueTitle(g.slug, g.n) : undefined);
-  }
-  /** the right-hand pill: waits, step / progress, PR state */
+  /** the run's stages (its batch flow), as the list names them */
+  const STAGE: Record<string, string> = { worktree: "Worktree", sandcastle: "Bauen", checks: "Prüfungen", pr: "PR", deploy: "Testserver", testplan: "Testplan" };
+  const going = (e: HollrEntry) => e.section === "active" || e.section === "waiting";
+
+  /** the right-hand pill: waits, step / children / stage, PR state */
   function pill(e: HollrEntry): { text: string; tone: string } | null {
     if (e.section === "waiting") return { text: t("wartet"), tone: "waiting" };
     if (e.section === "active") {
       const step = e.grill?.step;
       if (step && step <= 7) return { text: `${step}/7`, tone: "working" };
+      const stage = e.run?.flow?.current;
+      if (stage && stage !== "sandcastle" && STAGE[stage]) return { text: t(STAGE[stage]!), tone: "working" };
       const p = e.run?.progress;
       if (p?.total) return { text: `${p.merged}/${p.total}`, tone: "working" };
       return { text: t("läuft"), tone: "working" };
@@ -65,86 +76,146 @@
       return e.pr?.state === "closed" ? { text: t("geschlossen"), tone: "dim" } : e.pr ? { text: t("gemergt"), tone: "success" } : { text: t("fertig"), tone: "success" };
     return null;
   }
-  /** the progress line of what runs: the grill's step, the run's merged children */
-  function progress(e: HollrEntry): { pct: number; text: string } | null {
-    if (e.section !== "active") return null;
+  /** a grill's seven steps (`ticks`: the step it is at), a run's bar (`pct`: children merged, else its stage) */
+  function progress(e: HollrEntry): { ticks?: number; pct?: number; text: string } | null {
+    if (!going(e)) return null;
     const g = e.grill;
     if (g?.step && g.step <= 7) {
       const label = g.steps?.[g.step - 1]?.label;
-      return { pct: (g.step - 1) / 7, text: label ? t("Schritt {n} · {label}", { n: g.step, label }) : t("Schritt {n} von 7", { n: g.step }) };
+      return { ticks: g.step, text: label ? t("Schritt {n} · {label}", { n: g.step, label }) : t("Schritt {n} von 7", { n: g.step }) };
     }
-    const p = e.run?.progress;
-    if (!p?.total) return null;
-    const round = e.run?.flow?.pass?.n;
-    const done = t("{m} von {n} gemergt", { m: p.merged, n: p.total });
-    return { pct: p.merged / p.total, text: round ? t("Runde {r} · {done}", { r: round, done }) : done };
+    const r = e.run;
+    if (!r) return null;
+    const p = r.progress;
+    const stage = r.flow?.current ?? null;
+    const children = p.total ? t("{m} von {n} gemergt", { m: p.merged, n: p.total }) : "";
+    const stages = r.flow?.stages ?? [];
+    if (stage && stage !== "sandcastle" && STAGE[stage]) {
+      const at = stages.findIndex((s) => s.stage === stage);
+      return { pct: at >= 0 && stages.length ? at / stages.length : undefined, text: [t(STAGE[stage]!), children].filter(Boolean).join(" · ") };
+    }
+    if (p.total) {
+      const round = r.flow?.pass?.n;
+      return { pct: p.merged / p.total, text: [round ? t("Runde {r}", { r: round }) : t("Bauen"), children].join(" · ") };
+    }
+    return stage ? { text: t(STAGE[stage] ?? stage) } : null;
   }
   const tip = (e: HollrEntry, summary: string) =>
-    [e.name, summary, e.pr ? `PR #${e.pr.n}${e.pr.title ? ` – ${e.pr.title}` : ""}` : "", machineLabel(e.server), e.primary.root].filter(Boolean).join(" · ");
+    [e.kind === "grill" ? t("Grill") : t("Sandcastle-Lauf"), summary, e.name, e.pr ? `PR #${e.pr.n}${e.pr.title ? ` – ${e.pr.title}` : ""}` : "",
+      machineName(e.server), e.primary.root].filter(Boolean).join(" · ");
 </script>
 
+{#snippet head(key: string, label: string, n: number, lead: "waiting" | "run" | "grill" | "older", right = "")}
+  <button class="head" onclick={() => toggle(key)} aria-expanded={open(key)}>
+    {#if lead === "run"}<span class="hicon run"><Icon name="castle" size={12} /></span>
+    {:else if lead === "grill"}<span class="hicon">🔥</span>
+    {:else}<span class="sdot {lead}"></span>{/if}
+    <span class="hl">{label}</span>
+    <span class="hn">{n}</span>
+    <span class="grow"></span>
+    {#if right}<span class="hr">{right}</span>{/if}
+    <Icon name={open(key) ? "chevronD" : "chevronR"} size={11} />
+  </button>
+{/snippet}
+
+{#snippet done(key: string, n: number)}
+  <button class="fold" onclick={() => toggle(key)} aria-expanded={open(key)}>
+    <span class="ok"><Icon name="check" size={12} /></span><span>{t("Erledigt")}</span><span class="hn">{n}</span>
+    <span class="grow"></span><Icon name={open(key) ? "chevronD" : "chevronR"} size={11} />
+  </button>
+{/snippet}
+
+{#snippet entry(e: HollrEntry)}
+  {@const ti = sandcastleTitle(e)}
+  {@const p = pill(e)}
+  {@const prog = progress(e)}
+  {@const pending = e.spaces.map((x) => pendingSpaces.get(`${e.server}|${x.id}`)).find(Boolean)}
+  {@const here = e.spaces.some((x) => currentWs === `${e.server}|${x.id}`)}
+  {@const st = e.spaces.map((x) => spaceStatus(e.server, x))}
+  <div class="ent" class:here class:pending={!!pending}>
+    <button class="item" onclick={() => onOpen(e)} oncontextmenu={(ev) => onMenu(ev, e)} title={tip(e, ti.summary)}>
+      <span class="l1">
+        {#if pending}<span class="badge"><span class="spin" title={pending}></span></span>
+        {:else if e.kind === "grill"}<span class="badge grill" title={t("Grill")}>🔥</span>
+        {:else}<span class="badge run" class:dim={e.kind === "session"} title={t("Sandcastle-Lauf")}><Icon name="castle" size={12} /></span>{/if}
+        <span class="sum ellipsis" class:quiet={!going(e) && !here}>
+          {#if withProject && e.project && e.section !== "older"}<span class="proj">{e.project} ·</span>{/if}
+          {ti.summary || (e.kind === "grill" ? t("Grill") : e.name)}</span>
+        {#each e.spaces as x (x.id)}<LiveMark server={e.server} ws={x.id} />{/each}
+        {#if st.includes("done") && e.section !== "waiting"}<span class="new" title={t("Neues Ergebnis")}></span>{/if}
+        {#if p}<span class="st {p.tone}">{#if p.tone === "waiting" || p.tone === "working"}<span class="pd"></span>{/if}{p.text}</span>{/if}
+      </span>
+      <span class="l2">
+        <span class="chips">
+          {#if ti.pr}<span class="chip pr"><Icon name="pr" size={10} />{ti.pr}</span>{/if}
+          {#if ti.keys[0]}<span class="chip">{ti.keys[0]}</span>{/if}
+          {#if ti.keys.length > 1}<span class="more" title={ti.keys.slice(1).join(" ")}>+{ti.keys.length - 1}</span>{/if}
+          {#if ti.issues[0]}<span class="more" title={ti.issues.map((n) => `#${n}`).join(" ")}>#{ti.issues[0]}{ti.issues.length > 1 ? ` +${ti.issues.length - 1}` : ""}</span>{/if}
+        </span>
+        <span class="grow"></span>
+        {#if !only}<span class="machine" title={machineName(e.server)}><span class="mdot {machineTone(e.server)}"></span>{machineShort(e.server)}</span>{/if}
+      </span>
+      {#if prog}
+        <span class="l3">
+          {#if prog.ticks}
+            <span class="ticks">{#each Array(7) as _, i (i)}<span class:on={i < prog.ticks - 1} class:now={i === prog.ticks - 1}></span>{/each}</span>
+          {:else if prog.pct !== undefined}
+            <span class="bar"><span style:width="{Math.max(4, Math.round(prog.pct * 100))}%"></span></span>
+          {/if}
+          <span class="pt">{prog.text}</span>
+        </span>
+      {/if}
+    </button>
+    <span class="acts">
+      {#if e.pr}
+        {@const pr = e.pr}
+        <button title={t("Pull Request #{n} auf GitHub öffnen", { n: pr.n })} aria-label={t("Pull Request #{n} öffnen", { n: pr.n })}
+          onclick={() => onPr(pr.url)}><Icon name="pr" size={12} /></button>
+      {/if}
+      <button title={t("Verstecken – läuft weiter")} aria-label={t("Verstecken")} onclick={() => onHide(e)}><Icon name="minus" size={12} /></button>
+    </span>
+  </div>
+{/snippet}
+
+{#if only}
+  <div class="scope">
+    <span class="mdot {machineTone(only)}"></span>
+    <span class="grow ellipsis">{t("Nur")} <b>{machineName(only)}</b></span>
+    <button onclick={() => setAllMachines(true)}>{t("Alle zeigen")}</button>
+  </div>
+{/if}
 {#if empty}
-  <div class="none">{t("Keine Sandcastle-Läufe oder Grills auf deinen Maschinen.")}</div>
+  <div class="none">{only ? t("Auf {machine} gibt es keine Sandcastle-Läufe oder Grills.", { machine: machineName(only) }) : t("Keine Sandcastle-Läufe oder Grills auf deinen Maschinen.")}</div>
 {/if}
 <div class="list">
-  {#each HOLLR_SECTIONS.filter((s) => by[s].length) as s (s)}
-    <button class="head" onclick={() => toggle(s)} aria-expanded={open(s)}>
-      <span class="sdot {s}"></span>
-      <span class="hl">{t(LABEL[s])}</span>
-      <span class="hn">{by[s].length}</span>
-      <span class="grow"></span>
-      <Icon name={open(s) ? "chevronD" : "chevronR"} size={11} />
-    </button>
-    {#if open(s)}
-      {#each by[s] as e (e.key)}
-        {@const ti = title(e)}
-        {@const p = pill(e)}
-        {@const prog = progress(e)}
-        {@const pending = e.spaces.map((x) => pendingSpaces.get(`${e.server}|${x.id}`)).find(Boolean)}
-        {@const here = e.spaces.some((x) => currentWs === `${e.server}|${x.id}`)}
-        {@const st = e.spaces.map((x) => spaceStatus(e.server, x))}
-        <div class="ent" class:here class:pending={!!pending}>
-          <button class="item" onclick={() => onOpen(e)} oncontextmenu={(ev) => onMenu(ev, e)} title={tip(e, ti.summary)}>
-            <span class="l1">
-              {#if pending}<span class="spin" title={pending}></span>
-              {:else if e.kind === "grill"}<span class="kind" title={t("Grill")}>🔥</span>
-              {:else}<span class="kind" class:dim={e.kind === "session"}><Icon name="castle" size={13} /></span>{/if}
-              <span class="sum ellipsis" class:quiet={s !== "waiting" && s !== "active" && !here}>
-                {#if withProject && e.project && s !== "older"}<span class="proj">{e.project} ·</span>{/if}
-                {ti.summary || (e.kind === "grill" ? t("Grill") : e.name)}</span>
-              {#each e.spaces as x (x.id)}<LiveMark server={e.server} ws={x.id} />{/each}
-              {#if st.includes("done") && s !== "waiting"}<span class="new" title={t("Neues Ergebnis")}></span>{/if}
-              {#if p}<span class="st {p.tone}">{#if p.tone === "waiting" || p.tone === "working"}<span class="pd"></span>{/if}{p.text}</span>{/if}
-            </span>
-            <span class="l2">
-              <span class="chips">
-                {#if ti.pr}<span class="chip pr"><Icon name="pr" size={10} />{ti.pr}</span>{/if}
-                {#if ti.keys[0]}<span class="chip">{ti.keys[0]}</span>{/if}
-                {#if ti.keys.length > 1}<span class="more" title={ti.keys.slice(1).join(" ")}>+{ti.keys.length - 1}</span>{/if}
-                {#if ti.issues[0]}<span class="more" title={ti.issues.map((n) => `#${n}`).join(" ")}>#{ti.issues[0]}{ti.issues.length > 1 ? ` +${ti.issues.length - 1}` : ""}</span>{/if}
-              </span>
-              <span class="grow"></span>
-              <span class="machine" title={machineLabel(e.server)}><span class="mdot {machineTone(e.server)}"></span>{machineLabel(e.server)}</span>
-            </span>
-            {#if prog}
-              <span class="l3">
-                <span class="bar"><span style:width="{Math.max(4, Math.round(prog.pct * 100))}%"></span></span>
-                <span class="pt">{prog.text}</span>
-              </span>
-            {/if}
-          </button>
-          <span class="acts">
-            {#if e.pr}
-              {@const pr = e.pr}
-              <button title={t("Pull Request #{n} auf GitHub öffnen", { n: pr.n })} aria-label={t("Pull Request #{n} öffnen", { n: pr.n })}
-                onclick={() => onPr(pr.url)}><Icon name="pr" size={12} /></button>
-            {/if}
-            <button title={t("Verstecken – läuft weiter")} aria-label={t("Verstecken")} onclick={() => onHide(e)}><Icon name="minus" size={12} /></button>
-          </span>
-        </div>
-      {/each}
+  {#if k.waiting.length}
+    {@render head("waiting", t("Wartet auf dich"), k.waiting.length, "waiting")}
+    {#if open("waiting")}{#each k.waiting as e (e.key)}{@render entry(e)}{/each}{/if}
+  {/if}
+  {#if k.runs.length || k.runsDone.length}
+    {@render head("runs", t("Läufe"), k.runs.length, "run", k.runs.some((e) => e.section === "active") ? t("{n} bauen", { n: k.runs.filter((e) => e.section === "active").length }) : "")}
+    {#if open("runs")}
+      {#each k.runs as e (e.key)}{@render entry(e)}{/each}
+      {#if k.runsDone.length}
+        {@render done("runsDone", k.runsDone.length)}
+        {#if open("runsDone")}{#each k.runsDone as e (e.key)}{@render entry(e)}{/each}{/if}
+      {/if}
     {/if}
-  {/each}
+  {/if}
+  {#if k.grills.length || k.grillsDone.length}
+    {@render head("grills", t("Grills"), k.grills.length, "grill", k.grills.length === 1 ? t("1 läuft") : k.grills.length ? t("{n} laufen", { n: k.grills.length }) : "")}
+    {#if open("grills")}
+      {#each k.grills as e (e.key)}{@render entry(e)}{/each}
+      {#if k.grillsDone.length}
+        {@render done("grillsDone", k.grillsDone.length)}
+        {#if open("grillsDone")}{#each k.grillsDone as e (e.key)}{@render entry(e)}{/each}{/if}
+      {/if}
+    {/if}
+  {/if}
+  {#if k.older.length}
+    {@render head("older", t("Ältere Sitzungen"), k.older.length, "older")}
+    {#if open("older")}{#each k.older as e (e.key)}{@render entry(e)}{/each}{/if}
+  {/if}
 </div>
 
 <style>
@@ -153,31 +224,48 @@
   .grow { flex: 1; }
   .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  /* WARTET AUF DICH 1 – a coloured dot per state */
-  .head { all: unset; cursor: pointer; display: flex; align-items: center; gap: 6px; height: 24px; margin-top: 6px; padding: 0 8px 0 10px;
+  /* „Nur MacBook-Pro14 · Alle zeigen“ while the switcher has one machine */
+  .scope { display: flex; align-items: center; gap: 6px; margin: 2px 4px 4px; padding: 5px 8px; border-radius: var(--r-md, 10px);
+    background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); font-size: 11.5px; color: var(--muted); }
+  .scope b { font-weight: 600; color: var(--fg); }
+  .scope button { all: unset; cursor: pointer; color: var(--accent); font-weight: 550; flex: none; }
+  .scope button:hover { text-decoration: underline; }
+  .scope button:focus-visible { outline: 2px solid var(--accent); border-radius: 4px; }
+
+  /* WARTET AUF DICH 1 · LÄUFE 3 · GRILLS 1 */
+  .head { all: unset; cursor: pointer; display: flex; align-items: center; gap: 6px; height: 24px; margin-top: 8px; padding: 0 8px 0 10px;
     color: var(--dim); font-size: 11px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
   .head:first-child { margin-top: 0; }
   .head:hover, .head:focus-visible { color: var(--fg); }
   .head:focus-visible { outline: 2px solid var(--accent); border-radius: 6px; }
   .hl { color: var(--muted); }
   .hn { font: 500 11px var(--mono); letter-spacing: 0; }
-  .sdot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .hr { text-transform: none; letter-spacing: 0; font-weight: 500; }
+  .hicon { width: 12px; flex: none; display: grid; place-items: center; font-size: 10px; line-height: 1; }
+  .hicon.run { color: var(--blue); }
+  .sdot { width: 6px; height: 6px; border-radius: 50%; flex: none; margin: 0 3px; }
   .sdot.waiting { background: var(--orange); }
-  .sdot.active { background: var(--purple); }
-  .sdot.review { background: var(--accent); }
-  .sdot.done { background: var(--green); }
   .sdot.older { background: var(--dim); }
+  /* „✓ Erledigt 6“ inside a kind */
+  .fold { all: unset; cursor: pointer; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px 0 32px; font-size: 12px; color: var(--dim); }
+  .fold:hover, .fold:focus-visible { color: var(--fg); }
+  .fold:focus-visible { outline: 2px solid var(--accent); border-radius: 6px; }
+  .ok { color: var(--green); display: grid; }
 
   .ent { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); border-radius: var(--r-md, 10px); }
   .ent:hover { background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); }
   .ent.here { background: var(--accent-soft, color-mix(in srgb, var(--accent) 15%, transparent)); }
-  .item { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 4px; width: 100%; padding: 7px 8px 8px; min-width: 0; }
+  .item { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 100%; padding: 7px 8px 8px; min-width: 0; }
   .item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r-md, 10px); }
   .l1, .l2, .l3 { display: flex; align-items: center; min-width: 0; }
-  .l1 { gap: 5px; }
-  .l2, .l3 { gap: 4px; }
-  .kind { width: 14px; flex: none; display: grid; place-items: center; font-size: 11px; line-height: 1; color: var(--dim); }
-  .kind.dim { opacity: .6; }
+  .l1 { gap: 6px; }
+  .l2, .l3 { gap: 4px; padding-left: 24px; }
+  .l3 { gap: 8px; }
+  /* the kind at a glance: a run's castle on blue, a grill's flame on orange */
+  .badge { width: 18px; height: 18px; border-radius: 6px; flex: none; display: grid; place-items: center; font-size: 11px; line-height: 1; }
+  .badge.run { color: var(--blue); background: color-mix(in srgb, var(--blue) 18%, transparent); }
+  .badge.run.dim { color: var(--dim); background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); }
+  .badge.grill { background: color-mix(in srgb, var(--orange) 18%, transparent); }
   .sum { flex: 1; min-width: 0; font-size: 13px; font-weight: 550; color: var(--fg); }
   .sum.quiet { color: var(--muted); }
   .proj { color: var(--dim); font-weight: 500; margin-right: 3px; }
@@ -207,9 +295,12 @@
   .mdot.ok { background: var(--green); }
   .mdot.danger { background: var(--red, var(--orange)); }
 
-  .l3 { gap: 8px; }
-  .bar { flex: 1; min-width: 24px; height: 4px; border-radius: 2px; background: var(--wash, color-mix(in srgb, var(--fg) 8%, transparent)); overflow: hidden; }
+  .bar { flex: none; width: 70px; height: 4px; border-radius: 2px; background: var(--wash, color-mix(in srgb, var(--fg) 8%, transparent)); overflow: hidden; }
   .bar > span { display: block; height: 100%; border-radius: 2px; background: var(--purple); }
+  .ticks { flex: none; width: 70px; display: flex; gap: 2px; }
+  .ticks > span { flex: 1; height: 4px; border-radius: 2px; background: var(--wash, color-mix(in srgb, var(--fg) 8%, transparent)); }
+  .ticks > span.on { background: var(--purple); }
+  .ticks > span.now { background: color-mix(in srgb, var(--purple) 45%, transparent); }
   .pt { font-size: 10.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
   /* PR and hide while hovered, over the status pill */
@@ -219,7 +310,7 @@
   .acts button { all: unset; cursor: pointer; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--dim); }
   .acts button:hover { background: var(--border); color: var(--fg); }
   .acts button:focus-visible { outline: 2px solid var(--accent); }
-  .spin { width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%; flex: none; margin: 0 2px;
+  .spin { width: 9px; height: 9px; box-sizing: border-box; border-radius: 50%; flex: none;
     border: 1.5px solid color-mix(in srgb, var(--fg) 22%, transparent); border-top-color: var(--accent); animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 </style>

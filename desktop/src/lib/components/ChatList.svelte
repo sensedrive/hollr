@@ -37,14 +37,15 @@
   import { shared, type SharedChange, type SharedState } from "$lib/shared.svelte";
   import { ordered } from "$lib/tabOrder";
   import { serverOrder } from "$lib/tabOrders.svelte";
+  import { machineFilter } from "$lib/machineScope.svelte";
   import { chatItems, groupChats, ownTitle, TITLE_MAX, togglePin, type ChatItem, type GroupKey } from "$lib/chatList";
   import { checkVoice, startVoice, useLocalLive, voiceActive, voiceSession } from "$lib/voice/voice.svelte";
 
   /** the Spaces / Chats switch, shown in the caption */
   let { modeToggle }: { modeToggle?: Snippet } = $props();
 
-  // the server tabs' order
-  const servers = $derived(ordered(app.servers, serverOrder.ids, (s) => s.id).map((s) => s.id));
+  // the server tabs' order; only the machine picked in the switcher, every one under „Alle“ (machineScope.svelte.ts)
+  const servers = $derived(ordered(app.servers, serverOrder.ids, (s) => s.id).map((s) => s.id).filter((s) => !machineFilter() || s === machineFilter()));
 
   /** the server's Chats workspace: the space it marks as such, else the one its list names */
   const chatWs = (s: string) => ((app.spaces[s] ?? []) as FullSpace[]).find((sp) => sp.origin === "chat")?.id ?? lists[s]?.workspace;

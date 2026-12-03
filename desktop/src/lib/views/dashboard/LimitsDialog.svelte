@@ -8,11 +8,9 @@
   import { countdown } from "./util";
   import UsageHistory from "./UsageHistory.svelte";
 
-  /** `history`: open on „Verlauf“ (the Übersicht's „Verlauf →“) */
-  let { onClose, history: startHistory = false }: { onClose: () => void; history?: boolean } = $props();
+  let { onClose }: { onClose: () => void } = $props();
   let busy = $state(false);
-  // svelte-ignore state_referenced_locally
-  let history = $state(startHistory);
+  let history = $state(false);
   let updated = $state<Date>();
 
   // several servers report the same accounts: one row per limit (the highest value wins)

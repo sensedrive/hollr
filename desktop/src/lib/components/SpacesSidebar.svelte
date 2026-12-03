@@ -1,6 +1,7 @@
 <script lang="ts">
   import { alertAsk } from "$lib/ask.svelte";
-  // The machine's spaces in the sidebar (Hollr Next): a color bar per space, its name, one dot per busy session;
+  // The spaces in the sidebar (Hollr Next) of the machine picked in the switcher – under „Alle“ every machine's, each
+  // under its name (machineScope.svelte.ts): a color bar per space, its name, one dot per busy session;
   // repos with their worktrees nested below (foldable), plain workspaces standalone; spaces and worktrees reorder
   // by dragging (kept on the server, so the phone shows the same order). The space you are in lists its sessions
   // below it (agent badge, title, status dot).
@@ -8,13 +9,13 @@
   // „Verstecken“ (− , drag onto „Versteckt“) takes it off the list on every device – the server keeps it; „Versteckt“
   // at the bottom shows them without bringing them back. 〰 shows where a live call runs. A space whose
   // folder is gone (a worktree removed outside herdr) says so and offers closing.
-  // Mode „Sandcastle“: the runs, grills and leftover Sandcastle sessions of every machine instead (SandcastleList),
-  // with the same click and context menu; Spaces mode leaves them out.
+  // Mode „Läufe & Grills“: the runs, grills and leftover Sandcastle sessions of the machines in scope instead
+  // (SandcastleList), with the same click and context menu; Spaces mode leaves them out.
   import { onMount, tick, untrack, type Snippet } from "svelte";
   import { statusLabel, t } from "$lib/i18n";
   import Icon from "./git/Icon.svelte";
   import AgentBadge from "./AgentBadge.svelte";
-  import { sessionTitle, spaceHue } from "$lib/shellLabels";
+  import { machineLabels, sessionTitle, spaceHue } from "$lib/shellLabels";
   import { allPanes, app, dialogs, findPane, go, lastTabRoute, nav, pollSpaces, refresh, refreshSpaces } from "$lib/store.svelte";
   import ContextMenu from "$lib/views/dashboard/ContextMenu.svelte";
   import type { MenuItem } from "$lib/views/dashboard/util";
@@ -33,7 +34,9 @@
   import { currentServer } from "$lib/currentServer.svelte";
   import { shared, showError } from "$lib/shared.svelte";
   import { staleEntries } from "$lib/sharedState";
-  import { orderAfterMove } from "$lib/tabOrder";
+  import { orderAfterMove, ordered } from "$lib/tabOrder";
+  import { serverOrder } from "$lib/tabOrders.svelte";
+  import { machineFilter } from "$lib/machineScope.svelte";
 
   /** the Spaces / Chats / Sandcastle switch, shown in the caption; `mode`: which list this shows */
   let { modeToggle, mode = "spaces" }: { modeToggle?: Snippet; mode?: "spaces" | "sandcastle" } = $props();
@@ -124,12 +127,15 @@
     sessionsOf(server, ws).map((r) => dotStatus(server, r.pane)).filter((s) => s === "working" || s === "blocked" || s === "done").slice(0, 5);
 
 
-  // only the current remote (the server tabs above switch it)
+  // the machines in the switcher's scope (machineScope.svelte.ts): the one picked there, or – under „Alle“ – every
+  // machine, each under its own name
+  const scoped = $derived(ordered(app.servers, serverOrder.ids, (s) => s.id).filter((s) => !machineFilter() || s.id === machineFilter()));
+  const labels = $derived(new Map(machineLabels(app.servers.map((s) => s.label)).map((l, i) => [app.servers[i]!.id, l])));
   const sections = $derived(
-    app.servers.filter((s) => s.id === currentServer()).map((s) => {
+    scoped.map((s) => {
       const spaces = (app.spaces[s.id] ?? []) as FullSpace[];
       // hidden ones (also off the dashboard) live in the „Versteckt“ list below until they need you; the ones Hollr
-      // opened for a Sandcastle run or a grill are the sidebar's „Sandcastle“ mode, the chats workspace its „Chats“ mode
+      // opened for a Sandcastle run or a grill are the sidebar's „Läufe & Grills“ mode, the chats workspace its „Chats“ mode
       const visible = spaces.filter((sp) => (!sp.hidden || spaceStatus(s.id, sp) === "blocked") && !sp.origin);
       return { server: s, loaded: app.spaces[s.id] !== undefined, groups: sortGroups(s.id, groupSpaces(visible)) };
     }),
@@ -271,8 +277,7 @@
   let adding = $state(false);
   let addErr = $state("");
   /** herdr's new main space: a terminal in ~, no agent. herdr renames it to the folder as soon as you cd. */
-  async function newMain() {
-    const server = currentServer();
+  async function newMain(server = currentServer()) {
     if (!server || adding) return;
     adding = true;
     addErr = "";
@@ -323,7 +328,7 @@
   /** what runs on the space in the background (pending.svelte.ts), shown as a spinner */
   const pendingOf = (server: string, id: string) => pendingSpaces.get(`${server}|${id}`);
 
-  const hiddenList = $derived(hiddenSpaces.list(currentServer()));
+  const hiddenList = $derived(scoped.flatMap((s) => hiddenSpaces.list(s.id).map((sp) => ({ server: s.id, sp }))));
   /** a Sandcastle entry's own menu items: its worktree space, its PR when only the worktree knows it */
   function entryMenu(ev: MouseEvent, e: HollrEntry) {
     rowMenu(ev, e.server, e.primary, [
@@ -373,14 +378,15 @@
 </script>
 
 <div class="cap">
-  <span class="cap-l">{mode === "sandcastle" ? t("Sandcastle") : t("Spaces")}</span>
+  <span class="cap-l">{mode === "sandcastle" ? t("Läufe & Grills") : t("Spaces")}</span>
   {@render modeToggle?.()}
   {#if mode === "sandcastle"}
     <button class="cap-add" disabled={reloading} title={t("Läufe und Grills neu laden")} aria-label={t("Läufe und Grills neu laden")}
       onclick={() => void reloadSandcastle()}><Icon name={reloading ? "loader" : "reload"} size={13} spin={reloading} /></button>
   {:else}
-    <button class="cap-add" disabled={!currentServer() || adding} title={t("Neuer Space")} aria-label={t("Neuer Space")} onclick={() => void newMain()}>
-      <Icon name={adding ? "loader" : "plus"} size={13} spin={adding} /></button>
+    {@const on = app.servers.find((s) => s.id === currentServer())?.label ?? ""}
+    <button class="cap-add" disabled={!currentServer() || adding} title={t("Neuer Space auf {machine}", { machine: on })} aria-label={t("Neuer Space")}
+      onclick={() => void newMain()}><Icon name={adding ? "loader" : "plus"} size={13} spin={adding} /></button>
   {/if}
 </div>
 {#if addErr && mode === "spaces"}<div class="adderr">{addErr}</div>{/if}
@@ -392,6 +398,16 @@
 
 <div class="tree" data-drop="spaces">
   {#each sections as sec (sec.server.id)}
+    {#if sections.length > 1}
+      <!-- under „Alle“: each machine's spaces under its name -->
+      <div class="mhead">
+        <span class="mdot" class:ok={!app.errors[sec.server.id] && app.loaded[sec.server.id]} class:bad={!!app.errors[sec.server.id]}></span>
+        <span class="ellipsis">{sec.server.label}</span><span class="mlabel">{labels.get(sec.server.id)}</span>
+        <span class="grow"></span>
+        <button class="madd" disabled={adding} title={t("Neuer Space auf {machine}", { machine: sec.server.label })} aria-label={t("Neuer Space auf {machine}", { machine: sec.server.label })}
+          onclick={() => void newMain(sec.server.id)}><Icon name="plus" size={12} /></button>
+      </div>
+    {/if}
     {#if app.errors[sec.server.id]}
       <!-- the machine switcher above shows which one; here only what is wrong with it -->
       <button class="note" title={t("Server-Info")} onclick={() => go({ view: "serverinfo", server: sec.server.id })}>
@@ -399,7 +415,7 @@
         <span class="ntext">{app.errors[sec.server.id]}</span>
       </button>
     {/if}
-    {#if !sec.loaded}
+    {#if !sec.loaded && !app.errors[sec.server.id]}
       {#each [110, 80, 130] as w}<div class="skeleton" style="height:12px; width:{w}px; margin:9px 0 9px 22px"></div>{/each}
     {:else if !sec.groups.length && !app.errors[sec.server.id]}
       <div class="none">{t("Noch keine Spaces.")}</div>
@@ -476,21 +492,22 @@
     </button>
     {#if hiddenOpen}
       {#if hiddenList.length}
-        <div class="hidden-list" use:sortable={{ axis: "y", attr: "hidden-id", dropOn: "[data-drop=spaces]", onDropOn: (id) => void unhideSpace(currentServer(), id) }}>
-          {#each hiddenList as sp (sp.id)}
-            {@const st = spaceStatus(currentServer(), sp)}
-            <div class="srow hrow" class:here={currentWs === `${currentServer()}|${sp.id}`} class:pending={!!pendingOf(currentServer(), sp.id)} data-hidden-id={sp.id}>
-              <button class="item" onclick={() => open(currentServer(), sp)} oncontextmenu={(e) => hiddenMenu(e, currentServer(), sp)}
-                title={[sp.label, sp.git?.branch, statusLabel(st), sp.root].filter(Boolean).join(" · ")}>
-                {#if pendingOf(currentServer(), sp.id)}<span class="spin" title={pendingOf(currentServer(), sp.id)}></span>
+        <div class="hidden-list" use:sortable={{ axis: "y", attr: "hidden-id", dropOn: "[data-drop=spaces]", onDropOn: (key) => { const [server, id] = key.split("|"); void unhideSpace(server!, id!); } }}>
+          {#each hiddenList as { server, sp } (`${server}|${sp.id}`)}
+            {@const st = spaceStatus(server, sp)}
+            <div class="srow hrow" class:here={currentWs === `${server}|${sp.id}`} class:pending={!!pendingOf(server, sp.id)} data-hidden-id={`${server}|${sp.id}`}>
+              <button class="item" onclick={() => open(server, sp)} oncontextmenu={(e) => hiddenMenu(e, server, sp)}
+                title={[sp.label, sp.git?.branch, statusLabel(st), sections.length > 1 ? app.servers.find((s) => s.id === server)?.label : "", sp.root].filter(Boolean).join(" · ")}>
+                {#if pendingOf(server, sp.id)}<span class="spin" title={pendingOf(server, sp.id)}></span>
                 {:else}<span class="hue dim" style:background={spaceHue(sp.label)}></span>{/if}
                 <span class="name ellipsis">{sp.label}</span>
+                {#if sections.length > 1}<span class="mlabel">{labels.get(server)}</span>{/if}
                 <span class="dots">{#if st === "working" || st === "blocked" || st === "done"}<span class="dot {st}"></span>{/if}</span>
               </button>
               <button class="hact back" data-sort-ignore title={t("Zurückholen – wieder in der Liste oben")} aria-label={t("Zurückholen")}
-                onclick={() => void unhideSpace(currentServer(), sp.id)}><Icon name="up" size={12} /></button>
+                onclick={() => void unhideSpace(server, sp.id)}><Icon name="up" size={12} /></button>
               <button class="hact end" data-sort-ignore title={t("Space beenden – Tabs und Agenten enden")} aria-label={t("Space beenden")}
-                onclick={() => void ejectFromList(currentServer(), sp)}><Icon name="x" size={12} /></button>
+                onclick={() => void ejectFromList(server, sp)}><Icon name="x" size={12} /></button>
             </div>
           {/each}
         </div>
@@ -564,6 +581,17 @@
 
   /* minmax(0, 1fr): a long space name ellipsizes instead of widening the column past the sidebar */
   .tree { padding: 0 0 6px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  /* under „Alle“: a machine's name above its spaces */
+  .mhead { display: flex; align-items: center; gap: 7px; height: 24px; margin-top: 4px; padding: 0 4px 0 10px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .mhead .mdot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--dim); }
+  .mhead .mdot.ok { background: var(--green); }
+  .mhead .mdot.bad { background: var(--red, var(--orange)); }
+  .mlabel { font: 500 10.5px var(--mono); color: var(--dim); flex: none; }
+  .grow { flex: 1; }
+  .madd { all: unset; cursor: pointer; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 6px; color: var(--dim); opacity: 0; }
+  .mhead:hover .madd, .madd:focus-visible { opacity: 1; }
+  .madd:hover { color: var(--fg); background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); }
+  .madd:focus-visible { outline: 2px solid var(--accent); }
   .spaces { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .spaces.stale { opacity: .55; }
   .note { all: unset; cursor: pointer; box-sizing: border-box; display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--r-row, 12px);

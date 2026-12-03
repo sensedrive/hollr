@@ -27,7 +27,6 @@ export const app = $state({
 
 export type Route =
   | { view: "inbox" }
-  | { view: "dashboard" }
   | { view: "agents" }
   | { view: "spaces" }
   | { view: "space"; server: string; ws: string }
@@ -187,7 +186,7 @@ if (typeof window !== "undefined") {
 
 // ------------------------------------------------------------ my sessions
 
-/** Sessions opened or started in Hollr – the dashboard shows these. Kept on each server (shared doc, newest first),
+/** Sessions opened or started in Hollr – the Inbox lists their plain shells under „Ruhig“. Kept on each server (shared doc, newest first),
  *  so the phone lists the same; the server forgets closed ones. Ids here are "serverId|pane". */
 class MySessions {
   get ids(): string[] {

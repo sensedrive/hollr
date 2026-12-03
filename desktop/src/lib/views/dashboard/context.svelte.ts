@@ -1,21 +1,10 @@
-// What each session on the dashboard is about (TODO, current step, last words, branch) and the web ports of
-// every server. Fetched only while the dashboard shows: omp's timeline (ETag, 40 items), other agents' session
+// What each session in the Inbox is about (TODO, current step, last words, branch) and the web ports of
+// every server. Fetched only while the Inbox shows: omp's timeline (ETag, 40 items), other agents' session
 // log; every 4 s while a session works, else every 20 s. Ports every 30 s.
 import * as api from "$lib/api";
 import { history, ports as loadPorts, type WebPort } from "$lib/agent";
-import { contextFromHistory, contextFromTimeline, type Project, type SessionContext } from "$lib/dashboard";
+import { contextFromHistory, contextFromTimeline, type SessionContext } from "$lib/dashboard";
 import type { PaneRef } from "$lib/store.svelte";
-
-/** A session as the dashboard lists it. */
-export interface WorkRow {
-  ref: PaneRef;
-  project: Project;
-  ctx?: SessionContext;
-  /** last activity seen (ms) */
-  changed?: number;
-  /** dev servers in its project */
-  ports: WebPort[];
-}
 
 export const sessionCtx = $state({
   byId: {} as Record<string, SessionContext | undefined>,

@@ -22,7 +22,6 @@
   import * as api from "$lib/api";
   import { currentServer } from "$lib/currentServer.svelte";
   import Inbox from "$lib/views/Inbox.svelte";
-  import Dashboard from "$lib/views/Dashboard.svelte";
   import Agents from "$lib/views/Agents.svelte";
   import Spaces from "$lib/views/Spaces.svelte";
   import SpaceDetail from "$lib/views/SpaceDetail.svelte";
@@ -43,6 +42,8 @@
   import Icon from "$lib/components/git/Icon.svelte";
   import { pendingTips, tour } from "$lib/tips.svelte";
   import { inbox, inboxEntries, markSeen, trackInbox } from "$lib/inbox.svelte";
+  import { machineFilter } from "$lib/machineScope.svelte";
+  import { needsYou } from "$lib/views/inbox/sections";
   import { startMachines } from "$lib/machines.svelte";
   import { startUpdater } from "$lib/updater.svelte";
   import UpdatePill from "$lib/components/UpdatePill.svelte";
@@ -88,7 +89,7 @@
     else if (k === "k") palette = !palette;
     else if (k === ",") go({ view: "settings" });
     else if (k === "1") go({ view: "inbox" });
-    else if (k === "2") go({ view: "dashboard" });
+    else if (k === "2") go({ view: "spaces" });
     // ⌘[ while typing belongs to the text field (drafts keep the text on the other shortcuts)
     else if (k === "[" && !typing(e.target)) back();
     else return;
@@ -146,7 +147,8 @@
     for (const s of app.servers) void app.trees[s.id];
     untrack(() => trackInbox());
   });
-  const needsYou = $derived(inboxEntries().length);
+  /** the Inbox header's „… brauchen dich“: questions, Freigaben and waiting agents of the machine(s) in view */
+  const needsCount = $derived(inboxEntries().filter((e) => needsYou(e.kind) && (!machineFilter() || e.ref.server.id === machineFilter())).length);
 
   // the session in front of the user: its result counts as seen on every device ("Braucht dich" drops it here and
   // on the phone). Re-run on every tree refresh and inbox tick, so a result that comes in while it's open is seen
@@ -169,8 +171,8 @@
     });
   });
 
-  // Inbox, Übersicht, Spaces and ⌘K are the navigation: sessions and spaces live in the sidebar below, the old
-  // "Agents" list stays reachable through the command palette
+  // Inbox (the start tab), Spaces and ⌘K are the navigation: sessions and spaces live in the sidebar below, the
+  // "Alle Sitzungen" list stays reachable through the command palette
   let palette = $state(false);
 
   const current = $derived(nav.route.view === "agent" ? findPane(nav.route.server, nav.route.pane) : undefined);
@@ -283,15 +285,11 @@
     </div>
     <MachineSwitcher />
     <nav>
-      <button class="nav" class:active={nav.route.view === "inbox"} title="{t('Inbox')} ({mod}1)" onclick={() => go({ view: "inbox" })}>
+      <button class="nav" class:active={nav.route.view === "inbox" || nav.route.view === "agents"} title="{t('Inbox')} ({mod}1)" onclick={() => go({ view: "inbox" })}>
         <Icon name="inbox" size={16} /><span class="grow">{t("Inbox")}</span>
-        {#if needsYou}<span class="count" title={t("Braucht dich")}>{needsYou}</span>{/if}
+        {#if needsCount}<span class="count" title={t("Braucht dich")}>{needsCount}</span>{/if}
       </button>
-      <button class="nav" class:active={nav.route.view === "dashboard" || nav.route.view === "agents"} title="{t('Übersicht')} ({mod}2)"
-        onclick={() => go({ view: "dashboard" })}>
-        <Icon name="grid" size={16} /><span class="grow">{t("Übersicht")}</span>
-      </button>
-      <button class="nav" class:active={nav.route.view === "spaces"} onclick={() => go({ view: "spaces" })}>
+      <button class="nav" class:active={nav.route.view === "spaces"} title="{t('Spaces')} ({mod}2)" onclick={() => go({ view: "spaces" })}>
         <Icon name="layers" size={16} /><span class="grow">{t("Spaces")}</span>
       </button>
       <button class="nav" class:active={palette} onclick={() => (palette = true)}>
@@ -300,8 +298,8 @@
     </nav>
 
     {#snippet modeToggle()}
-      <span class="mode" role="radiogroup" aria-label={t("Seitenleiste: Spaces, Chats oder Sandcastle")}>
-        {#each [["spaces", t("Spaces"), "layers"], ["chats", t("Chats"), "message"], ["sandcastle", t("Sandcastle"), "castle"]] as const as [m, label, icon] (m)}
+      <span class="mode" role="radiogroup" aria-label={t("Seitenleiste: Spaces, Chats oder Läufe & Grills")}>
+        {#each [["spaces", t("Spaces"), "layers"], ["chats", t("Chats"), "message"], ["sandcastle", t("Läufe & Grills"), "castle"]] as const as [m, label, icon] (m)}
           {@const n = m === "sandcastle" ? sandcastleBusy : 0}
           <button role="radio" aria-checked={sideMode === m} class:on={sideMode === m} class:wide={n > 0}
             title={n ? t("{label} · {n} laufen oder warten", { label, n }) : label} aria-label={label}
@@ -326,7 +324,9 @@
           <button class="nav" class:active={nav.route.view === "plugin" && nav.route.server === p.server && nav.route.id === p.id}
             title={`${p.name} · ${serverLabel(p.server)}`} onclick={() => go({ view: "plugin", server: p.server, id: p.id })}>
             <Icon name={/sandcastle/i.test(p.id + p.name) ? "castle" : "pin"} size={16} /><span class="grow ellipsis">{p.name}</span>
-            {#if pinnedNames.get(p.name)! > 1}<span class="pin-srv">{serverLabel(p.server)}</span>{/if}
+            {#if pinnedNames.get(p.name)! > 1}<span class="pin-srv">{serverLabel(p.server)}</span>
+            <!-- the Sandcastle plugin is the board; the sidebar's „Läufe & Grills“ is what runs -->
+            {:else if /sandcastle/i.test(p.id + p.name)}<span class="pin-srv">{t("Board")}</span>{/if}
           </button>
         {/each}
       </div>
@@ -385,8 +385,6 @@
         <Plugins />
       {:else if nav.route.view === "plugin"}
         <!-- shown by its kept page above -->
-      {:else}
-        <Dashboard />
       {/if}
     </div>
   </section>

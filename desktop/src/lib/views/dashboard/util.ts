@@ -1,4 +1,4 @@
-// Small helpers shared by the dashboard, agent list and spaces views (ported from the iOS models).
+// Small helpers shared by the Inbox, agent list and spaces views (ported from the iOS models).
 import type { Pane } from "$lib/api";
 import { lang } from "$lib/i18n";
 import { type PaneRef, tabName } from "$lib/store.svelte";
@@ -61,25 +61,6 @@ export function sortRefs(refs: PaneRef[]): PaneRef[] {
 export const refTitle = (r: PaneRef) => tabName(r.tab.label, r.workspace.label);
 
 export const folderOf = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
-
-/** Drops box-drawing frames, powerline glyphs and empty lines so a terminal screen reads well small. */
-export function cleanScreen(text: string): string {
-  return text
-    .split("\n")
-    .map((line) => {
-      let l = line.replace(/[│┃╭╮╰╯]/g, "");
-      l = [...l].filter((ch) => {
-        const c = ch.codePointAt(0) ?? 0;
-        return !((c >= 0xe000 && c <= 0xf8ff) || c >= 0xf0000);
-      }).join("");
-      return l.replace(/\s+$/, "");
-    })
-    .filter((l) => {
-      const s = l.trim();
-      return s && ![...s].every((c) => "─━═-".includes(c));
-    })
-    .join("\n");
-}
 
 /** "vor 3 Std." / "3 hr. ago" */
 export function relTime(ms: number): string {

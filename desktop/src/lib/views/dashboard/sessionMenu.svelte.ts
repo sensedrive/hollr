@@ -1,4 +1,4 @@
-// The session actions Inbox and Übersicht share: open (chat, terminal, git, browser), the right-click menu and
+// The session actions of the Inbox (start tab): open (chat, terminal, git, browser), the right-click menu and
 // ending a session (asks first – EndSessionDialog shows the question).
 import { alertAsk } from "$lib/ask.svelte";
 import * as api from "$lib/api";
@@ -25,7 +25,7 @@ export function portsOf(r: PaneRef) {
 /** leave a view that shows this session for the start page */
 function leave(r: PaneRef) {
   const route = nav.route;
-  if (route.view === "agent" && route.server === r.server.id && route.pane === r.pane.pane) go({ view: "dashboard" });
+  if (route.view === "agent" && route.server === r.server.id && route.pane === r.pane.pane) go({ view: "inbox" });
 }
 
 const fail = (e: unknown) => void alertAsk(t("Fehler"), e instanceof Error ? e.message : String(e));
@@ -41,7 +41,8 @@ export function sessionMenu(r: PaneRef, first: MenuItem[] = []): MenuItem[] {
     ...portsOf(r).map((p) => ({
       label: t("Im Browser öffnen") + ` :${p.port}`, icon: "◍", action: () => openSession(r, "browser", `http://localhost:${p.port}`),
     })),
-    ...(mine ? [{ label: t("Aus der Übersicht nehmen"), icon: "◌", action: () => mySessions.remove(r.id) }] : []),
+    // a plain shell shows in the Inbox only while it is one of „my sessions“
+    ...(mine && !r.pane.agent ? [{ label: t("Aus der Inbox nehmen"), icon: "◌", action: () => mySessions.remove(r.id) }] : []),
     {
       sep: true, label: t("Space verstecken"), icon: "◌",
       action: () => { leave(r); hiddenSpaces.hide(r.server.id, r.workspace.id).catch(fail); },

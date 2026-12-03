@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bySection, entryTitle, hollrEntries, type LiveGrill, type LiveRun, showsProject, splitTitle } from "./hollrGroups";
+import { byKind, bySection, cleanTitle, entryTitle, hollrEntries, type LiveGrill, type LiveRun, showsProject, splitTitle } from "./hollrGroups";
 import type { FullSpace } from "./spaces";
 
 const sp = (s: Partial<FullSpace> & { id: string; label: string }): FullSpace => ({
@@ -13,6 +13,12 @@ const run = (id: string, kind: "session" | "worktree", project = "tendr") => ({ 
 const pr = (n: number, state?: "open" | "merged" | "closed", title?: string) => ({ n, url: `https://x/pull/${n}`, ...(state ? { state } : {}), ...(title ? { title } : {}) });
 const names = (list: { name: string }[]) => list.map((e) => e.name);
 const status = (s: FullSpace) => s.status ?? "unknown";
+const liveRun = (over: Partial<LiveRun>): LiveRun => ({
+  slug: "o/tendr", pane: null, cwd: "/elsewhere", branch: "main", status: "ended", progress: { total: 5, merged: 3 }, issues: [], pr: null, flow: null, ...over,
+});
+const liveGrill = (over: Partial<LiveGrill>): LiveGrill => ({
+  slug: "o/tendr", n: 3278, key: "TENDR-979", pane: null, status: "running", step: 2, steps: null, ...over,
+});
 
 describe("Sandcastle entries", () => {
   const spaces = [
@@ -64,18 +70,12 @@ describe("Sandcastle entries", () => {
 });
 
 describe("what the gate adds", () => {
-  const liveRun = (over: Partial<LiveRun>): LiveRun => ({
-    pane: null, cwd: "/elsewhere", status: "ended", progress: { total: 5, merged: 3 }, issues: [], flow: null, ...over,
-  });
-  const liveGrill = (over: Partial<LiveGrill>): LiveGrill => ({
-    slug: "o/tendr", n: 3278, key: "TENDR-979", pane: null, status: "running", step: 2, steps: null, ...over,
-  });
 
   test("a run is found by its flow, a grill by its pane or issue number", () => {
     const [r, g] = hollrEntries("wk", [
       sp({ id: "w1", label: "TENDR-1113", origin: "sandcastle", isWorktree: true, run: run("flow-7", "worktree") }),
       sp({ id: "w2", label: "Grill TENDR-979 · #3278", origin: "grill" }),
-    ], status, { runs: [liveRun({ flow: { id: "flow-7", file: "f", pass: { n: 2 } } })], grills: [liveGrill({ status: "waiting" })] });
+    ], status, { runs: [liveRun({ flow: { id: "flow-7", file: "f", pass: { n: 2 }, current: "sandcastle", stages: [] } })], grills: [liveGrill({ status: "waiting" })] });
     expect(r!.run?.flow?.pass?.n).toBe(2);
     expect([g!.grill?.n, g!.section]).toEqual([3278, "waiting"]);
   });
@@ -84,7 +84,7 @@ describe("what the gate adds", () => {
     const [own, leftover] = hollrEntries("wk", [
       sp({ id: "w1", label: "Sandcastle tendr · PR 3809", origin: "sandcastle", run: run("flow-3809", "session"), root: "/p/tendr", pr: pr(3809, "open") }),
       sp({ id: "w2", label: "Sandcastle tendr · Touren", origin: "sandcastle", root: "/p/tendr" }),
-    ], status, { runs: [liveRun({ cwd: "/p/tendr", status: "running", flow: { id: "flow-412", file: "f", pass: null } }), liveRun({ cwd: "/p/tendr", flow: { id: "flow-3809", file: "g", pass: null } })], grills: [] });
+    ], status, { runs: [liveRun({ cwd: "/p/tendr", status: "running", flow: { id: "flow-412", file: "f", pass: null, current: null, stages: [] } }), liveRun({ cwd: "/p/tendr", flow: { id: "flow-3809", file: "g", pass: null, current: null, stages: [] } })], grills: [] });
     expect([own!.run?.flow?.id, own!.section]).toEqual(["flow-3809", "review"]);
     expect([leftover!.run, leftover!.section]).toEqual([undefined, "older"]);
   });
@@ -111,9 +111,47 @@ describe("titles", () => {
       sp({ id: "w1", label: "PR 3772 · TENDR-1128", origin: "sandcastle", isWorktree: true, run: run("r1", "worktree"), pr: pr(3772, "open", "TENDR-1128: Allergene im Bestellformular") }),
       sp({ id: "w2", label: "TENDR-1113", origin: "sandcastle", isWorktree: true, run: run("r2", "worktree"), root: "/wt/r2" }),
       sp({ id: "w3", label: "Grill TENDR-979 · #3278", origin: "grill" }),
-    ], status, { runs: [{ pane: null, cwd: "/wt/r2", status: "running", progress: { total: 1, merged: 0 }, issues: [{ n: 4, title: "Touren-Übersicht für Fahrer" }], flow: null }], grills: [] });
+    ], status, { runs: [liveRun({ cwd: "/wt/r2", status: "running", issues: [{ n: 4, title: "Touren-Übersicht für Fahrer" }] })], grills: [] });
     expect(entryTitle(withPr!).summary).toBe("Allergene im Bestellformular");
     expect(entryTitle(withIssue!).summary).toBe("Touren-Übersicht für Fahrer");
-    expect(entryTitle(grill!, "TENDR-979 Abholzeiten je Standort")).toEqual({ keys: ["TENDR-979"], issues: [3278], summary: "Abholzeiten je Standort" });
+    expect(entryTitle(grill!, { issue: "TENDR-979 Abholzeiten je Standort" })).toEqual({ keys: ["TENDR-979"], issues: [3278], summary: "Abholzeiten je Standort" });
+  });
+});
+
+describe("noise in titles", () => {
+  test("escapes decoded, emoji, commit type and batch date taken off", () => {
+    expect(cleanTitle("ADR 0052 doppelt vergeben \\u2014 eine Entscheidung")).toBe("ADR 0052 doppelt vergeben — eine Entscheidung");
+    expect(cleanTitle("✨ feat(backoffice-app): batch 2026-12-01, TENDR-1128 TENDR-1110")).toBe("TENDR-1128 TENDR-1110");
+    expect(cleanTitle("Hinweis: bleibt")).toBe("Hinweis: bleibt");
+  });
+
+  test("a run named only by its keys takes its ticket's summary over the PR's batch title", () => {
+    const [e] = hollrEntries("wk", [
+      sp({ id: "w1", label: "PR 3772 · TENDR-1128 TENDR-1110", origin: "sandcastle", isWorktree: true, run: run("r1", "worktree"),
+        pr: pr(3772, "open", "✨ feat(backoffice-app): batch 2026-12-01, TENDR-1128 TENDR-1110") }),
+    ], status);
+    expect(entryTitle(e!).summary).toBe("");
+    expect(entryTitle(e!, { ticket: "Allergene im Bestellformular" }).summary).toBe("Allergene im Bestellformular");
+  });
+});
+
+describe("by kind", () => {
+  test("what waits on top for both kinds, then runs and grills each with their finished ones apart", () => {
+    const k = byKind(bySection(hollrEntries("wk", [
+      sp({ id: "w1", label: "PR 3 · A-1", origin: "sandcastle", isWorktree: true, run: run("r1", "worktree"), pr: pr(3, "open") }),
+      sp({ id: "w2", label: "PR 2 · A-2", origin: "sandcastle", isWorktree: true, run: run("r2", "worktree"), pr: pr(2, "merged") }),
+      sp({ id: "w3", label: "Grill B-2 · #9", origin: "grill", status: "blocked" }),
+      sp({ id: "w4", label: "Grill B-3 · #10", origin: "grill", status: "working" }),
+      sp({ id: "w5", label: "Grill B-4 · #11", origin: "grill", status: "done" }),
+    ], status)));
+    expect([k.waiting, k.runs, k.runsDone, k.grills, k.grillsDone].map(names)).toEqual([
+      ["B-2 · #9"], ["PR 3 · A-1"], ["PR 2 · A-2"], ["B-3 · #10"], ["B-4 · #11"],
+    ]);
+  });
+
+  test("a run is found by its PR when its flow and pane are unknown", () => {
+    const [e] = hollrEntries("wk", [sp({ id: "w1", label: "PR 3772 · A-1", origin: "sandcastle", pr: pr(3772, "open") })], status,
+      { runs: [liveRun({ pr: 3772, status: "running" })], grills: [] });
+    expect(e!.section).toBe("active");
   });
 });

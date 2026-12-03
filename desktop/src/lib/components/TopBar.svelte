@@ -9,7 +9,6 @@
   import { app, dialogs, findPane, go, nav, serverById } from "$lib/store.svelte";
   import { settings } from "$lib/settings.svelte";
   import { sessionTitle, spaceHue } from "$lib/shellLabels";
-  import { inboxUi, toggleInboxFilter } from "$lib/views/inbox/ui.svelte";
 
   let { sideHidden, onToggleSide, onSearch }: { sideHidden: boolean; onToggleSide: () => void; onSearch: () => void } = $props();
 
@@ -25,12 +24,11 @@
   const crumbs = $derived.by((): Crumb[] => {
     const r = nav.route;
     switch (r.view) {
-      // both carry their big title on the page
+      // carries its big title on the page
       case "inbox":
-      case "dashboard":
         return [];
       case "agents":
-        return [{ label: t("Übersicht"), go: () => go({ view: "dashboard" }) }, { label: t("Alle Sitzungen"), strong: true }];
+        return [{ label: t("Inbox"), go: () => go({ view: "inbox" }) }, { label: t("Alle Sitzungen"), strong: true }];
       case "spaces":
         return [{ label: t("Spaces"), strong: true }];
       case "space": {
@@ -91,14 +89,11 @@
 
   <div class="right" data-tauri-drag-region>
     {#if nav.route.view === "inbox"}
-      <button class="ib" class:on={inboxUi.filterOpen} title={t("Filter")} aria-label={t("Filter")} aria-pressed={inboxUi.filterOpen}
-        onclick={toggleInboxFilter}><Icon name="filter" size={16} /></button>
       <button class="ib" title={t("Mitteilungen einstellen")} aria-label={t("Mitteilungen einstellen")} onclick={() => go({ view: "settings" })}>
         <Icon name="bell" size={16} /></button>
       <button class="primary" disabled={!app.servers.length} title="{t('Neue Sitzung')} ({mod}N)" onclick={() => (dialogs.newSession = {})}>
         <Icon name="plus" size={15} />{t("Neue Sitzung")}</button>
-    {:else if nav.route.view !== "dashboard"}
-      <!-- the Übersicht has „Neue Sitzung“ next to its title -->
+    {:else}
       <button class="ib" disabled={!app.servers.length} title="{t('Neue Sitzung')} ({mod}N)" aria-label={t("Neue Sitzung")}
         onclick={() => (dialogs.newSession = {})}><Icon name="plus" size={16} /></button>
     {/if}
@@ -127,7 +122,6 @@
   kbd { font: 11px var(--mono); padding: 1px 6px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--border-strong, var(--border)); }
   .ib { all: unset; cursor: pointer; width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--r-md, 10px); color: var(--muted); }
   .ib:hover:not(:disabled) { background: var(--wash, color-mix(in srgb, var(--fg) 5%, transparent)); color: var(--fg); }
-  .ib.on { background: var(--accent-soft, color-mix(in srgb, var(--accent) 15%, transparent)); color: var(--fg); }
   .ib:disabled, .primary:disabled { opacity: .5; cursor: default; }
   .ib:focus-visible, .primary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .primary { all: unset; cursor: pointer; flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 14px;

@@ -63,6 +63,8 @@ interface PullWire {
   branch: string;
   base: string;
   mergedAt: string | null;
+  /** documentation only – a grill's spec/ADR PR (plugins/sandcastle isDocsPull) */
+  docs?: boolean;
 }
 interface PullDetailWire extends PullWire {
   keys: string[];
@@ -112,6 +114,8 @@ export interface CtxRun {
   step: RoundStep | null;
   /** the loop is over: the stage the run is at (flow stage id), else null */
   stage: string | null;
+  /** the loop is over (checks, PR, test server or done) */
+  loopOver: boolean;
   children: { n: number; title: string; phase: Phase }[];
   merged: number;
   total: number;
@@ -170,6 +174,7 @@ function runView(r: RunWire, tracks: { slug: string; id: string }[]): CtxRun {
     round: r.flow?.iteration?.n ?? null,
     step: r.flow && !loopOver && r.alive ? roundStep(r.flow, building) : null,
     stage: loopOver ? (r.flow?.current ?? null) : null,
+    loopOver,
     children: r.issues.map((i) => ({ n: i.n, title: i.title ?? `#${i.n}`, phase: i.phase })).sort((a, b) => rank[a.phase] - rank[b.phase]),
     merged: r.progress.merged,
     total: r.progress.total,
@@ -291,6 +296,8 @@ export class SessionContext {
     const ticketPulls = tickets.flatMap((t) => t.prs);
     const basic =
       ticketPulls.find((p) => p.n === prN) ??
+      // a grill's PR is the spec/ADR PR of its ticket
+      (facts.kind === "grill" ? ticketPulls.find((p) => p.docs) : undefined) ??
       (!prN && facts.branch ? ticketPulls.find((p) => p.branch === facts.branch) : undefined) ??
       (space?.pr && space.pr.n === prN
         ? { n: space.pr.n, title: space.pr.title ?? `#${space.pr.n}`, url: space.pr.url, state: space.pr.state ?? "open", checks: null, review: null, branch: facts.branch ?? "", base: "", mergedAt: space.pr.mergedAt ?? null }

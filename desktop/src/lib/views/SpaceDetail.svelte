@@ -60,9 +60,10 @@
       x: e.clientX, y: e.clientY,
       items: [
         { label: t("Öffnen"), icon: "↗", action: () => go({ view: "agent", server, pane: r.pane.pane }) },
-        ...(mySessions.ids.includes(r.id)
-          ? [{ label: t("Aus der Übersicht nehmen"), icon: "◌", action: () => mySessions.remove(r.id) }]
-          : [{ label: t("Zur Übersicht hinzufügen"), icon: "▦", action: () => mySessions.touch(r.id) }]),
+        // agents always show in the Inbox; a plain shell only while it is one of „my sessions“
+        ...(r.pane.agent ? [] : mySessions.ids.includes(r.id)
+          ? [{ label: t("Aus der Inbox nehmen"), icon: "◌", action: () => mySessions.remove(r.id) }]
+          : [{ label: t("Zur Inbox hinzufügen"), icon: "▦", action: () => mySessions.touch(r.id) }]),
         { label: t("Schließen"), icon: "✕", danger: true, action: () => (closingPane = r) },
       ],
     };

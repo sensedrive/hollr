@@ -14,6 +14,7 @@
   import Icon from "../git/Icon.svelte";
   import GrillCard from "./GrillCard.svelte";
   import { pullState } from "./labels";
+  import { pullNote, type PullNote } from "./pullNote";
   import PullCard from "./PullCard.svelte";
   import RunCard from "./RunCard.svelte";
   import TicketCard from "./TicketCard.svelte";
@@ -84,6 +85,23 @@
     if (onTerminal) out.push({ icon: "terminal", label: t("Sitzung im Terminal"), run: onTerminal });
     if (grillIssue && out.length < 4) out.push({ icon: "external", label: t("Grill-Issue"), run: () => open(grillIssue) });
     return out.slice(0, 4);
+  });
+
+  const note = $derived(
+    data ? pullNote(facts.kind, data.grill?.step ?? null, data.run ? { status: data.run.status, loopOver: data.run.loopOver } : null) : null,
+  );
+  const NOTES: Record<PullNote, string> = $derived({
+    "spec-later": t("Der Spec-PR kommt in Schritt 4."),
+    "spec-now": t("Der Spec-PR entsteht gerade (Schritt 4)."),
+    "spec-missing": t("Spec-PR nicht gefunden."),
+    "after-loop": t("Noch kein PR – kommt nach der Schleife."),
+    "pr-missing": t("Kein PR gefunden."),
+  });
+  /** GitHub's PR search for the grill's ticket (or issue) – the spec PR names one of them */
+  const prSearch = $derived.by(() => {
+    const g = data?.grill ?? facts.grill;
+    const q = g?.key ?? (g?.n ? `#${g.n}` : null);
+    return data?.slug && q ? `https://github.com/${data.slug}/pulls?q=${encodeURIComponent(`is:pr ${q}`)}` : null;
   });
 
   const updated = $derived(data ? Math.max(0, Math.round((now - data.at) / 1000)) : null);
@@ -164,10 +182,15 @@
           <RunCard run={data.run} {machine} {now} onLogs={data.board ? showLogs : undefined} onPlan={data.board && boardTicket ? showInPlan : undefined} />
         </section>
       {/if}
-      {#if data.board && !data.pull && facts.kind !== "session"}
+      {#if facts.kind === "grill" && data.pull}
+        <section class="sec"><div class="cap">{t("Spec-PR")}</div><PullCard pull={data.pull} onOpen={open} /></section>
+      {:else if data.board && !data.pull && note}
         <section class="sec">
-          <div class="cap">{t("Pull Request")}</div>
-          <div class="note">{facts.kind === "grill" ? t("Der Spec-PR kommt in Schritt 4.") : t("Noch kein PR – kommt nach der Schleife.")}</div>
+          <div class="cap">{facts.kind === "grill" ? t("Spec-PR") : t("Pull Request")}</div>
+          <div class="note">
+            {NOTES[note]}
+            {#if note === "spec-missing" && prSearch}<button class="find" onclick={() => open(prSearch)}>{t("Auf GitHub suchen")} <Icon name="external" size={12} /></button>{/if}
+          </div>
         </section>
       {/if}
       {#each [...data.problems, ...(error ? [error] : [])] as p (p)}<div class="warn"><Icon name="alert" size={13} />{p}</div>{/each}
@@ -196,6 +219,8 @@
   .cap { color: var(--dim); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin: 0 0 10px; }
   .more { padding: 6px 0 0; display: grid; }
   .note { font-size: 13px; color: var(--dim); padding: 2px 2px 6px; }
+  .find { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; color: var(--accent); font-weight: 550; }
+  .find:hover { text-decoration: underline; }
   .sk { border-radius: var(--r-lg); margin-bottom: 14px; }
   .kcard { display: grid; gap: 10px; padding: 14px; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--shadow-card); }
   .kcard p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }

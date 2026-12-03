@@ -1,12 +1,14 @@
-// The sidebar's „Sandcastle“ mode across machines: every paired server's run, grill and leftover Sandcastle spaces
-// (app.spaces holds them for all servers) in one list (hollrGroups.ts), with what each server's `sandcastle` gate
-// reports about its runs and grills (step, progress, waiting) and the grill's ticket title from the Sandcastle plugin.
+// The sidebar's „Läufe & Grills“ mode across machines: the run, grill and leftover Sandcastle spaces of every machine
+// in the switcher's scope (machineScope.svelte.ts; app.spaces holds them for all servers) in one list (hollrGroups.ts),
+// with what each server's `sandcastle` gate reports about its runs and grills (step, progress, waiting), and titles
+// looked up in the Sandcastle plugin: a ticket's JIRA summary, a grill's GitHub issue.
 import { gate } from "$lib/api";
 import { dotStatus, resultSeen } from "$lib/inbox.svelte";
+import { machineFilter } from "$lib/machineScope.svelte";
 import { boardServer } from "$lib/plugins";
 import { allPanes, app, refreshSpaces } from "$lib/store.svelte";
 import { statusRank } from "$lib/views/dashboard/util";
-import { bySection, type HollrEntry, hollrEntries, type SandcastleLive } from "./hollrGroups";
+import { bySection, entryTitle, type HollrEntry, hollrEntries, type SandcastleLive } from "./hollrGroups";
 import type { FullSpace } from "./spaces";
 
 /** the space's sessions, the one that needs you first */
@@ -41,9 +43,10 @@ export async function refreshSandcastle(spaces = false) {
   await Promise.all([...reachable.map(loadLive), spaces && refreshSpaces()]);
 }
 
-/** Every machine's entries by section; hidden spaces only while they wait for you, like the Spaces list. */
+/** The entries of the machines in scope by section; hidden spaces only while they wait for you, like the Spaces list. */
 export function sandcastleSections() {
-  const entries: HollrEntry[] = app.servers.flatMap((s) => {
+  const only = machineFilter();
+  const entries: HollrEntry[] = app.servers.filter((s) => !only || s.id === only).flatMap((s) => {
     const spaces = ((app.spaces[s.id] ?? []) as FullSpace[])
       .filter((sp) => sp.origin && sp.origin !== "chat" && (!sp.hidden || spaceStatus(s.id, sp) === "blocked"));
     if (!spaces.length) return [];
@@ -52,30 +55,63 @@ export function sandcastleSections() {
   return bySection(entries);
 }
 
-// ---- a grill's ticket title: its GitHub issue, asked once per app session from a server with the Sandcastle plugin
+// ---- titles from the Sandcastle plugin, asked once per app session from a server that has it
 
-const titles = $state<Record<string, string>>({});
+const looked = $state<Record<string, string>>({});
 /** asked already (not reactive: written while the list renders) */
 const asked = new Set<string>();
+/** the plugin's projects: name → owner/repo */
+let slugs: Promise<Map<string, string>> | undefined;
 
-async function lookUpTitle(key: string, slug: string, n: number) {
+async function pluginApi<T>(path: string): Promise<T | undefined> {
   const ids = app.servers.filter((s) => !app.errors[s.id]).map((s) => s.id);
   const server = ids.length ? await boardServer(ids[0]!, ids) : undefined;
-  if (!server) return;
-  const r = await gate<{ title?: string }>(server, "plugins", {
-    op: "api",
-    id: "sandcastle",
-    path: `/api/issue?slug=${encodeURIComponent(slug)}&n=${n}`,
-  });
-  if (typeof r.title === "string") titles[key] = r.title;
+  return server ? gate<T>(server, "plugins", { op: "api", id: "sandcastle", path }) : undefined;
 }
 
-/** `slug#n`'s title once known; the first call looks it up */
-export function issueTitle(slug: string, n: number): string | undefined {
-  const key = `${slug}#${n}`;
+function slugOf(project: string): Promise<string | undefined> {
+  slugs ??= pluginApi<{ projects?: { slug: string; name: string }[] }>("/api/projects")
+    .then((r) => new Map((r?.projects ?? []).map((p) => [p.name, p.slug])))
+    .catch(() => {
+      slugs = undefined; // offline: ask again next time
+      return new Map();
+    });
+  return slugs.then((m) => m.get(project));
+}
+
+async function lookUp(key: string, find: () => Promise<string | undefined>) {
+  const title = await find();
+  if (title) looked[key] = title;
+}
+
+/** `key`'s title once known; the first call starts `find` */
+function lookedUp(key: string, find: () => Promise<string | undefined>): string | undefined {
   if (!asked.has(key)) {
     asked.add(key);
-    void lookUpTitle(key, slug, n).catch(() => {});
+    void lookUp(key, find).catch(() => {});
   }
-  return titles[key];
+  return looked[key];
+}
+
+/** What the list shows of an entry (hollrGroups `entryTitle`); a name without words of its own takes its first
+ *  ticket's JIRA summary, a grill's also its GitHub issue's title – looked up once, shown when they arrive. */
+export function sandcastleTitle(e: HollrEntry) {
+  const own = entryTitle(e);
+  if (own.summary) return own;
+  const slug = e.grill?.slug ?? e.run?.slug ?? null;
+  const key = own.keys[0];
+  const ticket = key
+    ? lookedUp(`jira:${key}`, async () => {
+      const s = slug ?? (e.project ? await slugOf(e.project) : undefined);
+      if (!s) return undefined;
+      const r = await pluginApi<{ ticket?: { summary?: string } }>(`/api/jira/issue?slug=${encodeURIComponent(s)}&key=${encodeURIComponent(key)}`);
+      return r?.ticket?.summary;
+    })
+    : undefined;
+  const g = e.grill;
+  const issue = g?.slug && g.n !== null
+    ? lookedUp(`issue:${g.slug}#${g.n}`, async () =>
+      (await pluginApi<{ title?: string }>(`/api/issue?slug=${encodeURIComponent(g.slug!)}&n=${g.n}`))?.title)
+    : undefined;
+  return entryTitle(e, { ticket, issue });
 }

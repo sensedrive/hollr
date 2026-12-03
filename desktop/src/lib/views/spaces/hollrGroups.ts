@@ -1,10 +1,12 @@
-// The sidebar's „Sandcastle“ mode: one entry per Sandcastle run (its session and worktree spaces share `run.id`),
-// per grill, per leftover session – of every machine in one list, sorted by where they stand instead of herdr's order:
+// The sidebar's „Läufe & Grills“ mode: one entry per Sandcastle run (its session and worktree spaces share `run.id`),
+// per grill, per leftover session – of every machine in scope in one list, sorted by where they stand instead of
+// herdr's order:
 //   waiting – a session of it waits for you (question, Freigabe), or the run/grill reports it waits
 //   active  – works, a run without its PR yet, a grill still going
 //   review  – the run's PR is open
 //   done    – the PR is merged or closed, the grill finished (the server tidies these up, spacetidy.ts)
 //   older   – „Sandcastle …“ sessions no run is known for any more
+// The list shows them by kind (byKind): what waits for you on top, then the runs, then the grills.
 // The server's `sandcastle` gate (op status) adds what the spaces don't know: a grill's step, a run's progress.
 import type { FullSpace } from "./spaces";
 
@@ -13,12 +15,16 @@ export const HOLLR_SECTIONS: readonly HollrSection[] = ["waiting", "active", "re
 
 /** A run as the `sandcastle` gate reports it (server/src/sandcastle.ts `Run`) – the fields used here. */
 export interface LiveRun {
+  slug: string | null;
   pane: string | null;
   cwd: string;
+  branch: string;
   status: "running" | "waiting" | "loop-ended" | "ended";
   progress: { total: number; merged: number };
   issues: { n: number; title: string | null }[];
-  flow: { id: string; file: string; pass: { n: number } | null } | null;
+  pr: number | null;
+  /** its batch flow: the stage running now (worktree, sandcastle, checks, pr, deploy, testplan) */
+  flow: { id: string; file: string; pass: { n: number } | null; current: string | null; stages: { stage: string }[] } | null;
 }
 
 /** A grill as the `sandcastle` gate reports it (server/src/grills.ts `Grill`) – the fields used here. */
@@ -84,12 +90,14 @@ export function hollrEntries(
     const kind = primary.origin === "grill" ? "grill" : primary.run ? "run" : "session";
     const panes = new Set(sorted.flatMap(panesOf));
     const label = (worktree ?? primary).label;
-    // by the run's flow, else its session's pane, else its worktree's folder (a session sits in the repo's own folder,
-    // which every run of that repo shares)
+    // by the run's flow, its session's pane, its PR; else its worktree's folder or branch (a session sits in the repo's
+    // own folder, which every run of that repo shares)
     const runs = kind === "grill" ? [] : (live?.runs ?? []);
+    const trees = sorted.filter((s) => s.isWorktree || s.run?.kind === "worktree");
     const run = runs.find((r) => r.flow && sorted.some((s) => s.run && s.run.id === (r.flow!.id || r.flow!.file)))
       ?? runs.find((r) => r.pane && panes.has(r.pane))
-      ?? runs.find((r) => sorted.some((s) => (s.isWorktree || s.run?.kind === "worktree") && s.root === r.cwd));
+      ?? runs.find((r) => r.pr && sorted.some((s) => s.pr?.n === r.pr))
+      ?? runs.find((r) => trees.some((s) => s.root === r.cwd || (!!s.git?.branch && s.git.branch === r.branch)));
     const grill = kind !== "grill" ? undefined : live?.grills.find((g) => g.pane && panes.has(g.pane))
       ?? live?.grills.find((g) => g.n !== null && label.endsWith(`#${g.n}`));
 
@@ -131,6 +139,45 @@ export function showsProject(by: Record<HollrSection, HollrEntry[]>): boolean {
   return live.size > 1;
 }
 
+export interface KindGroups {
+  /** runs and grills that wait for you */
+  waiting: HollrEntry[];
+  /** runs (and Sandcastle sessions with work going on) still building or with their PR open; the finished ones */
+  runs: HollrEntry[];
+  runsDone: HollrEntry[];
+  grills: HollrEntry[];
+  grillsDone: HollrEntry[];
+  /** leftover sessions */
+  older: HollrEntry[];
+}
+
+/** The list by kind: what waits for you (either kind) on top, then the runs, then the grills – each in its state order
+ *  (going, PR open; finished folded) – then the leftover sessions. */
+export function byKind(by: Record<HollrSection, HollrEntry[]>): KindGroups {
+  const going = [...by.active, ...by.review];
+  return {
+    waiting: by.waiting,
+    runs: going.filter((e) => e.kind !== "grill"),
+    runsDone: by.done.filter((e) => e.kind !== "grill"),
+    grills: going.filter((e) => e.kind === "grill"),
+    grillsDone: by.done.filter((e) => e.kind === "grill"),
+    older: by.older,
+  };
+}
+
+const COMMIT_TYPE = /^(?:feat|fix|chore|docs|refactor|test|perf|build|ci|style|revert)(?:\([^)]*\))?!?:\s*/i;
+
+/** A title as people write it: `\u2014` escapes (lul-workr's issue titles) decoded, a leading emoji, a conventional-commit
+ *  type („feat(app): “) and a batch's date („batch 2026-12-01, “) taken off. */
+export function cleanTitle(s: string): string {
+  return s
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, "")
+    .replace(COMMIT_TYPE, "")
+    .replace(/^batch \d{4}-\d{2}-\d{2}[,:·\s]*/i, "")
+    .trim();
+}
+
 const KEY = /^([A-Z][A-Z0-9]+-\d+)[\s,]*/;
 const ISSUE = /^(?:·\s*)?#(\d+)[\s,]*/;
 
@@ -142,9 +189,10 @@ export interface EntryTitle {
   summary: string;
 }
 
-/** „PR 3809 · TENDR-1106 TENDR-1144 Lieferscheine“ → its PR number, ticket keys, GitHub issues (#3278) and the rest. */
+/** „PR 3809 · TENDR-1106 TENDR-1144 Lieferscheine“ → its PR number, ticket keys, GitHub issues (#3278) and the rest
+ *  (cleaned, cleanTitle). */
 export function splitTitle(name: string): EntryTitle {
-  let rest = name.trim();
+  let rest = cleanTitle(name);
   let pr: number | undefined;
   const p = /^PR (\d+)\s*(?:·\s*)?/.exec(rest);
   if (p) {
@@ -165,17 +213,16 @@ export function splitTitle(name: string): EntryTitle {
 }
 
 /** What the sidebar shows of an entry: chips (PR, ticket keys, GitHub issues) and one line of what it is about – the
- *  name's own words, else the PR's title, the run's first issue, the grill's issue title (`issueTitle`, looked up). */
-export function entryTitle(e: HollrEntry, issueTitle?: string): EntryTitle {
+ *  name's own words, else what was looked up for it (`looked`: its ticket's summary, its grill's issue title), the PR's
+ *  title, the run's first issue. */
+export function entryTitle(e: HollrEntry, looked: { ticket?: string; issue?: string } = {}): EntryTitle {
   const own = splitTitle(e.name);
   const pr = own.pr ?? e.pr?.n;
   const issues = own.issues.length ? own.issues : e.grill?.n ? [e.grill.n] : [];
   const keys = own.keys.length ? own.keys : e.grill?.key ? [e.grill.key] : [];
   const firstIssue = e.run?.issues.find((x) => x.title)?.title;
   const summary = own.summary
-    || (e.pr?.title && splitTitle(e.pr.title).summary)
-    || (firstIssue && splitTitle(firstIssue).summary)
-    || (issueTitle && splitTitle(issueTitle).summary)
+    || [looked.ticket, e.pr?.title, firstIssue, looked.issue].map((x) => (x ? splitTitle(x).summary : "")).find(Boolean)
     || (keys.length || pr || issues.length ? "" : (e.project ?? e.primary.label));
   return { ...(pr ? { pr } : {}), keys, issues, summary };
 }

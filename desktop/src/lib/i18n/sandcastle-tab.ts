@@ -1,15 +1,32 @@
-// The sidebar's „Sandcastle“ mode: every machine's runs, grills and leftover Sandcastle sessions (SandcastleList).
+// The sidebar's „Läufe & Grills“ mode (SandcastleList) and the machine switcher's scope (MachineSwitcher, „Alle“).
 export default {
   Sandcastle: "Sandcastle",
-  "Seitenleiste: Spaces, Chats oder Sandcastle": "Sidebar: spaces, chats or Sandcastle",
+  "Läufe & Grills": "Runs & grills",
+  Läufe: "Runs",
+  Grills: "Grills",
+  "Seitenleiste: Spaces, Chats oder Läufe & Grills": "Sidebar: spaces, chats or runs & grills",
   "{label} · {n} laufen oder warten": "{label} · {n} running or waiting",
   "Läufe und Grills neu laden": "Reload runs and grills",
   "Keine Sandcastle-Läufe oder Grills auf deinen Maschinen.": "No Sandcastle runs or grills on your machines.",
+  "Auf {machine} gibt es keine Sandcastle-Läufe oder Grills.": "No Sandcastle runs or grills on {machine}.",
   Ältere: "Older",
+  "Ältere Sitzungen": "Older sessions",
   gemergt: "merged",
   "Neues Ergebnis": "New result",
+  "{n} bauen": "{n} building",
+  "1 läuft": "1 running",
+  "{n} laufen": "{n} running",
   "Schritt {n} · {label}": "Step {n} · {label}",
   "Schritt {n} von 7": "Step {n} of 7",
   "{m} von {n} gemergt": "{m} of {n} merged",
-  "Runde {r} · {done}": "Round {r} · {done}",
+  "Runde {r}": "Round {r}",
+  Bauen: "Building",
+  Testplan: "Test plan",
+  PR: "PR",
+  // the Sandcastle plugin in the Plugins list: the board
+  Board: "Board",
+  // the machine switcher's scope
+  Nur: "Only",
+  "Alle Maschinen": "All machines",
+  "Neuer Space auf {machine}": "New space on {machine}",
 };
