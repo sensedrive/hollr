@@ -393,7 +393,7 @@ export async function run(
 }
 
 /** Starts a command in its own session so it outlives this gate call and its SSH channel. */
-function spawnDetached(
+export function spawnDetached(
   cmd: string[],
   opts: { env?: Record<string, string | undefined>; stdin?: string },
 ) {
@@ -413,7 +413,7 @@ function spawnDetached(
 }
 
 /** Claims `marker` for `ms` (its mtime): false while an earlier claim is younger – one refresh at a time. */
-function claim(marker: string, ms: number, now: number): boolean {
+export function claim(marker: string, ms: number, now: number): boolean {
   if (now - mtimeOf(marker) < ms) return false;
   mkdirSync(dirname(marker), { recursive: true });
   writeFileSync(marker, String(process.pid));

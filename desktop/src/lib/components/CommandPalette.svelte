@@ -55,6 +55,7 @@
     })),
     { id: "c:agents", label: t("Alle Agents"), icon: "list", run: () => go({ view: "agents" }) },
     { id: "c:spaces", label: t("Alle Spaces"), icon: "space", kbd: `${mod}2`, run: () => go({ view: "spaces" }) },
+    { id: "c:worktrees", label: t("Worktrees & Speicher"), sub: t("Alle Worktrees mit Größe, Aufräumbare entfernen"), icon: "drive", run: () => go({ view: "worktrees" }) },
     { id: "c:newspace", label: t("Neuer Space"), icon: "plus", run: () => (dialogs.newSpace = {}) },
     { id: "c:pair", label: t("Server koppeln"), icon: "plus", run: () => (dialogs.pair = true) },
     { id: "c:settings", label: t("Einstellungen"), icon: "sliders", kbd: `${mod},`, run: () => go({ view: "settings" }) },

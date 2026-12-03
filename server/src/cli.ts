@@ -129,6 +129,7 @@ import {
 } from "./plugins";
 import { usageHistory } from "./usagehistory";
 import { runWatch } from "./watch";
+import { type WorktreesRequest, worktrees } from "./worktrees";
 
 export const VERSION = "0.65.0";
 
@@ -302,6 +303,8 @@ async function gate(): Promise<number> {
       "machines",
       // stdin carries tokens: only the op and name are logged below
       "secrets",
+      // polled by the open „Worktrees“ page while it scans; remove / prune log themselves (worktrees.ts)
+      "worktrees",
     ].includes(cmd)
   )
     log("gate", original);
@@ -925,6 +928,16 @@ async function gate(): Promise<number> {
       const req = JSON.parse((await readStdinLine()) || "{}") as { path?: string };
       try {
         json(listDirs(req.path));
+      } catch (err) {
+        json({ error: err instanceof Error ? err.message : String(err) });
+      }
+      return 0;
+    }
+    case "worktrees": {
+      // every worktree on this machine with its size (worktrees.ts): scanned in the background, removed only on request
+      const req = JSON.parse((await readStdinLine()) || "{}") as WorktreesRequest;
+      try {
+        json(await worktrees(req, { cli: hollrCli() }));
       } catch (err) {
         json({ error: err instanceof Error ? err.message : String(err) });
       }

@@ -23,7 +23,7 @@ const SKIP = new Set([
   "Movies",
   "Public",
 ]);
-const PLACES = [
+export const PLACES = [
   "projects",
   "Projects",
   "code",

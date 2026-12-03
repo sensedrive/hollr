@@ -9,7 +9,7 @@ const picked = $state({ id: localStorage.getItem(KEY) ?? "" });
 $effect.root(() => {
   $effect(() => {
     const r = nav.route;
-    if (!("server" in r) || r.server === picked.id) return;
+    if (!("server" in r) || !r.server || r.server === picked.id) return;
     picked.id = r.server;
     try {
       localStorage.setItem(KEY, r.server);

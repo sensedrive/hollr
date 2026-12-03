@@ -1,7 +1,8 @@
 <script lang="ts">
   import { alertAsk } from "$lib/ask.svelte";
   // The spaces in the sidebar (Hollr Next) of the machine picked in the switcher – under „Alle“ every machine's, each
-  // under its name (machineScope.svelte.ts): a color bar per space, its name, one dot per busy session;
+  // under its name (machineScope.svelte.ts): a color bar per space, its name, its branch where that says something
+  // (views/spaces/branches.ts), one dot per busy session;
   // repos with their worktrees nested below (foldable), plain workspaces standalone; spaces and worktrees reorder
   // by dragging (kept on the server, so the phone shows the same order). The space you are in lists its sessions
   // below it (agent badge, title, status dot).
@@ -20,6 +21,7 @@
   import ContextMenu from "$lib/views/dashboard/ContextMenu.svelte";
   import type { MenuItem } from "$lib/views/dashboard/util";
   import { ejectSpace, groupSpaces, space, type FullSpace } from "$lib/views/spaces/spaces";
+  import { checkoutBranch, sessionBranch, spaceBranch } from "$lib/views/spaces/branches";
   import { pendingSpaces } from "$lib/views/spaces/pending.svelte";
   import type { HollrEntry } from "$lib/views/spaces/hollrGroups";
   import { panesOf, refreshSandcastle, spaceStatus } from "$lib/views/spaces/sandcastle.svelte";
@@ -434,6 +436,7 @@
         {@const key = `${sec.server.id}|${sp.id}`}
         {@const here = currentWs === key}
         {@const dots = busyDots(sec.server.id, sp.id)}
+        {@const branchShown = spaceBranch(sp, nested, here)}
         <div class="srow" class:sel={spacePage === key} class:here class:nested class:pending={!!pendingOf(sec.server.id, sp.id)} data-sort-id={nested ? sp.id : undefined}>
           <button class="item" onclick={() => onRowClick(sec.server.id, sp)} ondblclick={() => onRowDblClick(sec.server.id, sp)}
             oncontextmenu={(e) => rowMenu(e, sec.server.id, sp)}
@@ -445,6 +448,7 @@
             {#if !nested && sp.git}
               <span class="stats" title={statsTitle(sp.git)}>{#if sp.git.dirty > 0}<span>*{sp.git.dirty}</span>{/if}{#if sp.git.ahead > 0}<span>↑{sp.git.ahead}</span>{/if}{#if sp.git.behind > 0}<span>↓{sp.git.behind}</span>{/if}</span>
             {/if}
+            {#if branchShown}<span class="br" style:min-width="{Math.min(branchShown.length, 9)}ch">{branchShown}</span>{/if}
             <LiveMark server={sec.server.id} ws={sp.id} />
             <span class="dots">
               {#each dots as d, j (j)}<span class="dot {d}"></span>{/each}
@@ -464,10 +468,13 @@
             {#each sessionsOf(sec.server.id, sp.id) as r (r.pane.pane)}
               {@const ds = dotStatus(sec.server.id, r.pane)}
               {@const name = sessionTitle(r.tab, r.pane, t("Terminal"))}
-              <button class="sess" class:sel={currentPane === r.pane.pane} title={[name, statusLabel(ds)].join(" · ")}
+              {@const all = (app.spaces[sec.server.id] ?? []) as FullSpace[]}
+              {@const sb = sessionBranch(all, sp, r.pane.cwd)}
+              <button class="sess" class:sel={currentPane === r.pane.pane} title={[name, checkoutBranch(all, r.pane.cwd), statusLabel(ds)].filter(Boolean).join(" · ")}
                 onclick={() => go({ view: "agent", server: sec.server.id, pane: r.pane.pane })}>
                 <AgentBadge agent={r.pane.agent} size={18} />
-                <span class="sname ellipsis">{name}</span>
+                <span class="sname ellipsis" class:tight={!!sb}>{name}</span>
+                {#if sb}<span class="br" style:min-width="{Math.min(sb.length, 9)}ch">{sb}</span>{/if}
                 <LiveMark server={sec.server.id} pane={r.pane.pane} />
                 {#if ds === "working" || ds === "blocked" || ds === "done"}<span class="dot {ds}"></span>{/if}
               </button>
@@ -618,6 +625,12 @@
   /* git counts: there while you hover or are in the space (all three in the tooltip) */
   .stats { display: none; gap: 5px; flex: none; font: 10.5px var(--mono); color: var(--dim); }
   .srow:hover .stats, .srow.here .stats, .srow.sel .stats { display: flex; }
+  /* the branch behind the name (views/spaces/branches.ts), quiet like the counts: it takes only what the name leaves,
+   *  down to a stub of up to 9 characters (min-width, set per row) – so it ellipsizes before the name does */
+  .br { flex: 1 1 0; font: 10.5px var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* hovered, the row's buttons sit at the right edge: the branch ends before them */
+  .srow:is(:hover, :focus-within) > .item:has(.br) { padding-right: 32px; }
+  .srow:has(.fold):is(:hover, :focus-within) > .item:has(.br) { padding-right: 56px; }
   .dots { margin-left: auto; display: inline-flex; gap: 4px; flex: none; }
   .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
   .dot.working { background: var(--purple); animation: pulse 1.6s ease-in-out infinite; }
@@ -653,6 +666,7 @@
   .sess.sel { background: var(--accent-soft, color-mix(in srgb, var(--accent) 15%, transparent)); color: var(--fg); }
   .sess:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .sname { flex: 1; min-width: 0; }
+  .sname.tight { flex: 0 1 auto; }
 
   .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* data-drop-over: set by sortable while a space hangs over the other list */

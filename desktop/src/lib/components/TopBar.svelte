@@ -9,6 +9,7 @@
   import { app, dialogs, findPane, go, nav, serverById } from "$lib/store.svelte";
   import { settings } from "$lib/settings.svelte";
   import { sessionTitle, spaceHue } from "$lib/shellLabels";
+  import { machineFilter } from "$lib/machineScope.svelte";
 
   let { sideHidden, onToggleSide, onSearch }: { sideHidden: boolean; onToggleSide: () => void; onSearch: () => void } = $props();
 
@@ -55,6 +56,11 @@
           { label: serverById(r.server)?.label ?? r.server },
           { label: r.view === "tools" ? t("Werkzeuge") : t("Server-Info"), strong: true },
         ];
+      case "worktrees": {
+        // the machine the list shows (the switcher's scope)
+        const m = machineFilter();
+        return [{ label: m ? (serverById(m)?.label ?? m) : t("Alle Rechner") }, { label: t("Worktrees & Speicher"), strong: true }];
+      }
       case "plugins":
         return [{ label: t("Plugins"), strong: true }];
       case "plugin": {

@@ -1,0 +1,307 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  classifyTool,
+  githubSlug,
+  isTidy,
+  parseDu,
+  parsePorcelain,
+  removeRefusal,
+  worktrees,
+} from "../src/worktrees";
+
+const NOW = Date.parse("2026-12-03T12:00:00Z");
+const DAY = 24 * 3600_000;
+
+describe("parsePorcelain", () => {
+  test("main, linked, detached, locked and prunable entries", () => {
+    const out = [
+      "worktree /Users/m/projects/tendr",
+      "HEAD 2ed55222cf99d6613b45de02002edb683e95164d",
+      "branch refs/heads/main",
+      "",
+      "worktree /Users/m/.herdr/worktrees/tendr/3653",
+      "HEAD 44c2ed0472123a25d73cc12809c3febfe3113495",
+      "branch refs/heads/feature/queue-2026-11-30-1318",
+      "",
+      "worktree /Users/m/orca/workspaces/tendr/probe",
+      "HEAD 1111111111111111111111111111111111111111",
+      "detached",
+      "locked agent is running",
+      "",
+      "worktree /tmp/gone",
+      "HEAD 2222222222222222222222222222222222222222",
+      "branch refs/heads/old",
+      "prunable gitdir file points to non-existent location",
+      "",
+    ].join("\n");
+    expect(parsePorcelain(out)).toEqual([
+      {
+        path: "/Users/m/projects/tendr",
+        head: "2ed55222cf99d6613b45de02002edb683e95164d",
+        branch: "main",
+        bare: false,
+      },
+      {
+        path: "/Users/m/.herdr/worktrees/tendr/3653",
+        head: "44c2ed0472123a25d73cc12809c3febfe3113495",
+        branch: "feature/queue-2026-11-30-1318",
+        bare: false,
+      },
+      {
+        path: "/Users/m/orca/workspaces/tendr/probe",
+        head: "1111111111111111111111111111111111111111",
+        branch: null,
+        bare: false,
+        locked: "agent is running",
+      },
+      {
+        path: "/tmp/gone",
+        head: "2222222222222222222222222222222222222222",
+        branch: "old",
+        bare: false,
+        prunable: "gitdir file points to non-existent location",
+      },
+    ]);
+  });
+
+  test("a bare main repo and a lock without reason", () => {
+    const out =
+      "worktree /srv/repo.git\nbare\n\nworktree /srv/wt\nHEAD abc\nbranch refs/heads/x\nlocked\n";
+    const [main, wt] = parsePorcelain(out);
+    expect(main?.bare).toBe(true);
+    expect(wt?.locked).toBe("");
+  });
+});
+
+describe("classifyTool", () => {
+  const home = "/Users/m";
+  test.each([
+    ["/Users/m/.herdr/worktrees/tendr/3653", "herdr"],
+    ["/Users/m/projects/tendr/.herdr/worktrees/x", "herdr"],
+    ["/Users/m/projects/tendr/.sandcastle/worktrees/tendr-1128", "sandcastle"],
+    ["/Users/m/orca/workspaces/tendr/bestellschluss", "orca"],
+    ["/Users/m/.orca/worktrees/tendr/x", "orca"],
+    ["/Users/m/.buzz/worktrees/magicfink/task-41", "buzz"],
+    ["/Users/m/buzz-workspaces/magicfink/task-41", "buzz"],
+    ["/Users/m/conductor/workspaces/hollr/lisbon", "conductor"],
+    ["/Users/m/.codex/worktrees/a1f3/hollr", "codex"],
+    ["/Users/m/projects/hollr/.claude/worktrees/fix", "claude"],
+    ["/Users/m/.cursor/worktrees/hollr/abc", "cursor"],
+    ["/Users/m/projects/tendr-hotfix", "manual"],
+    // a project merely named like a tool is the user's own
+    ["/Users/m/projects/orca/feature-x", "manual"],
+  ] as const)("%s → %s", (path, tool) => {
+    expect(classifyTool(path, home)).toBe(tool);
+  });
+
+  test("a space Hollr opened for a Sandcastle run makes it Sandcastle's", () => {
+    expect(classifyTool("/Users/m/.herdr/worktrees/tendr/3653", home, "sandcastle")).toBe(
+      "sandcastle",
+    );
+  });
+});
+
+describe("isTidy (aufräumbar)", () => {
+  const base = {
+    dirty: 0,
+    unpushed: 0,
+    merged: false,
+    missing: false,
+    lastChange: NOW - 3 * DAY,
+  };
+  test("merged into the default branch and untouched for a day", () => {
+    expect(isTidy({ ...base, merged: true }, NOW)).toBe(true);
+    expect(isTidy({ ...base, merged: true, lastChange: NOW - 3600_000 }, NOW)).toBe(false);
+  });
+  test("its PR merged or closed – an open PR keeps it", () => {
+    expect(isTidy({ ...base, pr: { n: 1, state: "merged" } }, NOW)).toBe(true);
+    expect(isTidy({ ...base, pr: { n: 1, state: "closed" } }, NOW)).toBe(true);
+    expect(isTidy({ ...base, merged: true, pr: { n: 1, state: "open" } }, NOW)).toBe(false);
+  });
+  test("never with unsaved work, own commits, a space in it, a lock", () => {
+    const done = { ...base, pr: { n: 1, state: "merged" as const } };
+    expect(isTidy({ ...done, dirty: 2 }, NOW)).toBe(false);
+    expect(isTidy({ ...done, unpushed: 1 }, NOW)).toBe(false);
+    expect(isTidy({ ...done, space: { id: "w1" } }, NOW)).toBe(false);
+    expect(isTidy({ ...done, locked: "" }, NOW)).toBe(false);
+  });
+  test("a folder that is gone is (git only forgets it); a folder git forgot never is", () => {
+    expect(isTidy({ ...base, missing: true }, NOW)).toBe(true);
+    expect(isTidy({ ...base, merged: true, orphan: true }, NOW)).toBe(false);
+  });
+  test("neither merged nor a PR: stays", () => {
+    expect(isTidy(base, NOW)).toBe(false);
+  });
+});
+
+describe("removeRefusal", () => {
+  const clean = { main: false, missing: false, loss: { dirty: 0, unpushed: 0 } };
+  test("a clean worktree may go", () => {
+    expect(removeRefusal(clean, false)).toBeNull();
+  });
+  test("losses need force", () => {
+    const lossy = { ...clean, loss: { dirty: 3, unpushed: 2 } };
+    expect(removeRefusal(lossy, false)).toBe(
+      "3 ungespeicherte Änderungen und 2 Commits nicht gepusht – gingen verloren, erst bestätigen",
+    );
+    expect(removeRefusal(lossy, true)).toBeNull();
+  });
+  test("main checkout, missing folder, lock and a working space refuse even with force", () => {
+    expect(removeRefusal({ ...clean, main: true }, true)).toContain("Hauptordner");
+    expect(removeRefusal({ ...clean, missing: true }, true)).toContain("fehlt");
+    expect(removeRefusal({ ...clean, locked: "agent" }, true)).toContain("gesperrt (agent)");
+    expect(removeRefusal({ ...clean, space: { label: "PR 3809" } }, true)).toContain("„PR 3809“");
+  });
+});
+
+describe("parseDu", () => {
+  test("total and heavy folders by name, nested ones counted once", () => {
+    const out = [
+      "2400000\t/w/node_modules",
+      "100\t/w/node_modules/.bin",
+      "50000\t/w/node_modules/x/node_modules",
+      "300000\t/w/apps/web/node_modules",
+      "20000\t/w/apps/web/.next",
+      "4000\t/w/src",
+      "3000000\t/w",
+    ].join("\n");
+    expect(parseDu(out, "/w/")).toEqual({
+      size: 3000000 * 1024,
+      heavy: [
+        { name: "node_modules", size: 2700000 * 1024 },
+        { name: ".next", size: 20000 * 1024 },
+      ],
+      dirs: [
+        { name: "node_modules", path: "node_modules", size: 2400000 * 1024 },
+        { name: "node_modules", path: "apps/web/node_modules", size: 300000 * 1024 },
+        { name: ".next", path: "apps/web/.next", size: 20000 * 1024 },
+      ],
+    });
+  });
+
+  test("a main checkout's build folders one by one, deep ones included (depth 3)", () => {
+    const out = [
+      "12582912\t/r/desktop/src-tauri/target",
+      "8000\t/r/desktop/src-tauri/target/debug",
+      "524288\t/r/desktop/node_modules",
+      "307200\t/r/ios/build",
+      "13631488\t/r",
+    ].join("\n");
+    expect(parseDu(out, "/r").dirs.map((d) => `${d.path} ${d.size / 1024 ** 2} MB`)).toEqual([
+      "desktop/src-tauri/target 12288 MB",
+      "desktop/node_modules 512 MB",
+      "ios/build 300 MB",
+    ]);
+  });
+});
+
+test("githubSlug", () => {
+  expect(githubSlug("git@github.com:sensedrive/tendr.git\n")).toBe("sensedrive/tendr");
+  expect(githubSlug("https://github.com/sensedrive/hollr")).toBe("sensedrive/hollr");
+  expect(githubSlug("https://gitlab.com/a/b.git")).toBeUndefined();
+});
+
+// ── against real git ─────────────────────────────────────────────────────────────────────────────
+
+describe("check / remove with git", () => {
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "hollr-wt-")));
+  const prevState = Bun.env.HOLLR_STATE_DIR;
+  Bun.env.HOLLR_STATE_DIR = join(tmp, "state");
+  afterAll(() => {
+    if (prevState === undefined) delete Bun.env.HOLLR_STATE_DIR;
+    else Bun.env.HOLLR_STATE_DIR = prevState;
+    rmSync(tmp, { recursive: true, force: true });
+  });
+  const env = {
+    ...Bun.env,
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@t",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@t",
+  };
+  const sh = (cwd: string, ...args: string[]) => {
+    const r = Bun.spawnSync(["git", ...args], { cwd, env, stdout: "pipe", stderr: "pipe" });
+    if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+    return r.stdout.toString();
+  };
+  const origin = join(tmp, "origin.git");
+  const main = join(tmp, "repo");
+  sh(tmp, "init", "--bare", "-b", "main", origin);
+  sh(tmp, "clone", origin, main);
+  sh(main, "commit", "--allow-empty", "-m", "start");
+  sh(main, "push", "origin", "HEAD:main");
+  sh(main, "fetch");
+  sh(main, "remote", "set-head", "origin", "main");
+
+  /** herdr with one space working in `busy` */
+  const herdr = (busy?: string) => async (args: string[]) =>
+    args[0] === "workspace"
+      ? {
+          workspaces: busy
+            ? [
+                {
+                  workspace_id: "w7",
+                  label: "PR 3809",
+                  number: 1,
+                  worktree: { checkout_path: busy },
+                },
+              ]
+            : [],
+        }
+      : { panes: [] };
+  const deps = (busy?: string) => ({ cli: [], exec: herdr(busy), now: NOW });
+
+  test("unsaved files and own commits are listed, and refused until forced", async () => {
+    const wt = join(tmp, "wt-lossy");
+    sh(main, "worktree", "add", "-b", "feature/lossy", wt);
+    sh(wt, "commit", "--allow-empty", "-m", "nur hier");
+    writeFileSync(join(wt, "notes.md"), "x\n");
+
+    const info = (await worktrees({ op: "check", path: wt }, deps())) as {
+      dirty: number;
+      files: string[];
+      unpushed: number;
+      commits: { subject: string }[];
+      blocked: string | null;
+      branchDeletable: boolean;
+    };
+    expect(info.dirty).toBe(1);
+    expect(info.files).toEqual(["?? notes.md"]);
+    expect(info.unpushed).toBe(1);
+    expect(info.commits.map((c) => c.subject)).toEqual(["nur hier"]);
+    expect(info.blocked).toBeNull();
+    expect(info.branchDeletable).toBe(true);
+
+    await expect(worktrees({ op: "remove", path: wt }, deps())).rejects.toThrow(
+      "1 ungespeicherte Änderung und 1 Commit nicht gepusht",
+    );
+    expect(existsSync(wt)).toBe(true);
+
+    await worktrees({ op: "remove", path: wt, force: true, deleteBranch: true }, deps());
+    expect(existsSync(wt)).toBe(false);
+    expect(sh(main, "branch", "--list", "feature/lossy").trim()).toBe("");
+  });
+
+  test("a clean merged worktree goes without force; a space working in one blocks it", async () => {
+    const wt = join(tmp, "wt-done");
+    sh(main, "worktree", "add", "-b", "feature/done", wt);
+    await expect(worktrees({ op: "remove", path: wt }, deps(wt))).rejects.toThrow(
+      "Der Space „PR 3809“ arbeitet darin",
+    );
+    const r = (await worktrees({ op: "remove", path: wt, deleteBranch: true }, deps())) as {
+      branchDeleted: boolean;
+    };
+    expect(existsSync(wt)).toBe(false);
+    expect(r.branchDeleted).toBe(true);
+  });
+
+  test("the main checkout is never removed", async () => {
+    await expect(worktrees({ op: "remove", path: main, force: true }, deps())).rejects.toThrow(
+      "Hauptordner",
+    );
+    expect(existsSync(main)).toBe(true);
+  });
+});
