@@ -53,6 +53,8 @@
       errors[server] = errText(e);
     }
   }
+  /** an older Hollr on the server lacks the `worktrees` command and answers "not_allowed" */
+  const errMsg = (code: string) => (code === "not_allowed" ? t("Hollr auf diesem Rechner ist zu alt für die Worktree-Übersicht.") : code);
 
   const scanning = $derived(shown.some((s) => scans[s.id]?.scanning));
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -168,6 +170,15 @@
   </div>
 {/snippet}
 
+{#snippet errorCard(server: string)}
+  <div class="card warn">
+    <Icon name="alert" size={15} /><span class="grow">{errMsg(errors[server] ?? "")}</span>
+    {#if errors[server] === "not_allowed"}
+      <button class="btn secondary" onclick={() => go({ view: "tools", server })}>{t("Hollr aktualisieren …")}</button>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="page wtpage">
   <div class="col">
     <header class="head">
@@ -176,7 +187,7 @@
         <div class="sub">
           {#if only}
             {#if !one}
-              {errors[only] ?? t("Suche Worktrees …")}
+              {errors[only] ? errMsg(errors[only]) : t("Suche Worktrees …")}
             {:else if filter === "tidy"}
               <span class="green">{t("{n} aufräumbar", { n: counts.tidy })}</span> · {t("gemergt oder PR geschlossen, nichts ungespeichert, alles gepusht, in keinem Space offen")}
             {:else}
@@ -224,7 +235,7 @@
 
     {#if only}
       {#if errors[only] && !one}
-        <div class="card warn"><Icon name="alert" size={15} /> {errors[only]}</div>
+        {@render errorCard(only)}
       {:else if !one || (one.at === null && one.scanning)}
         <div class="rhead"><div class="skeleton" style="width: 160px; height: 16px"></div></div>
         {@render skeletonRows(6)}
@@ -283,7 +294,7 @@
           {/if}
         </div>
         {#if errors[s.id] && !sc}
-          <div class="card warn"><Icon name="alert" size={15} /> {errors[s.id]}</div>
+          {@render errorCard(s.id)}
         {:else if !sc || (sc.at === null && sc.scanning)}
           {@render skeletonRows(2)}
         {:else}

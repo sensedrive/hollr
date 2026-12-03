@@ -109,4 +109,6 @@ export default {
   "Ihre Commits sind gepusht oder gemergt": "Their commits are pushed or merged",
   "{n} entfernen": "Remove {n}",
   "{n} blieben stehen": "{n} stayed",
+  "Hollr auf diesem Rechner ist zu alt für die Worktree-Übersicht.": "Hollr on this machine is too old for the worktree overview.",
+  "Hollr aktualisieren …": "Update Hollr …",
 };
