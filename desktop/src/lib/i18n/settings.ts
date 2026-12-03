@@ -193,6 +193,10 @@ export default {
     "Context next to the session: a Sandcastle session shows ticket, PR with failed checks, test server, run and grill steps on the right – with jumps to the PR, run plan and ticket.",
   "Dateivorschau: HTML-Dateien erscheinen als Seite (ohne Skripte, umschaltbar auf den Quelltext), PDFs Seite für Seite mit Zoom. PDFs brauchen Hollr 0.64 auf dem Server.":
     "File preview: HTML files show as a page (without scripts, switchable to the source), PDFs page by page with zoom. PDFs need Hollr 0.64 on the server.",
+  "Worktrees & Speicher: alle Worktrees eines Rechners – von herdr, Sandcastle, orca, buzz oder von Hand – mit ihrer Größe, dem freien Platz und den Build-Ordnern der Repos. „Aufräumbar“ zeigt, was gemergt und sauber ist; entfernt wird nur auf deinen Klick. Braucht Hollr 0.65.1 auf dem Server.":
+    "Worktrees & storage: every worktree on a machine – from herdr, Sandcastle, orca, buzz or by hand – with its size, the free space and the repos' build folders. “Clean-up” shows what is merged and clean; nothing is removed unless you click. Needs Hollr 0.65.1 on the server.",
+  "Spaces: der Branch steht dezent hinter Worktrees, hinter Sitzungen in einem anderen Checkout und hinter Spaces, die nicht auf main stehen.":
+    "Spaces: the branch shows quietly behind worktrees, behind sessions in another checkout and behind spaces not on main.",
   "Inbox und Übersicht sind ein Tab: Braucht dich, Neu fertig, Arbeitet gerade und Ruhig. Der Maschinen-Umschalter kennt „Alle“ und gilt für Inbox, Läufe & Grills, Chats und Spaces.":
     "Inbox and overview are one tab: Needs you, Newly done, Working now and Quiet. The machine switcher knows “All” and applies to the Inbox, Runs & Grills, Chats and Spaces.",
   "Läufe & Grills: Was auf dich wartet steht oben, darunter Läufe und Grills getrennt, mit Fortschritt und aufgeräumten Titeln.":

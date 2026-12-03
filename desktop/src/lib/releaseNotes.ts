@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 114,
+    version: "0.65.1",
+    date: "03.12.2026",
+    items: [
+      { icon: "💾", text: "Worktrees & Speicher: alle Worktrees eines Rechners – von herdr, Sandcastle, orca, buzz oder von Hand – mit ihrer Größe, dem freien Platz und den Build-Ordnern der Repos. „Aufräumbar“ zeigt, was gemergt und sauber ist; entfernt wird nur auf deinen Klick. Braucht Hollr 0.65.1 auf dem Server." },
+      { icon: "🌿", text: "Spaces: der Branch steht dezent hinter Worktrees, hinter Sitzungen in einem anderen Checkout und hinter Spaces, die nicht auf main stehen." },
+    ],
+  },
+  {
     build: 113,
     version: "0.65.0",
     date: "03.12.2026",
