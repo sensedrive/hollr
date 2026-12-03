@@ -1,0 +1,64 @@
+name: testflight
+
+# iPhone app to TestFlight (ios/scripts/testflight.sh) – by hand, and on every release tag whose ios/project.yml carries
+# a new CURRENT_PROJECT_VERSION (releases without iOS changes keep the last build; a build number can go up only once).
+# Repository secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (App Store Connect API key with the role Admin, which
+# cloud signing needs; the .p8 file's text) and APPLE_TEAM_ID (the developer team, Config/Local.xcconfig locally).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency: { group: testflight, cancel-in-progress: false }
+
+jobs:
+  upload:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: New build number?
+        id: build
+        run: |
+          build_of() { grep -oE 'CURRENT_PROJECT_VERSION: "[0-9]+"' | grep -oE '[0-9]+'; }
+          now=$(build_of < ios/project.yml)
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "upload=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          prev=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          before=$([ -n "$prev" ] && git show "$prev:ios/project.yml" | build_of || echo 0)
+          if [ "$now" != "$before" ]; then echo "upload=true" >> "$GITHUB_OUTPUT"
+          else echo "Build $now ist schon mit $prev hochgeladen – nichts zu tun."; fi
+      - name: Newest Xcode
+        if: steps.build.outputs.upload == 'true'
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+      - if: steps.build.outputs.upload == 'true'
+        run: brew install xcodegen
+      # the app links PhononCore.xcframework, which its build compiles from desktop/phonon-core (ios/scripts/build-phonon.sh)
+      - if: steps.build.outputs.upload == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with: { targets: aarch64-apple-ios }
+      - if: steps.build.outputs.upload == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "desktop/src-tauri -> target"
+          key: ios-device
+      - name: Signing material
+        if: steps.build.outputs.upload == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          : "${APPLE_TEAM_ID:?Secret APPLE_TEAM_ID fehlt}" "${ASC_KEY_ID:?Secret ASC_KEY_ID fehlt}" "${ASC_KEY_P8:?Secret ASC_KEY_P8 fehlt}"
+          printf 'DEVELOPMENT_TEAM = %s\n' "$APPLE_TEAM_ID" > ios/Config/Local.xcconfig
+          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+      - name: Archive and upload
+        if: steps.build.outputs.upload == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: ios/scripts/testflight.sh
