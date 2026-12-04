@@ -12,6 +12,16 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 119,
+    version: "0.66.3",
+    date: "04.12.2026",
+    items: [
+      { icon: "🎙️", text: "Diktat: Die Mikrofon-Freigabe wird vor der Aufnahme geprüft – fehlt sie, fragt macOS sofort bzw. die Meldung kommt, bevor du sprichst, nicht erst danach." },
+      { icon: "🌿", text: "Worktrees: Ist die Liste älter als git (inzwischen entfernt oder von git vergessen), sagt der Entfernen-Dialog das statt „git kennt diesen Worktree nicht“, und die Liste frischt sich auf." },
+      { icon: "🏰", text: "Sandcastle 0.6.1: „Nach dem PR“ sind drei Schalter – Testserver, Testnotiz, Video; Video nimmt Testnotiz und Testserver mit." },
+    ],
+  },
+  {
     build: 118,
     version: "0.66.2",
     date: "04.12.2026",

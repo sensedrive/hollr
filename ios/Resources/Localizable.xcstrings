@@ -12519,6 +12519,26 @@
         }
       }
     },
+    "Läufe & Grills: im Spaces-Tab neben Spaces und Chats – Läufe und Grills aller Maschinen, was auf dich wartet oben, mit Fortschritt und Maschinen-Auswahl.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs & Grills: in the Spaces tab next to Spaces and Chats – runs and grills of all machines, what waits for you on top, with progress and a machine filter."
+          }
+        }
+      }
+    },
+    "Worktrees & Speicher (Mehr): alle Worktrees eines Rechners mit Größe und freiem Platz; „Aufräumbar“ zeigt, was gemergt und sauber ist, entfernt wird nur auf Tippen. Braucht Hollr 0.65.1 auf dem Server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktrees & storage (More): every worktree on a machine with its size and the free space; “Clean-up” shows what is merged and clean, nothing is removed unless you tap. Needs Hollr 0.65.1 on the server."
+          }
+        }
+      }
+    },
     "Sandcastle: „Auschecken“ an jedem offenen PR im Ticket – Maschine wählen, Hollr legt den Worktree an oder öffnet den, den es dort schon gibt. Braucht Hollr 0.66 auf dem Server.": {
       "localizations": {
         "en": {

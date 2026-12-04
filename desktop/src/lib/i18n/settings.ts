@@ -193,6 +193,12 @@ export default {
     "Context next to the session: a Sandcastle session shows ticket, PR with failed checks, test server, run and grill steps on the right – with jumps to the PR, run plan and ticket.",
   "Dateivorschau: HTML-Dateien erscheinen als Seite (ohne Skripte, umschaltbar auf den Quelltext), PDFs Seite für Seite mit Zoom. PDFs brauchen Hollr 0.64 auf dem Server.":
     "File preview: HTML files show as a page (without scripts, switchable to the source), PDFs page by page with zoom. PDFs need Hollr 0.64 on the server.",
+  "Diktat: Die Mikrofon-Freigabe wird vor der Aufnahme geprüft – fehlt sie, fragt macOS sofort bzw. die Meldung kommt, bevor du sprichst, nicht erst danach.":
+    "Dictation: the microphone permission is checked before recording – if it's missing, macOS asks right away or the message comes before you speak, not afterwards.",
+  "Worktrees: Ist die Liste älter als git (inzwischen entfernt oder von git vergessen), sagt der Entfernen-Dialog das statt „git kennt diesen Worktree nicht“, und die Liste frischt sich auf.":
+    "Worktrees: when the list is older than git (removed meanwhile or forgotten by git), the remove dialog says so instead of “git doesn't know this worktree”, and the list refreshes.",
+  "Sandcastle 0.6.1: „Nach dem PR“ sind drei Schalter – Testserver, Testnotiz, Video; Video nimmt Testnotiz und Testserver mit.":
+    "Sandcastle 0.6.1: “After the PR” is three switches – test server, test note, video; video takes the test note and test server along.",
   "Seitenleiste aufgeräumt: „Spaces“ steht nicht mehr doppelt oben in der Navigation – die Übersicht aller Spaces gibt es weiter mit ⌘2 und über ⌘K.":
     "Sidebar tidied: “Spaces” no longer appears twice in the navigation at the top – the overview of all spaces is still there with ⌘2 and via ⌘K.",
   "Worktrees zeigen ihren Branch nur noch, wenn ihr Name ihn nicht schon sagt (TENDR-978-… neben feature/TENDR-978-… fällt weg).":

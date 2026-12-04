@@ -132,7 +132,7 @@ import { usageHistory } from "./usagehistory";
 import { runWatch } from "./watch";
 import { type WorktreesRequest, worktrees } from "./worktrees";
 
-export const VERSION = "0.66.2";
+export const VERSION = "0.66.3";
 
 const PANE_RE = /^[\w-]+:[\w-]+$/;
 
