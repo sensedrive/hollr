@@ -7,7 +7,7 @@
   import * as api from "$lib/api";
   import { viaTunnel } from "$lib/agent";
   import { t } from "$lib/i18n";
-  import { app, go, serverById } from "$lib/store.svelte";
+  import { app, back, go, nav, serverById } from "$lib/store.svelte";
   import { parseHostRequest, readTheme, reopenGate, type HostReply } from "$lib/pluginHost";
   import { errText } from "$lib/serverapi";
   import {
@@ -16,8 +16,10 @@
 
   /** `open`: board ticket (`<KEY>:<n>` / `:<n>`) – fragment `open=` on the first load, an `open` event once the page is up;
    *  `repo` (`owner/name`) goes with it for an issue number; a new `ask` tells the page again (same ticket, panel closed);
-   *  `show`: a view of the page (Sandcastle „runs“ = Läufe) – fragment `show=` first, a `show` event later */
-  let { server, id, open: ticket, repo, ask, show }: { server: string; id: string; open?: string; repo?: string; ask?: number; show?: "runs" } = $props();
+   *  `show`: a view of the page (Sandcastle „runs“ = Läufe) – fragment `show=` first, a `show` event later;
+   *  `peek`: shown as an overlay over another view (Shell's drawer) – fragment `peek=1` first, a `peek` event later */
+  let { server, id, open: ticket, repo, ask, show, peek = false }:
+    { server: string; id: string; open?: string; repo?: string; ask?: number; show?: "runs"; peek?: boolean } = $props();
 
   let src = $state("");
   let error = $state("");
@@ -33,6 +35,8 @@
   let told: string | undefined;
   /** the view (and ask) the page was last told to show */
   let toldShow: string | undefined;
+  /** the overlay state the page was last told (fragment or event) */
+  let toldPeek: boolean | undefined;
   const askedShow = $derived(show ? `${show}|${ask ?? ""}` : undefined);
   const asked = $derived(ticket ? `${ticket}|${repo ?? ""}|${ask ?? ""}` : undefined);
   /** the plugin's update state, checked when the page opens and after an update */
@@ -49,11 +53,14 @@
       const { port, url } = await openPlugin(server, id);
       const local = await api.tunnelOpen(server, port);
       const target = new URL(url);
-      if (ticket && told === undefined) {
+      // a page reloaded while it is an overlay gets its ticket again: it shows nothing else
+      if (ticket && (told === undefined || peek)) {
         target.hash += `&open=${encodeURIComponent(ticket)}`;
         if (repo) target.hash += `&repo=${encodeURIComponent(repo)}`;
         told = asked;
       }
+      if (peek) target.hash += "&peek=1";
+      toldPeek = peek;
       if (show && toldShow === undefined) {
         target.hash += `&show=${encodeURIComponent(show)}`;
         toldShow = askedShow;
@@ -72,6 +79,16 @@
     }
     loading = false;
   }
+
+  // overlay on/off while the page is up; `keep`: it ended by going to the board, which keeps the ticket open (else
+  // the page goes back to how its board was). Before the `open` effect: a new overlay comes before its ticket.
+  $effect(() => {
+    const on = peek;
+    if (!src || on === toldPeek) return;
+    toldPeek = on;
+    const keep = !on && nav.route.view === "plugin" && nav.route.server === server && nav.route.id === id;
+    frame?.contentWindow?.postMessage({ hollr: 1, event: "peek", data: { on, keep } }, "*");
+  });
 
   // a new ticket while the page is already shown: tell it instead of reloading
   $effect(() => {
@@ -137,7 +154,13 @@
       return;
     }
     if (req.type === "open-session") {
-      if (serverById(req.server)) go({ view: "agent", server: req.server, pane: req.pane });
+      if (serverById(req.server)) go({ view: "agent", server: req.server, pane: req.pane }); // ends a peek too
+      return;
+    }
+    if (req.type === "peek-close") {
+      if (!peek) return;
+      if (req.board) go({ view: "plugin", server, id });
+      else nav.peek = null;
       return;
     }
     if (req.type === "reject") return reply({ hollr: 1, id: req.id, ok: false, error: req.error });
@@ -202,19 +225,22 @@
 </script>
 
 <div class="plugin">
-  <div class="bar">
-    <button class="ib" title={t("Zurück")} onclick={() => go({ view: "plugins" })}>‹</button>
-    <span class="title">{name}</span>
-    {#if upd?.available}
-      <button class="upd" disabled={updating} onclick={update}>
-        {#if updating}<span class="spin"></span>{t("Aktualisiert …")}{:else}{updateLabel(upd)}{/if}
-      </button>
-    {/if}
-    {#if updateError}<span class="upderr" title={updateError}>{updateError}</span>{/if}
-    <button class="ib" class:pinned={isPinned(server, id)} title={isPinned(server, id) ? t("Aus der Navigation lösen") : t("In der Navigation anpinnen")}
-      aria-pressed={isPinned(server, id)} onclick={() => togglePin(server, id, name)}><Icon name="pin" size={15} /></button>
-    <button class="ib" title={t("Neu laden")} disabled={loading} onclick={open}><Icon name="↻" size={15} /></button>
-  </div>
+  <!-- as an overlay Shell's drawer header stands in for the bar -->
+  {#if !peek}
+    <div class="bar">
+      <button class="ib" title={t("Zurück")} onclick={() => (nav.history.length ? back() : go({ view: "plugins" }))}>‹</button>
+      <span class="title">{name}</span>
+      {#if upd?.available}
+        <button class="upd" disabled={updating} onclick={update}>
+          {#if updating}<span class="spin"></span>{t("Aktualisiert …")}{:else}{updateLabel(upd)}{/if}
+        </button>
+      {/if}
+      {#if updateError}<span class="upderr" title={updateError}>{updateError}</span>{/if}
+      <button class="ib" class:pinned={isPinned(server, id)} title={isPinned(server, id) ? t("Aus der Navigation lösen") : t("In der Navigation anpinnen")}
+        aria-pressed={isPinned(server, id)} onclick={() => togglePin(server, id, name)}><Icon name="pin" size={15} /></button>
+      <button class="ib" title={t("Neu laden")} disabled={loading} onclick={open}><Icon name="↻" size={15} /></button>
+    </div>
+  {/if}
   {#if error}
     <div class="failed">
       <Icon name="⚠" size={18} />

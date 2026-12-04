@@ -280,6 +280,8 @@ export interface SandcastleRequest {
   files?: unknown;
   /** setup-files-write: replace existing files */
   overwrite?: unknown;
+  /** branch-checkouts / branch-checkout: the PR's branch */
+  branch?: unknown;
 }
 
 /** What a call may replace – tests inject processes and herdr's agents and keep gh out. */
@@ -855,7 +857,7 @@ export async function projectCache(deps: Deps, refresh = false): Promise<Project
 const installedOf = (deps: Deps) =>
   deps.lulWorkr !== undefined ? deps.lulWorkr : installedLulWorkr();
 
-function projectBySlug(cache: ProjectCache, slug: unknown): Project {
+export function projectBySlug(cache: ProjectCache, slug: unknown): Project {
   const p = cache.projects.find((x) => x.slug === slug);
   if (!p)
     throw new Error(`Projekt ${String(slug ?? "")} ist auf diesem Rechner nicht ausgecheckt.`);

@@ -22,6 +22,7 @@ FLAME = "M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.4-.5-2-1-3-1.1-2.1-.2-4 2-6 .5 2.5 2 
 MERGE = "M18 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21V9a9 9 0 0 0 9 9"
 HAMMER = "m15 12-8.4 8.4a2.1 2.1 0 0 1-3-3L12 9M17.6 15 22 10.6M20.9 11.7l-1.3-1.3c-.6-.6-.9-1.3-.9-2.1V7.1l-2.3-2.3a5.6 5.6 0 0 0-4-1.6H9l.9.8a6.2 6.2 0 0 1 2 4.6v1.6l2 2h2.3c.8 0 1.5.3 2.1.9l1.2 1.2"
 SEARCH = "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3"
+FORK = "M12 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9M12 12v3"
 
 CAP = "color: var(--color-ink-dim); font-size: var(--text-caption)"
 SEC = "color: var(--color-ink-muted); font-size: var(--text-caption); letter-spacing: var(--tracking-caption); text-transform: uppercase"
@@ -245,12 +246,12 @@ def gh_row(num, t, right, role=None, dim=False, hl=None):
             f'<span style="font-size: var(--text-note); overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{r}{esc(t)}</span>{right}</li>')
 
 
-def pr_row(n, t, state, ci=None, branch="TENDR-412-pairing-code", meta=""):
+def pr_row(n, t, state, ci=None, branch="TENDR-412-pairing-code", meta="", act=""):
     sc = {"offen": "var(--color-success)", "Entwurf": "var(--color-ink-dim)", "gemergt": "var(--color-hue-purple)"}[state]
     cid = {"ok": ("var(--color-success)", "CI ✓"), "fail": ("var(--color-danger)", "CI ✗"), "run": ("var(--color-hue-yellow)", "CI …")}
     cdot = f'<span title="{cid[ci][1]}" style="display: block; width: 8px; height: 8px; border-radius: var(--radius-pill); background: {cid[ci][0]}"></span>' if ci else ""
     return (f'<li style="display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-radius: var(--radius-md)">'
-            f'<span style="display: flex; align-items: center; gap: 8px">{pill(state, sc)}{cdot}<a href="#" style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); font-size: var(--text-note); text-decoration: none">#{n} {esc(t)}</a><span style="display: inline-flex; color: var(--color-ink-dim)">{ic(EXT, 12)}</span></span>'
+            f'<span style="display: flex; align-items: center; gap: 8px">{pill(state, sc)}{cdot}<a href="#" style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); font-size: var(--text-note); text-decoration: none">#{n} {esc(t)}</a><span style="display: inline-flex; color: var(--color-ink-dim)">{ic(EXT, 12)}</span>{act}</span>'
             f'<span style="display: flex; align-items: center; gap: 5px; padding-left: 2px; {CAP}">{dot("var(--color-hue-pink)", 6)}<span style="font-family: var(--font-mono)">{branch}</span>{meta}</span></li>')
 
 
@@ -380,6 +381,26 @@ def mrow(label, right="", icon=G.ARROW_R, disabled=False, c=None, active=False):
             f'<span style="{CAP}">{right}</span></button>')
 
 
+def co_btn(open_=False):
+    """„Auschecken“ on an open PR's row: opens the machines menu."""
+    ring = f"; box-shadow: 0 0 0 3px {wash('var(--color-brand)', 30)}; border-color: var(--color-brand)" if open_ else ""
+    return (f'<button aria-haspopup="menu" aria-expanded="{"true" if open_ else "false"}" title="Branch als Worktree auf einem Rechner öffnen" style="display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; '
+            f'border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-raised); color: var(--color-ink); font-family: var(--font-body); '
+            f'font-size: var(--text-caption); white-space: nowrap{ring}">{ic(FORK, 12)}Auschecken</button>')
+
+
+def co_row(machine, act, hint="", c="var(--color-live)", disabled=False, active=False):
+    """A machine in the „Auschecken auf …“ menu: dot, name, what is there, what a click does."""
+    st = "opacity: 0.45; " if disabled else ""
+    bg = "background: var(--color-surface-raised); " if active else "background: none; "
+    h_ = f'<span style="{CAP}">{hint}</span>' if hint else ""
+    a = (f'<span style="{CAP}">{act}</span>' if disabled else
+         f'<span style="color: var(--color-brand); font-size: var(--text-body-sm); font-weight: 600; white-space: nowrap">{act}</span>')
+    return (f'<button role="menuitem" style="display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: var(--radius-md); {bg}{st}'
+            f'font-family: var(--font-body); font-size: var(--text-note); color: var(--color-ink); text-align: left">{dot(c)}'
+            f'<span style="display: flex; flex-direction: column; flex: 1; min-width: 0"><span style="white-space: nowrap">{machine}</span>{h_}</span>{a}</button>')
+
+
 # ---------------------------------------------------------------- frames
 
 def t1149_head(phone=False, status="Backlog", cat="new", open_=False):
@@ -464,6 +485,25 @@ def frame_drift():
     return desktop("Ticket-Details · Abweichung und Zustand", panel(head412(open_=True) + [drift_banner(), lifecycle("built"), section("Auf GitHub", "Kinder 7/7 gemergt · in main", built), section("Pull Requests", "1", prs)]), overlay=pop)
 
 
+def frame_checkout():
+    branch = "feature/TENDR-1153-schnellerfassung"
+    rows = [co_row("workr", "Öffnen", "schon ausgecheckt", active=True),
+            co_row("mac-mini", "Auschecken"),
+            co_row("build-01", "offline", c="var(--color-ink-dim)", disabled=True),
+            f'<span style="padding: 6px 8px 2px; {CAP}">Neu: Worktree vom Stand auf origin, .env kopiert, Installation startet im Space.</span>']
+    title_ = f'Auschecken auf …<br><span style="font-family: var(--font-mono); white-space: nowrap">{branch}</span>'
+    pop = menu_box(962, 604, title_, rows, 310)
+    hd = [head("🔖 TENDR-1153", "Story", "JIRA") + title("Schnellerfassung: Artikel per Scan in die Bestellung übernehmen")
+          + meta(status_btn("In Arbeit", "indeterminate"), avatar("Martin Lul"), f'<span style="color: var(--color-ink-muted); font-size: var(--text-body-sm)">⚡ Bestellung</span>')
+          + labels("kasse")]
+    gh = section("Auf GitHub", "Kinder 1/2 gemergt", gh_row("#3985", "Schnellerfassung per Scan", pill("offen"), "Story")
+                 + gh_row("#3986", "Scan-Endpunkt", pill("✓ gemergt", "var(--color-success)"), dim=True)
+                 + gh_row("#3987", "Schnellerfassung im Bestelldialog", pill("Review · workr", "var(--color-hue-cyan)", SEARCH)))
+    prs = (pr_row(3990, "TENDR-1153 Schnellerfassung im Bestelldialog", "Entwurf", ci="run", branch=branch, act=co_btn(True))
+           + pr_row(3962, "TENDR-1153 Scan-Endpunkt", "gemergt", branch="feature/TENDR-1153-scan-endpunkt", meta=" · gemergt vor 1 Tag"))
+    return desktop("Ticket-Details · Auschecken", panel(hd + [lifecycle("running"), gh, section("Pull Requests", "2", prs), quiet_ok(), tabs("Beschreibung", 0)]), overlay=pop)
+
+
 def frame_issue(phone=False):
     W = "var(--color-status-working)"
     hd = (head("#421", pill("offen", "var(--color-success)"), "GitHub", phone) + title("Code erzeugen und speichern", phone)
@@ -492,6 +532,19 @@ def frame_iphone_start():
     return iphone("iPhone · Ticket-Details · nicht gegrillt", panel(t1149_head(True) + [lifecycle("start", True), gh_1149(), tabs("Beschreibung", 0, True)], phone=True, top=96))
 
 
+def keep_ids(name, src):
+    """Parts unchanged since Recto numbered them (page head, frames) keep their data-node-ids (the page as Recto knows it)."""
+    try:
+        old = open(f"{PAGES}/{name}.html").read()
+    except FileNotFoundError:
+        return src
+    frame = re.compile(r'<main data-artboard="([^"]*)".*?</main>', re.S)
+    kept = {m.group(1): m.group(0) for m in frame.finditer(old)}
+    src = frame.sub(lambda m: kept[m.group(1)] if m.group(1) in kept and strip(kept[m.group(1)]) == m.group(0) else m.group(0), src)
+    old_head, new_head = old.split("<main ", 1)[0], src.split("<main ", 1)[0]
+    return old_head + src[len(new_head):] if strip(old_head) == new_head else src
+
+
 def page(title_, frames):
     body = "\n".join(frames)
     return (f'<!doctype html>\n<html lang="de">\n<head>\n<meta charset="utf-8">\n<title>{title_}</title>\n<link rel="stylesheet" href="../theme.css">\n</head>\n'
@@ -501,9 +554,10 @@ def page(title_, frames):
 if __name__ == "__main__":
     which = sys.argv[1] if len(sys.argv) > 1 else "all"
     p1 = page("Hollr · Sandcastle · Ticket-Details", [frame_start(), frame_grill(), frame_grill(True), frame_ready(), frame_running()])
-    p2 = page("Hollr · Sandcastle · Ticket-Details 2", [frame_drift(), frame_planned(), frame_issue(), frame_iphone_ticket(), frame_iphone_start(), frame_issue(True)])
+    p2 = page("Hollr · Sandcastle · Ticket-Details 2", [frame_drift(), frame_planned(), frame_issue(), frame_iphone_ticket(), frame_iphone_start(), frame_issue(True), frame_checkout()])
     for name, src in (("sandcastle-details", p1), ("sandcastle-details-2", p2)):
         if which in ("all", name):
+            src = keep_ids(name, src)
             print(name, len(src.encode()))
             if "--dry" not in sys.argv:
                 open(f"{PAGES}/{name}.html", "w").write(src)

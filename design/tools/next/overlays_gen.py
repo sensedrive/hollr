@@ -963,7 +963,48 @@ def shortcuts():
     return shell("Tastenkürzel-Übersicht", scrim(dialog(inner, 988), align="center", pad_top=0))
 
 
-p3 = [first_start(), update_dialog(), file_drop(), offline(), shortcuts(), vorlesen("hollr-next-light")]
+# ================================================================ Chat · Ticket als Overlay
+def ticket_peek():
+    """A ticket opened from the chat (⌘K, a key in the chat, Kontext): the Sandcastle ticket details as a drawer over
+    the view, the chat stays where it is. Drawer = min(760px, 62 %) of the view, Hollr's slim header on top."""
+    cap = lambda t: f'<span style="font-size: var(--text-body-sm); color: var(--color-ink-dim)">{t}</span>'
+    sec = lambda title, note, rows: (
+        f'<section style="display: grid; gap: 4px"><div style="display: flex; justify-content: space-between; font-size: var(--text-caption); font-weight: 600; letter-spacing: 0.6px; '
+        f'text-transform: uppercase; color: var(--color-ink-dim)"><span>{title}</span><span style="text-transform: none; letter-spacing: 0; font-weight: 500">{note}</span></div>{rows}</section>')
+    row = lambda n, title, right: (
+        f'<div style="display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: var(--radius-row); background: var(--color-surface-raised); font-size: var(--text-note)">'
+        f'{mono(n, "var(--color-ink-muted)")}<span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{title}</span>{right}</div>')
+    pr = lambda n, title, branch, state, tone: (
+        f'<div style="display: grid; gap: 3px; padding: 8px 10px; border-radius: var(--radius-row); background: var(--color-surface-raised)">'
+        f'<div style="display: flex; align-items: center; gap: 10px; font-size: var(--text-note)">{ic("branch", 14, "var(--color-ink-dim)")}{mono(n, "var(--color-ink-muted)")}'
+        f'<span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{title}</span>{pill(state, tone)}</div>'
+        f'<div style="padding-left: 24px">{mono(branch, "var(--color-ink-dim)", "12px")}</div></div>')
+    host_head = (
+        '<header aria-label="Overlay-Kopf" style="display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 16px; flex: none; box-shadow: inset 0 -1px 0 var(--color-border)">'
+        f'{ic("castle", 15, "var(--color-ink-muted)")}<b style="font-size: var(--text-note); font-weight: 600">Ticket</b>{cap("TENDR-1153 · workr")}<span style="flex: 1"></span>'
+        + btn("Im Board öffnen", "secondary", "grid", True) + kbd("Esc") + btn("", "ghost", "x", True) + '</header>')
+    panel = (
+        '<div style="flex: 1; min-height: 0; overflow: hidden; display: grid; align-content: start; gap: 16px; padding: 16px 22px 0">'
+        f'<div style="display: flex; align-items: center; gap: 8px">{mono("🔖 TENDR-1153", "var(--color-ink-muted)", "12px")}{cap("Story")}<span style="flex: 1"></span>'
+        f'<span style="display: inline-flex; align-items: center; gap: 5px; font-size: var(--text-body-sm); color: var(--color-ink-muted)">JIRA{ic("external", 13)}</span></div>'
+        '<h2 style="margin: -8px 0 0; font-size: var(--text-title); font-weight: 600; letter-spacing: var(--tracking-heading); line-height: 1.3">Schnellerfassung für Bestellungen im Küchenterminal</h2>'
+        f'<div style="display: flex; align-items: center; gap: 8px; font-size: var(--text-body-sm); color: var(--color-ink-muted)">{pill("In Arbeit", "working", True)}<span>·</span><span>Martin</span><span>·</span><span>Epic Bestellung</span></div>'
+        + card('<div style="display: grid; gap: 8px"><div style="display: flex; align-items: center; gap: 8px"><b style="font-size: var(--text-note); font-weight: 600">Nächster Schritt · Prüfen</b>'
+               f'<span style="flex: 1"></span>{pill("PR offen", "result")}</div>'
+               f'<span style="font-size: var(--text-note); color: var(--color-ink-muted)">Gebaut auf workr · Spur 1 – der Pull Request wartet auf deine Abnahme.</span></div>', "padding: 12px 14px")
+        + sec("GitHub-Familie", "3", row("#3986", "Schnellerfassung · Story", pill("offen", "success")) + row("#3987", "Eingabefeld mit Artikelsuche", pill("gebaut", "brand"))
+              + row("#3988", "Mengen per Tastatur", pill("gebaut", "brand")))
+        + sec("Pull Requests", "2", pr("#3990", "Schnellerfassung im Küchenterminal", "feature/TENDR-1153-schnellerfassung", "Entwurf", "neutral")
+              + pr("#3971", "Artikelsuche: Index für Kürzel", "feature/TENDR-1153-artikelsuche", "gemergt", "brand"))
+        + '</div>')
+    drawer = ('<section role="dialog" aria-label="Ticket als Overlay" style="position: absolute; right: 0; top: 52px; width: 640px; height: 768px; display: flex; flex-direction: column; '
+              'box-sizing: border-box; background: var(--color-sidebar); box-shadow: var(--shadow-overlay), inset 1px 0 0 var(--color-border)">' + host_head + panel + '</section>')
+    dim = ('<div aria-label="Abdunkelung · Klick schließt" style="position: absolute; left: var(--size-sidebar); top: 52px; right: 0; height: 768px; '
+           'background: var(--color-scrim)"></div>')
+    return shell("Chat · Ticket als Overlay", dim + drawer, space="tendr", session="TENDR-412 Pairing-Code")
+
+
+p3 = [first_start(), update_dialog(), file_drop(), offline(), shortcuts(), vorlesen("hollr-next-light"), ticket_peek()]
 
 
 p1 = [cmdk(), new_session(), new_session("hollr-next-light"), model_switch(), pair(), confirm(), input_dialog()]

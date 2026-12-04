@@ -7,16 +7,16 @@
  * live parts follow every poll and rebuild only when what they show changed.
  */
 import { applyTicketDrift, editTicketLabels, planStory, removeFromPlan, transitionTicket } from "../actions";
-import { api } from "../api";
+import { api, openSession, sc } from "../api";
 import { derive, type Derived } from "../derive";
 import { fill, fmtDate, h, icon } from "../dom";
 import { isLiveGrill } from "../grill";
 import { ICON } from "../icons";
 import { PHASE_TEXT } from "../model";
 import { allTracks, storyPlaces, type TrackState, trackLabel, trackName } from "../plan";
-import { errorText, hooks, serverLabel, state } from "../state";
+import { errorText, hooks, laneServers, serverLabel, state } from "../state";
 import { actionable, applyHint, buildLine, driftText, INFO_KINDS, initials, jiraLabel, liveState, memberPhase, openChildren, ticketFacets, typeIcon } from "../tickets";
-import type { Comment, FamilyMember, JiraIssueDetail, JiraTicket } from "../types";
+import type { BranchCheckout, Comment, FamilyMember, JiraIssueDetail, JiraTicket, PullRequest, Server } from "../types";
 import { grillBlock, grillBlockSig } from "./grilling";
 import { menuRow, popover } from "./menu";
 import {
@@ -167,7 +167,8 @@ export function renderTicketLive(): void {
   const lSig = JSON.stringify([t.family, t.prs, t.inMain, t.released, fam, allKids, act.length ? "" : [t.drift, state.jira?.fetchedAt]]);
   if (lSig === liveSig) return;
   liveSig = lSig;
-  fill(liveHost, githubPart(t, d), t.prs.length ? detSection("Pull Requests", String(t.prs.length), prListEl(t.prs)) : null, act.length ? null : quietDrift(t));
+  const prs = t.prs.length ? detSection("Pull Requests", String(t.prs.length), prListEl(t.prs, (p) => (p.state === "open" || p.state === "draft" ? checkoutButton(p) : null))) : null;
+  fill(liveHost, githubPart(t, d), prs, act.length ? null : quietDrift(t));
 }
 
 // ---- head: status, assignee, epic, labels
@@ -539,4 +540,127 @@ function githubPart(t: JiraTicket, d: Derived): HTMLElement {
         )
       : null,
   );
+}
+
+// ---- „Auschecken“: an open PR's branch as a worktree space on a machine (Recto „Ticket-Details · Auschecken“)
+
+/** A machine of the menu and what its gate said about the branch. */
+interface CheckoutMachine {
+  server: Server;
+  /** its checkouts with the branch; null while asking (or when asking failed) */
+  found: BranchCheckout[] | null;
+  /** its hollr predates the checkout ops */
+  old: boolean;
+  busy: boolean;
+  error: string;
+}
+
+function checkoutButton(p: PullRequest): HTMLElement {
+  return h(
+    "button",
+    {
+      class: "btn small pr-co",
+      "aria-haspopup": "menu",
+      title: "Branch als Worktree auf einem Rechner öffnen",
+      // anchored at the branch line below: the menu leaves the PR's row in sight
+      onclick: (e: Event) => {
+        const btn = e.currentTarget as Element;
+        checkoutMenu(p, btn.closest(".pr-row")?.querySelector(".pr-meta") ?? btn);
+      },
+    },
+    icon(ICON.gitFork, "sc-ico"),
+    "Auschecken",
+  );
+}
+
+/**
+ * The machines with this project: each is asked at once whether it has the branch („Öffnen · schon ausgecheckt“) or
+ * not („Auschecken“). A choice opens or makes the worktree space and jumps into it; errors stay in the row.
+ */
+function checkoutMenu(p: PullRequest, anchor: Element): void {
+  const slug = state.slug;
+  const key = shown;
+  const body = h("div", { class: "sc-menu" });
+  let close = () => {};
+  // offline ones last: they can only be shown
+  const machines: CheckoutMachine[] = laneServers()
+    .sort((a, b) => Number(b.online) - Number(a.online))
+    .map((server) => ({ server, found: null, old: false, busy: false, error: "" }));
+  const choose = async (m: CheckoutMachine) => {
+    m.busy = true;
+    m.error = "";
+    draw();
+    try {
+      const r = await sc.branchCheckout(m.server.id, slug, p.branch);
+      close();
+      if (r.note && shown === key) {
+        notice = `${m.server.label}: ${r.note}`;
+        renderTicketLive();
+      }
+      openSession(m.server.id, r.pane);
+    } catch (err) {
+      // an older hollr: „Unbekannte Operation“
+      if (errorText(err).includes("Unbekannte Operation")) m.old = true;
+      else m.error = errorText(err);
+    } finally {
+      m.busy = false;
+      draw();
+    }
+  };
+  const row = (m: CheckoutMachine) => {
+    const { server, found } = m;
+    const there = !!found?.length;
+    const [act, hint, disabled] = !server.online
+      ? ["offline", "", true]
+      : m.old
+        ? ["hollr aktualisieren", "", true]
+        : m.busy
+          ? [there ? "öffnet …" : "checkt aus …", "", true]
+          : found === null && !m.error
+            ? ["prüft …", "", true]
+            : [there ? "Öffnen" : "Auschecken", there ? "schon ausgecheckt" : "", false];
+    return h(
+      "div",
+      { class: "co-item" },
+      h(
+        "button",
+        {
+          class: "sc-menu-row co-row",
+          disabled,
+          title: m.old ? `hollr auf ${server.label} aktualisieren – diese Version kann nicht auschecken.` : "",
+          onclick: () => choose(m),
+        },
+        h("span", { class: "det-dot", "data-state": server.online ? "free" : "" }),
+        h("span", { class: "sc-grow co-name" }, h("span", {}, server.label), hint ? h("span", { class: "det-cap" }, hint) : null),
+        h("span", { class: disabled ? "sc-dim" : "co-act" }, act),
+      ),
+      m.error ? h("p", { class: "co-err", role: "alert" }, m.error) : null,
+    );
+  };
+  const draw = () =>
+    fill(
+      body,
+      ...machines.map(row),
+      machines.length
+        ? h("p", { class: "det-cap co-foot" }, "Neu: Worktree vom Stand auf origin, .env kopiert, Installation startet im Space.")
+        : h("p", { class: "det-cap det-pad" }, "Kein Rechner hat dieses Projekt ausgecheckt."),
+    );
+  draw();
+  close = popover(anchor, body, {
+    title: h("header", { class: "sc-pop-title co-title" }, h("b", {}, "Auschecken auf …"), h("span", { class: "sc-dim mono", title: p.branch }, p.branch)),
+  });
+  for (const m of machines) {
+    if (!m.server.online) continue;
+    sc.branchCheckouts(m.server.id, slug, p.branch).then(
+      (found) => {
+        m.found = found;
+        draw();
+      },
+      (err) => {
+        if (errorText(err).includes("Unbekannte Operation")) m.old = true;
+        else m.error = errorText(err);
+        draw();
+      },
+    );
+  }
 }

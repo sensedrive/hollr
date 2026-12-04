@@ -8,7 +8,7 @@
   import { t } from "../../i18n";
   import { SessionContext } from "../../sessionContext.svelte";
   import type { SessionFacts } from "./facts";
-  import { app, go, serverById } from "../../store.svelte";
+  import { app, go, openTicket, serverById } from "../../store.svelte";
   import type { FullSpace } from "../../views/spaces/spaces";
   import Pill from "../../views/inbox/Pill.svelte";
   import Icon from "../git/Icon.svelte";
@@ -67,7 +67,7 @@
   });
   function showInPlan() {
     if (!data?.board || !boardTicket) return;
-    go({ view: "plugin", server: data.board, id: "sandcastle", ...boardTicket, ask: Date.now() });
+    openTicket(data.board, boardTicket);
   }
   function showLogs() {
     if (data?.board) go({ view: "plugin", server: data.board, id: "sandcastle", show: "runs", ask: Date.now() });

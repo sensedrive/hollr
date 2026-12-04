@@ -36,6 +36,14 @@ describe("parseHostRequest", () => {
   });
 });
 
+describe("peek-close", () => {
+  test("parses without id, board only when true", () => {
+    expect(parseHostRequest({ hollr: 1, type: "peek-close" }, allow)).toEqual({ type: "peek-close", board: false });
+    expect(parseHostRequest({ hollr: 1, type: "peek-close", board: true }, allow)).toEqual({ type: "peek-close", board: true });
+    expect(parseHostRequest({ hollr: 1, type: "peek-close", board: "yes" }, allow)).toEqual({ type: "peek-close", board: false });
+  });
+});
+
 describe("reopen", () => {
   test("parses without id", () => {
     expect(parseHostRequest({ hollr: 1, type: "reopen" }, allow)).toEqual({ type: "reopen" });

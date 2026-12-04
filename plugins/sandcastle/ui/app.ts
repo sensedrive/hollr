@@ -5,7 +5,7 @@
  * nothing waits for the slowest machine. The Läufe/log screen is reached only from Story-Details („Logs“).
  */
 import { writing } from "./actions";
-import { api, type HostTheme, hostEvents, hostTheme, initToken, sc, servers } from "./api";
+import { api, type HostTheme, hostEvents, hostTheme, initToken, peekClose, sc, servers } from "./api";
 import { dragging } from "./drag";
 import { fill, h, icon, reconcile } from "./dom";
 import { readHash } from "./filter";
@@ -151,6 +151,7 @@ hooks.render = () => {
     renderTicketLive();
     renderLive();
     if (pendingOpen) tryOpen();
+    if (peek) peekEmpty.textContent = pendingOpen ? "Ticket wird geladen …" : "Kein Ticket offen.";
   });
 };
 
@@ -209,7 +210,11 @@ function show(view: View): void {
   hooks.render();
   tick(true);
 }
-hooks.show = show;
+// a jump out of the details (Logs, Laufplan) while Hollr shows them as an overlay goes into the board
+hooks.show = (view: View) => {
+  if (peek) askPeekEnd(true);
+  show(view);
+};
 hooks.openTicket = (key: string) => {
   if (!key) return;
   show("tickets");
@@ -545,16 +550,73 @@ function tryOpen(): void {
   }
 }
 
+// ---- Hollr's overlay (`peek=1`, the `peek` event): a ticket opened from a chat shows over it – only its details,
+// the frame's full width. The board stays underneath, hidden, and comes back as it was (project, view) when the
+// overlay ends; going to the board instead (`keep`) leaves the ticket open there.
+
+/** the board as it was when the overlay began */
+let peek: { slug: string; view: View } | null = null;
+/** the overlay's end was asked for (a jump into the board also closes the panel: one request) */
+let peekAsked = false;
+const peekEmpty = h("div", { class: "peek-empty" }, "Ticket wird geladen …");
+document.body.append(peekEmpty);
+
+function startPeek(): void {
+  // the board's own details stay out of the overlay (they don't come back with the board: their state is gone)
+  if (!peek) closeSidebar();
+  peek ??= { slug: state.slug, view: state.view };
+  peekAsked = false;
+  document.body.classList.add("peek");
+}
+
+function endPeek(keep: boolean): void {
+  const was = peek;
+  if (!was) return;
+  peek = null;
+  document.body.classList.remove("peek");
+  if (keep) return;
+  pendingOpen = null;
+  closeSidebar();
+  if (was.slug && was.slug !== state.slug) {
+    useSlug(was.slug);
+    last.board = 0;
+    last.jira = 0;
+    last.queues = 0;
+  }
+  show(was.view);
+}
+hostEvents.onPeek = (on, keep) => (on ? startPeek() : endPeek(keep));
+
+function askPeekEnd(board: boolean): void {
+  if (!peek || peekAsked) return;
+  peekAsked = true;
+  peekClose(board);
+}
+
+/** after a click in the details or an Esc: the user closed them (Esc, the sheet's handle, a jump that closes them) */
+function peekPanelGone(): void {
+  if (peek && !pendingOpen && !document.querySelector("#sidebar.open")) askPeekEnd(false);
+}
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") peekPanelGone();
+});
+window.addEventListener("click", (e) => {
+  if (e.composedPath().some((n) => n instanceof Element && n.id === "sidebar")) peekPanelGone();
+});
+
 const initial = readHash(location.hash) || prefGet<string>("filter") || "";
 const linked = readOpen(location.hash);
 if (linked) history.replaceState(null, "", location.pathname + location.search + dropOpen(location.hash));
-// `show=runs` (Hollr's „Logs“): once, a reload keeps the remembered view
-const showRuns = new URLSearchParams(location.hash.replace(/^#/, "")).get("show") === "runs";
-if (showRuns) {
-  const rest = location.hash.replace(/^#/, "").split("&").filter((p) => p && p !== "show=runs").join("&");
+// `show=runs` (Hollr's „Logs“): once, a reload keeps the remembered view; `peek=1`: shown as Hollr's overlay
+const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
+const showRuns = hashParams.get("show") === "runs";
+const peekLink = hashParams.get("peek") === "1";
+if (showRuns || peekLink) {
+  const rest = location.hash.replace(/^#/, "").split("&").filter((p) => p && p !== "show=runs" && p !== "peek=1").join("&");
   history.replaceState(null, "", location.pathname + location.search + (rest ? `#${rest}` : ""));
 }
 pickSlug();
 show(showRuns ? "runs" : state.view);
 if (initial) setQuery(initial);
+if (peekLink) startPeek();
 if (linked) openTicket(linked);

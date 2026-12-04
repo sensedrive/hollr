@@ -219,8 +219,9 @@ export const resetTextTab = () => {
 
 const REVIEW_TEXT: Readonly<Record<string, string>> = { approved: "freigegeben", "changes-requested": "Änderungen gewünscht", "review-required": "Review offen" };
 
-/** Pull requests as rows: state pill, CI dot (open ones), number and title as link, head branch, review. */
-export function prListEl(prs: PullRequest[]): HTMLElement {
+/** Pull requests as rows: state pill, CI dot (open ones), number and title as link, `action` (a compact button), head
+ *  branch, review. */
+export function prListEl(prs: PullRequest[], action?: (p: PullRequest) => HTMLElement | null): HTMLElement {
   const live = (p: PullRequest) => p.state === "open" || p.state === "draft";
   return h(
     "div",
@@ -232,6 +233,7 @@ export function prListEl(prs: PullRequest[]): HTMLElement {
         h("span", { class: `pr-state pr-${p.state}` }, PR_STATE_TEXT[p.state]),
         p.checks && live(p) ? h("span", { class: `ci-dot ci-${p.checks}`, title: CI_TEXT[p.checks], "aria-label": CI_TEXT[p.checks] }) : null,
         extLink(`#${p.n} ${p.title}`, p.url, "link pr-title"),
+        action?.(p) ?? null,
         h(
           "span",
           { class: "pr-meta small muted" },

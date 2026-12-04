@@ -46,16 +46,31 @@ export type Route =
 
 export type AgentOpen = "terminal" | "git" | "browser";
 
-/** the Inbox is where the app starts and where „zurück“ ends */
-export const nav = $state<{ route: Route; history: Route[] }>({ route: { view: "inbox" }, history: [] });
+/** a board ticket shown as an overlay over the current view (`openTicket` away from the board): the plugin's kept
+ *  page as a drawer; `ask` makes every request new, like the route's */
+export type Peek = { server: string; id: string; open: string; repo?: string; ask: number };
+
+/** the Inbox is where the app starts and where „zurück“ ends; every route change ends a `peek` */
+export const nav = $state<{ route: Route; history: Route[]; peek: Peek | null }>({ route: { view: "inbox" }, history: [], peek: null });
 
 export function go(route: Route) {
+  nav.peek = null;
   if (JSON.stringify(route) === JSON.stringify(nav.route)) return;
   nav.history = [...nav.history.slice(-30), nav.route];
   nav.route = route;
   if (route.view === "agent") mySessions.touch(`${route.server}|${route.pane}`, true);
   rememberTab(route);
   rememberPlugin(route);
+}
+
+/** A Sandcastle ticket (`open`: `<KEY>:<n>` / `:<n>`, `repo` for an issue number): on the board when it shows, else
+ *  as an overlay over the current view – the chat stays where it is. */
+export function openTicket(server: string, target: { open: string; repo?: string }) {
+  const id = "sandcastle";
+  const r = nav.route;
+  const ticket = { open: target.open, ...(target.repo ? { repo: target.repo } : {}), ask: Date.now() };
+  if (r.view === "plugin" && r.server === server && r.id === id) go({ view: "plugin", server, id, ...ticket });
+  else nav.peek = { server, id, ...ticket };
 }
 
 // ---- „Plugins“ in the sidebar reopens the plugin shown last; the overview only when that was the last stop
@@ -112,6 +127,7 @@ export function lastTabRoute(server: string, ws: string): Route | undefined {
 }
 
 export function back() {
+  nav.peek = null;
   const prev = nav.history.at(-1);
   nav.history = nav.history.slice(0, -1);
   nav.route = prev ?? { view: "inbox" };

@@ -15,7 +15,7 @@
   import Icon from "./git/Icon.svelte";
   import { statusLabel, t } from "../i18n";
   import { settings } from "../settings.svelte";
-  import { allPanes, app, drafts, findPane, go, refresh, serverById, tabName } from "../store.svelte";
+  import { allPanes, app, drafts, findPane, openTicket, refresh, serverById, tabName } from "../store.svelte";
   import { grillTicket } from "../grillLabel";
   import { boardServer } from "../plugins";
   import { parseIssueHref, type IssueTarget, type LinkInfo } from "../issueLinks";
@@ -90,7 +90,7 @@
     const ticket = grill;
     if (!ticket) return;
     const at = await boardServer(server, app.servers.map((s) => s.id));
-    if (at) go({ view: "plugin", server: at, id: "sandcastle", open: ticket, ask: Date.now() });
+    if (at) openTicket(at, { open: ticket });
     else {
       toast = t("Kein Server hat das Sandcastle-Plugin.");
       clearTimeout(toastTimer);
@@ -119,7 +119,7 @@
   /** a tapped ticket or issue: the Sandcastle board on it, else its GitHub/JIRA page in the side browser */
   async function openIssue(target: IssueTarget) {
     const at = await boardServer(server, app.servers.map((s) => s.id));
-    if (at) go({ view: "plugin", server: at, id: "sandcastle", open: target.open, ask: Date.now(), ...(target.repo ? { repo: target.repo } : {}) });
+    if (at) openTicket(at, target);
     else linkInBrowser(new URL(target.web));
   }
   /** drafts / ↑ history of this session */

@@ -2,7 +2,7 @@
   import { alertAsk } from "$lib/ask.svelte";
   // Hollr desktop shell (the main window, Hollr Next): the sidebar (machines, navigation, the machine's spaces or
   // all chats, plugins, the Live card, settings) and the current view below the top bar on the right.
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { t } from "$lib/i18n";
   import { invoke } from "@tauri-apps/api/core";
   import { settings } from "$lib/settings.svelte";
@@ -76,7 +76,36 @@
   });
   const showsPlugin = (k: KeptPlugin) => nav.route.view === "plugin" && nav.route.server === k.server && nav.route.id === k.id;
 
+  // A ticket opened away from the board (⌘K, a key in the chat, Kontext) peeks: the plugin's kept page – the same
+  // frame, loaded with the ticket if it isn't kept yet – becomes a drawer over the view; the view underneath stays.
+  $effect(() => {
+    const p = nav.peek;
+    if (!p) return;
+    const next: KeptPlugin = { server: p.server, id: p.id, open: p.open, repo: p.repo, ask: p.ask };
+    untrack(() => {
+      const i = keptPlugins.findIndex((k) => k.server === next.server && k.id === next.id);
+      if (i < 0) keptPlugins.push(next);
+      else keptPlugins[i] = next;
+    });
+  });
+  const peeking = (k: KeptPlugin) => nav.peek?.server === k.server && nav.peek.id === k.id;
+  /** the drawer header's ticket: `KEY:n` → KEY, `:n` → #n */
+  const peekTicket = (open: string) => {
+    const [key, n] = open.split(":");
+    return key || (n ? `#${n}` : "");
+  };
+  const closePeek = () => (nav.peek = null);
+  // the focus leaves the chat (its Esc, its terminal) for the drawer
+  $effect(() => {
+    if (nav.peek) tick().then(() => document.querySelector<HTMLElement>(".kept.peek")?.focus());
+  });
+
   function onKey(e: KeyboardEvent) {
+    // Esc ends a peek – unless another dialog (opened over it) takes the key
+    if (e.key === "Escape" && nav.peek && !palette && !document.querySelector('[role="dialog"]:not(.peek)')) {
+      e.preventDefault();
+      return closePeek();
+    }
     const mod = e.metaKey || e.ctrlKey;
     // ⌘\ – also where „\“ needs ⌥ (German keyboards: ⌥⇧7)
     if (mod && (e.key === "\\" || (e.code === "Backslash" && !e.altKey))) {
@@ -382,9 +411,27 @@
   <section class="main">
     <TopBar {sideHidden} onToggleSide={toggleSide} onSearch={() => (palette = true)} />
     <div class="view">
+      {#if nav.peek}
+        <button class="scrim" aria-label={t("Schließen")} onclick={closePeek}></button>
+      {/if}
       {#each keptPlugins as k (`${k.server}|${k.id}`)}
-        <div class="kept" class:off={!showsPlugin(k)} aria-hidden={!showsPlugin(k)}>
-          <PluginView server={k.server} id={k.id} open={k.open} repo={k.repo} ask={k.ask} show={k.show} />
+        <!-- peeking: the same container as a drawer (classes only – moving the frame would reload it) -->
+        <div class="kept" class:off={!showsPlugin(k) && !peeking(k)} class:peek={peeking(k)} aria-hidden={!showsPlugin(k) && !peeking(k)}
+          role={peeking(k) ? "dialog" : undefined} aria-label={peeking(k) ? t("Ticket") : undefined} tabindex="-1">
+          {#if peeking(k) && nav.peek}
+            <header class="peekhead">
+              <Icon name="castle" size={15} />
+              <b>{t("Ticket")}</b>
+              <span class="peeksub ellipsis">{peekTicket(nav.peek.open)} · {serverLabel(k.server)}</span>
+              <span class="grow"></span>
+              <button class="peekbtn" onclick={() => go({ view: "plugin", server: k.server, id: k.id })}>
+                <Icon name="grid" size={14} />{t("Im Board öffnen")}
+              </button>
+              <kbd>Esc</kbd>
+              <button class="icon" title={t("Schließen (Esc)")} aria-label={t("Schließen")} onclick={closePeek}><Icon name="x" size={15} /></button>
+            </header>
+          {/if}
+          <PluginView server={k.server} id={k.id} open={k.open} repo={k.repo} ask={k.ask} show={k.show} peek={peeking(k)} />
         </div>
       {/each}
       {#if nav.route.view === "agent"}
@@ -492,12 +539,27 @@
   .avatar { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; color: #fff;
     background: linear-gradient(135deg, var(--blue), var(--purple)); }
   .main { min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr); }
-  .view { min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr); }
+  /* isolated: the peek scrim and drawer stay above whatever the routed view layers inside */
+  .view { position: relative; isolation: isolate; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr); }
   /* kept plugin pages and the routed view share the one cell */
   .view > :global(*) { grid-area: 1 / 1; }
   .kept { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
   /* not display:none – the frame keeps its layout, so its scroll positions survive */
   .kept.off { visibility: hidden; pointer-events: none; }
+  /* a peeked ticket (design: Hollr Next „Chat · Ticket als Overlay“): the kept page as a right drawer over the view */
+  .scrim { all: unset; grid-area: 1 / 1; z-index: 40; background: var(--scrim); animation: fade 0.15s ease-out; }
+  .kept.peek { position: relative; z-index: 41; justify-self: end; width: min(760px, 62%); grid-template-rows: auto minmax(0, 1fr);
+    background: var(--bg); border-left: 1px solid var(--border); box-shadow: var(--shadow-overlay); outline: none; animation: drawer 0.18s ease-out; }
+  .peekhead { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 14px; color: var(--muted); border-bottom: 1px solid var(--border);
+    background: var(--side); min-width: 0; }
+  .peekhead b { color: var(--fg); font-size: 13px; font-weight: 600; }
+  .peeksub { font-size: 12px; color: var(--dim); min-width: 0; }
+  .peekbtn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--r-md, 10px);
+    font-size: 12px; font-weight: 500; color: var(--fg); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); white-space: nowrap; flex: none; }
+  .peekbtn:hover { background: var(--wash, color-mix(in srgb, var(--fg) 8%, transparent)); }
+  .peekbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes drawer { from { transform: translateX(24px); opacity: 0; } }
   .agentwrap { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
   .empty { height: 100%; display: grid; place-items: center; color: var(--muted); }
 </style>

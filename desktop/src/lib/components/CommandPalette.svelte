@@ -6,7 +6,7 @@
   // that has the plugin. ↑↓ / Tab choose, ↩ runs, Esc closes.
   import { tick } from "svelte";
   import { statusLabel, t } from "$lib/i18n";
-  import { allPanes, app, dialogs, findPane, go, lastTabRoute, nav, tabName } from "$lib/store.svelte";
+  import { allPanes, app, dialogs, findPane, go, lastTabRoute, nav, openTicket, tabName } from "$lib/store.svelte";
   import { canFork, startContextChat } from "$lib/contextChat.svelte";
   import { currentServer } from "$lib/currentServer.svelte";
   import { statusRank } from "$lib/views/dashboard/util";
@@ -103,7 +103,7 @@
         label: `${h.kind === "jira" ? h.key : `#${h.n}`} · ${h.title}`,
         icon: h.kind === "jira" ? "tag" : "circle",
         sub: `${h.project} · ${t(h.status)}`,
-        run: () => go({ view: "plugin", server, id: "sandcastle", open: h.kind === "jira" ? `${h.key}:` : `:${h.n}`, repo: h.slug, ask: Date.now() }),
+        run: () => openTicket(server, { open: h.kind === "jira" ? `${h.key}:` : `:${h.n}`, repo: h.slug }),
       }));
     }, 250);
     return () => clearTimeout(timer);

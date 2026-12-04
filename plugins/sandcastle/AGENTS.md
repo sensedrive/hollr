@@ -75,6 +75,8 @@ dem PR“ offers the choices in rising order „Nichts · Testserver · Testnoti
 | sandcastle-details-2 | iPhone · Ticket-Details | gebaut |
 | sandcastle-details-2 | iPhone · Ticket-Details · nicht gegrillt | gebaut (the advisor wraps to its own line) |
 | sandcastle-details-2 | iPhone · Issue-Details | gebaut |
+| sandcastle-details-2 | Ticket-Details · Auschecken | gebaut (on phones the menu is a bottom sheet) |
+| next-overlays-3 | Chat · Ticket als Overlay | gebaut (the page's peek mode: only the details panel, its own ✕ hidden – the host drawer has it) |
 | sandcastle-laeufe | Läufe · Lauf läuft | gebaut |
 | sandcastle-laeufe | Läufe · Log folgt live | gebaut (Abweichung: no time column – real logs have none) |
 | sandcastle-laeufe | Läufe · Wartet auf dich | gebaut |

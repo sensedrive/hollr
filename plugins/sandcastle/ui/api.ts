@@ -6,6 +6,8 @@
 import { reconnectPolicy } from "./reconnect";
 import type {
   AdvanceResult,
+  BranchCheckout,
+  CheckoutResult,
   Grill,
   GrillMode,
   LogChunk,
@@ -141,12 +143,14 @@ export interface HostTheme {
   vars: Record<string, string>;
 }
 
-/** set by app.ts: Hollr pushes the palette when the user switches it, `open` („Im Board zeigen“) and `show` (a view,
- *  „Logs“ → Läufe) while the page is open */
+/** set by app.ts: Hollr pushes the palette when the user switches it, `open` („Im Board zeigen“), `show` (a view,
+ *  „Logs“ → Läufe) and `peek` (the page shown as an overlay over a chat, or no longer – `keep`: Hollr went to the
+ *  board, which keeps what the overlay showed) while the page is open */
 export const hostEvents = {
   onTheme: (_t: HostTheme) => {},
   onOpen: (_ticket: string, _repo?: string) => {},
   onShow: (_view: string) => {},
+  onPeek: (_on: boolean, _keep: boolean) => {},
 };
 
 function onReply(msg: unknown): void {
@@ -163,6 +167,11 @@ function onReply(msg: unknown): void {
   }
   if (e.hollr === 1 && e.event === "show" && e.data && typeof e.data === "object" && "view" in e.data) {
     hostEvents.onShow(String((e.data as { view: unknown }).view));
+    return;
+  }
+  if (e.hollr === 1 && e.event === "peek" && e.data && typeof e.data === "object" && "on" in e.data) {
+    const d = e.data as { on: unknown; keep?: unknown };
+    hostEvents.onPeek(d.on === true, d.keep === true);
     return;
   }
   if (!("id" in msg)) return;
@@ -300,6 +309,12 @@ export const sc = {
   setupFilesWrite: (server: string, slug: string, files: { path: SetupFilePath; content: string }[], overwrite: boolean) =>
     gate<{ written: { path: SetupFilePath; size: number; mode: string }[] }>(server, { op: "setup-files-write", slug, files, overwrite }),
   setupInstall: (server: string, slug: string) => gate<{ job: SetupJob }>(server, { op: "setup-install", slug }),
+  // ---- a PR's branch as a worktree space („Auschecken“); an older hollr answers „Unbekannte Operation“
+  /** the machine's checkouts that have the branch (read-only) */
+  branchCheckouts: (server: string, slug: string, branch: string) =>
+    gate<{ checkouts: BranchCheckout[] }>(server, { op: "branch-checkouts", slug, branch }).then((r) => r.checkouts),
+  /** opens the existing checkout of the branch, else fetches it, makes a worktree and starts its install */
+  branchCheckout: (server: string, slug: string, branch: string) => gate<CheckoutResult>(server, { op: "branch-checkout", slug, branch }, 120_000),
 };
 
 /** Gate `tools` – the Werkzeuge screen's: lul-workr's version, newest release and its update on a machine. */
@@ -319,6 +334,11 @@ async function toolsGate(server: string, stdin: Record<string, unknown>): Promis
 /** Opens the run's omp session in Hollr. */
 export function openSession(server: string, pane: string): void {
   hostPost()?.({ hollr: 1, type: "open-session", server, pane });
+}
+
+/** Ends Hollr's overlay (the page shown over a chat): its ticket was closed, or (`board`) the user jumps into the board. */
+export function peekClose(board = false): void {
+  hostPost()?.({ hollr: 1, type: "peek-close", ...(board ? { board: true } : {}) });
 }
 
 /** Public links: Hollr Desktop opens them (postMessage from its iframe), iOS catches window.open. */

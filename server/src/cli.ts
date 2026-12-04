@@ -108,6 +108,7 @@ import {
   usageLimits,
 } from "./spaces";
 import { type SandcastleRequest, sandcastle, scheduleTidy } from "./sandcastle";
+import { CHECKOUT_OPS, sandcastleCheckout } from "./sandcastlecheckout";
 import { SETUP_OPS, sandcastleSetup } from "./sandcastlesetup";
 import { type SecretsRequest, secrets } from "./secrets";
 import { type SummarizeRequest, summarize } from "./summarize";
@@ -661,7 +662,7 @@ async function gate(): Promise<number> {
       return 0;
     }
     case "sandcastle": {
-      // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queue-set|queue-add|queue-remove|preview|start|advance|track-stop|release|stop|grill-start|setup-*}
+      // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queue-set|queue-add|queue-remove|preview|start|advance|track-stop|release|stop|grill-start|setup-*|branch-checkout(s)}
       try {
         const req = JSON.parse((await readStdinLine(256 * 1024)) || "{}") as SandcastleRequest;
         // op and slug only: setup-files-read answers and setup-files-write carries file contents (env secrets)
@@ -680,14 +681,20 @@ async function gate(): Promise<number> {
             "setup-files-read",
             "setup-files-write",
             "setup-install",
+            "branch-checkout",
           ].includes(req.op ?? "")
         )
           log(
             "gate",
-            `sandcastle ${req.op}${req.slug ? ` ${req.slug}` : ""}${req.op === "grill-start" ? ` #${String(req.n)}` : ""}${typeof req.track === "string" ? ` Spur ${req.track}` : ""}${req.op === "advance" && req.force === true ? " force" : ""}`,
+            `sandcastle ${req.op}${req.slug ? ` ${req.slug}` : ""}${req.op === "grill-start" ? ` #${String(req.n)}` : ""}${typeof req.track === "string" ? ` Spur ${req.track}` : ""}${req.op === "advance" && req.force === true ? " force" : ""}${req.op === "branch-checkout" && typeof req.branch === "string" ? ` ${req.branch}` : ""}`,
           );
-        const isSetup = (SETUP_OPS as readonly string[]).includes(req.op ?? "");
-        json(await (isSetup ? sandcastleSetup : sandcastle)(req, { cli: hollrCli() }));
+        const op = req.op ?? "";
+        const handler = (SETUP_OPS as readonly string[]).includes(op)
+          ? sandcastleSetup
+          : (CHECKOUT_OPS as readonly string[]).includes(op)
+            ? sandcastleCheckout
+            : sandcastle;
+        json(await handler(req, { cli: hollrCli() }));
       } catch (err) {
         json({ error: err instanceof Error ? err.message : String(err) });
       }

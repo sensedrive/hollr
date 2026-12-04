@@ -338,6 +338,27 @@ export interface SetupCheck {
   jobs: { clone: SetupJob | null; install: SetupJob | null };
 }
 
+// ---- A: checkout ops (Ticket-Details „Auschecken“) – gate sandcastle branch-checkout(s), src/sandcastlecheckout.ts
+
+/** A checkout of the project's repo that has the branch. */
+export interface BranchCheckout {
+  path: string;
+  /** its herdr workspace when open as a space */
+  ws?: string;
+  /** the main checkout, not a linked worktree */
+  main: boolean;
+}
+
+export interface CheckoutResult {
+  ws: string;
+  pane: string;
+  path: string;
+  /** an existing checkout was opened – nothing created */
+  existed: boolean;
+  /** a diverged local branch was checked out as it is */
+  note?: string;
+}
+
 // ---- B: host relay
 
 export interface Server {

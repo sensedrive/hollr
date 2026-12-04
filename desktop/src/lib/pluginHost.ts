@@ -7,7 +7,9 @@ export type HostRequest =
   | { type: "gate"; id: string; server: string; command: string; stdin: Record<string, unknown> }
   | { type: "open-session"; server: string; pane: string }
   /** the page lost its plugin server (restart, new port/token): run the normal open again */
-  | { type: "reopen" };
+  | { type: "reopen" }
+  /** a page shown as an overlay (peek) asks to end it: its ticket closed, or (`board`) a jump into the board */
+  | { type: "peek-close"; board: boolean };
 
 /** The app's colour variables a plugin page may mirror (theme.ts writes them on <html>). */
 export const THEME_VARS = ["bg", "side", "card", "raised", "fg", "muted", "dim", "border", "accent", "red", "green", "yellow", "orange", "purple", "cyan", "pink", "blue"] as const;
@@ -44,6 +46,7 @@ export function parseHostRequest(
     return str(m.server) && str(m.pane, 100) ? { type: "open-session", server: m.server, pane: m.pane } : undefined;
   }
   if (m.type === "reopen") return { type: "reopen" };
+  if (m.type === "peek-close") return { type: "peek-close", board: m.board === true };
   if (!str(m.id, 100)) return undefined;
   if (m.type === "servers") return { type: "servers", id: m.id };
   if (m.type === "theme") return { type: "theme", id: m.id };

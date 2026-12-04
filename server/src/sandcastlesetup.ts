@@ -111,7 +111,8 @@ function defaultBin(name: string): string | undefined {
   return which(name) ?? extraDirs().find((d) => existsSync(join(d, name)))?.concat(`/${name}`);
 }
 
-const binOf = (deps: SetupDeps) => deps.bin ?? defaultBin;
+/** A command's absolute path on this machine (the deps' fake in tests). */
+export const binOf = (deps: SetupDeps) => deps.bin ?? defaultBin;
 
 function jobEnv(): Record<string, string | undefined> {
   // what installers use, then the extra dirs, then the gate's own PATH
@@ -387,7 +388,7 @@ export function packageManagerOf(root: string): PackageManager | null {
   return { name, lockfile: lock?.[0] ?? null, version, berry };
 }
 
-function installArgv(pm: PackageManager, bin: (n: string) => string | undefined): string[] {
+export function installArgv(pm: PackageManager, bin: (n: string) => string | undefined): string[] {
   const args =
     pm.name === "yarn"
       ? ["install", pm.berry ? "--immutable" : "--frozen-lockfile"]
