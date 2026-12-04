@@ -121,6 +121,8 @@ struct KindGroups: Equatable {
 struct EntryTitle: Equatable {
     var pr: Int? = nil
     var keys: [String] = []
+    /// tickets the name had no room for („TENDR-1106 TENDR-1144 +2“ → 2)
+    var more: Int? = nil
     /// GitHub issues: a grill's (#3278), a run's children when it has no ticket keys (#421 #422)
     var issues: [Int] = []
     var summary: String = ""
@@ -296,6 +298,11 @@ enum LaeufeGrills {
             out.issues.append(n)
             rest = String(rest.dropFirst(m[0]?.count ?? 0))
         }
+        // „+2“ after keys or issues counts the ones left out – never a title of its own
+        if !out.keys.isEmpty || !out.issues.isEmpty, let m = rest.match(moreCount) {
+            out.more = m[1].flatMap { Int($0) }
+            rest = String(rest.dropFirst(m[0]?.count ?? 0))
+        }
         out.summary = rest.replacingFirst(summaryLead, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         return out
     }
@@ -328,7 +335,26 @@ enum LaeufeGrills {
         } else {
             summary = !keys.isEmpty || pr != nil || !issues.isEmpty ? "" : (e.project ?? e.primary.label)
         }
-        return EntryTitle(pr: pr, keys: keys, issues: issues, summary: summary)
+        return EntryTitle(pr: pr, keys: keys, more: own.more, issues: issues, summary: summary)
+    }
+
+    /// the line's title: what it is about – never a bare „+2“ – else its PR, its ticket, „Grill“, its name
+    static func titleText(_ e: HollrEntry, _ t: EntryTitle) -> String {
+        if !t.summary.isEmpty { return t.summary }
+        // the number as text: an interpolated Int is localised with grouping („PR 3,809“)
+        if let pr = t.pr { return String(localized: "PR \(String(pr))") }
+        if let key = t.keys.first { return key }
+        return e.kind == .grill ? String(localized: "Grill") : e.name
+    }
+
+    /// the second line's words: PR, ticket(s), GitHub issue – the title's own words are not repeated
+    static func meta(_ t: EntryTitle, title: String) -> [String] {
+        let more = t.keys.count - 1 + (t.more ?? 0)
+        var out: [String] = []
+        if let pr = t.pr, title != String(localized: "PR \(String(pr))") { out.append("#\(pr)") }
+        if let key = t.keys.first, title != key { out.append(more > 0 ? "\(key) +\(more)" : key) }
+        if let issue = t.issues.first { out.append(t.issues.count > 1 ? "#\(issue) +\(t.issues.count - 1)" : "#\(issue)") }
+        return out
     }
 
     // MARK: progress
@@ -348,10 +374,11 @@ enum LaeufeGrills {
 
     static func isGoing(_ e: HollrEntry) -> Bool { e.section == .active || e.section == .waiting }
 
-    enum PillTone { case waiting, working, result, success, dim }
+    /// colour only for waiting (orange) and running (purple), with a dot; „PR offen“ muted; finished ones dim
+    enum StateTone { case waiting, working, quiet, dim }
 
-    /// the right-hand pill: waits, step / children / stage, PR state
-    static func pill(_ e: HollrEntry) -> (text: String, tone: PillTone)? {
+    /// the state at the right: waits, step / children / stage, PR state
+    static func state(_ e: HollrEntry) -> (text: String, tone: StateTone)? {
         switch e.section {
         case .waiting: return (String(localized: "wartet"), .waiting)
         case .active:
@@ -359,12 +386,12 @@ enum LaeufeGrills {
             if let stage = e.run?.flow?.current, stage != "sandcastle", let name = stageName(stage) { return (name, .working) }
             if let p = e.run?.progress, p.total > 0 { return ("\(p.merged)/\(p.total)", .working) }
             return (String(localized: "läuft"), .working)
-        case .review: return (String(localized: "offen"), .result)
+        case .review: return (String(localized: "PR offen"), .quiet)
         case .done:
             if e.pr?.state == "closed" { return (String(localized: "geschlossen"), .dim) }
-            if e.pr != nil { return (String(localized: "gemergt"), .success) }
-            return e.outcome == "aborted" || e.outcome == "failed"
-                ? (String(localized: "abgebrochen"), .dim) : (String(localized: "fertig"), .success)
+            if e.pr != nil { return (String(localized: "gemergt"), .dim) }
+            let aborted = e.outcome == "aborted" || e.outcome == "failed"
+            return (aborted ? String(localized: "abgebrochen") : String(localized: "fertig"), .dim)
         case .older: return nil
         }
     }
@@ -374,35 +401,31 @@ enum LaeufeGrills {
         var ticks: Int? = nil
         /// a run: children merged, else its stage (0…1)
         var fraction: Double? = nil
+        /// short: a grill's step, a run's round („Runde 2“ / „Bauen“), at a later stage its children („3 von 5 gemergt“)
         var text: String
     }
 
-    /// a grill's seven steps, a run's bar (children merged, else its stage) – while it goes
+    /// what goes on, for the second line: a grill's seven steps and step, a run's bar and round / stage
     static func progress(_ e: HollrEntry) -> Progress? {
         guard isGoing(e) else { return nil }
         if let g = e.grill, let step = g.step, step <= 7 {
-            if let steps = g.steps, step >= 1, step <= steps.count {
-                return Progress(ticks: step, text: String(localized: "Schritt \(step) · \(steps[step - 1].label)"))
-            }
+            if let steps = g.steps, step >= 1, step <= steps.count { return Progress(ticks: step, text: steps[step - 1].label) }
             return Progress(ticks: step, text: String(localized: "Schritt \(step) von 7"))
         }
         guard let r = e.run else { return nil }
         let p = r.progress
-        let stage = r.flow?.current
-        let children = p.total > 0 ? String(localized: "\(p.merged) von \(p.total) gemergt") : ""
         let stages = r.flow?.stages ?? []
-        if let stage, stage != "sandcastle", let name = stageName(stage) {
-            let at = stages.firstIndex { $0.stage == stage }
+        if let stage = r.flow?.current, stage != "sandcastle", stageName(stage) != nil {
             var fraction: Double? = nil
-            if let at, !stages.isEmpty { fraction = Double(at) / Double(stages.count) }
-            return Progress(fraction: fraction, text: [name, children].filter { !$0.isEmpty }.joined(separator: " · "))
+            if let at = stages.firstIndex(where: { $0.stage == stage }) { fraction = Double(at) / Double(stages.count) }
+            return Progress(fraction: fraction, text: p.total > 0 ? String(localized: "\(p.merged) von \(p.total) gemergt") : "")
         }
         if p.total > 0 {
-            var lead = String(localized: "Bauen")
-            if let round = r.flow?.pass?.n { lead = String(localized: "Runde \(round)") }
-            return Progress(fraction: Double(p.merged) / Double(p.total), text: "\(lead) · \(children)")
+            var text = String(localized: "Bauen")
+            if let round = r.flow?.pass?.n { text = String(localized: "Runde \(round)") }
+            return Progress(fraction: Double(p.merged) / Double(p.total), text: text)
         }
-        return stage.map { Progress(text: stageName($0) ?? $0) }
+        return nil
     }
 
     // MARK: machines
@@ -480,6 +503,7 @@ enum LaeufeGrills {
     private static let keyColon = re(#"^[:–-]\s*"#)
     private static let issueNumber = re(#"^(?:·\s*)?#(\d+)[\s,]*"#)
     private static let summaryLead = re(#"^[·:–-]\s*"#)
+    private static let moreCount = re(#"^\+(\d+)(?![\w.])[\s,]*"#)
 }
 
 private extension Optional where Wrapped == String {

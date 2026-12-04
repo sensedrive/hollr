@@ -280,7 +280,7 @@ private struct SpacesSection: View {
         }
         .swipeActions {
             Button(role: .destructive) { onClose(space) } label: { Label("Schließen", icon: .x) }
-            if !space.isHidden {
+            if !space.isHidden && space.isHideable {
                 Button { onHide(space, true) } label: { Label("Verstecken", icon: .eyeSlash) }
                     .tint(Theme.dim)
             }
@@ -289,10 +289,10 @@ private struct SpacesSection: View {
             if refs.contains(where: { $0.workspaceId == space.id && $0.pane.agent != nil }) {
                 Button { onUnread(space) } label: { Label("Als ungelesen markieren", systemImage: "circle.fill") }
             }
-            if !space.isHidden {
-                Button { onHide(space, true) } label: { Label("Verstecken", icon: .eyeSlash) }
-            } else {
+            if space.isHidden {
                 Button { onHide(space, false) } label: { Label("Zurückholen", icon: .arrowUp) }
+            } else if space.isHideable {
+                Button { onHide(space, true) } label: { Label("Verstecken", icon: .eyeSlash) }
             }
             Button(role: .destructive) { onClose(space) } label: { Label("Schließen", icon: .x) }
         }

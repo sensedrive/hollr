@@ -25,15 +25,12 @@ final class LaeufeStore {
         }
     }
 
-    /// The entries of `servers` by section; hidden spaces only while they wait for you, like the Spaces list.
+    /// The entries of `servers` by section – every Sandcastle and grill space (they can't be hidden).
     func sections(_ servers: [Server], herdr: HerdrStore) -> [HollrSection: [HollrEntry]] {
         let entries: [HollrEntry] = servers.flatMap { server -> [HollrEntry] in
             let refs = herdr.agents(on: server)
             let status: (Space) -> String = { urgentStatus(of: $0, in: refs, herdr: herdr) }
-            let spaces = (herdr.spaces[server.id] ?? []).filter { sp in
-                guard let origin = sp.origin, origin != "chat" else { return false }
-                return !sp.isHidden || status(sp) == "blocked"
-            }
+            let spaces = (herdr.spaces[server.id] ?? []).filter { $0.origin == "sandcastle" || $0.origin == "grill" }
             guard !spaces.isEmpty else { return [] }
             return LaeufeGrills.entries(server: server.id, spaces: spaces, statusOf: status, live: live[server.id],
                                         panesOf: { sp in refs.filter { $0.workspaceId == sp.id }.map(\.pane.pane) })

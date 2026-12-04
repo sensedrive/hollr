@@ -22,8 +22,6 @@ struct WorktreesView: View {
     @State private var opened: SpaceRoute?
     @State private var toolsFor: Server?
     @State private var notice: Notice?
-    /// the note of the last removal, shown once its sheet is gone
-    @State private var removedNote: String?
 
     /// a repo shows this many worktrees, the rest behind „N weitere“
     private static let fold = 8
@@ -57,12 +55,14 @@ struct WorktreesView: View {
     private var lists: [[Worktree]] { shown.map { model.scans[$0.id]?.worktrees ?? [] } }
     private var counts: WorktreeCounts { Worktrees.counts(lists) }
     private var scanning: Bool { shown.contains { model.scans[$0.id]?.scanning != nil } }
+    /// removals running in the background on the shown machines, with what they free
+    private var active: (count: Int, size: Double) { model.active(shown) }
     /// bytes of the biggest worktree on the page: the bars' 100 %
     private var maxSize: Double { Swift.max(1, lists.joined().map { $0.size ?? 0 }.max() ?? 0) }
 
     private var tidyItems: [BulkRemoveItem] {
         shown.flatMap { server in
-            (model.scans[server.id]?.worktrees ?? []).filter(\.tidy).map {
+            (model.scans[server.id]?.worktrees ?? []).filter { $0.tidy && model.job(server, $0) == nil }.map {
                 BulkRemoveItem(server: server, machine: only == nil ? server.label : nil, worktree: $0)
             }
         }
@@ -90,11 +90,14 @@ struct WorktreesView: View {
         .toolbar { toolbar }
         .refreshable { await model.load(shown, rescan: true) }
         .task(id: shown.map(\.id)) { await poll() }
-        .sheet(item: $removing, onDismiss: removed) { target in
-            RemoveWorktreeSheet(server: target.server, worktree: target.worktree, onRemoved: { removedNote = $0 })
+        // closing reloads: a check may have found the list older than git (the server updated its cache)
+        .sheet(item: $removing, onDismiss: { Task { await model.load(shown) } }) { target in
+            RemoveWorktreeSheet(server: target.server, worktree: target.worktree) { deleteBranch, force in
+                confirmRemove(target, deleteBranch: deleteBranch, force: force)
+            }
         }
-        .sheet(item: $bulk, onDismiss: { Task { await model.load(shown) } }) { request in
-            BulkRemoveSheet(items: request.items)
+        .sheet(item: $bulk) { request in
+            BulkRemoveSheet(items: request.items) { deleteBranches in confirmBulk(request.items, deleteBranches: deleteBranches) }
         }
         .navigationDestination(item: $opened) { SpaceDetailView(server: $0.server, space: $0.space) }
         .navigationDestination(item: $toolsFor) { ToolsView(server: $0) }
@@ -136,6 +139,7 @@ struct WorktreesView: View {
                     .plainRow(top: 0, bottom: 2)
                 WorktreeDiskCard(scan: scan, totals: Worktrees.totals(scan.worktrees))
                     .plainRow(top: 6, bottom: 4)
+                if active.count > 0 { activeBanner.plainRow(top: 6, bottom: 4) }
                 if !tidyItems.isEmpty && !scanning { bulkButton.plainRow(top: 6, bottom: 4) }
                 if counts.all > 0 {
                     WorktreeFilterChips(counts: counts, filter: $filter).plainRow(top: 8, bottom: 2, edge: 0)
@@ -201,6 +205,7 @@ struct WorktreesView: View {
     @ViewBuilder private var allMachines: some View {
         Section {
             Text(allSummary).font(Typo.note).foregroundStyle(Theme.muted).plainRow(top: 0, bottom: 2)
+            if active.count > 0 { activeBanner.plainRow(top: 6, bottom: 4) }
             if !tidyItems.isEmpty && !scanning { bulkButton.plainRow(top: 6, bottom: 4) }
             if counts.all > 0 {
                 WorktreeFilterChips(counts: counts, filter: $filter).plainRow(top: 8, bottom: 2, edge: 0)
@@ -285,28 +290,41 @@ struct WorktreesView: View {
 
     private func row(_ server: Server, _ scan: WorktreeScan, _ w: Worktree) -> some View {
         let busy = model.isBusy(server, w.path)
-        return WorktreeListRow(worktree: w, max: maxSize, busy: busy)
+        let job = model.job(server, w)
+        return WorktreeListRow(worktree: w, max: maxSize, busy: busy, job: job,
+                               onRetry: { Task { await settle(server, w, retry: true) } },
+                               onDismiss: { Task { await settle(server, w, retry: false) } })
             .listRowInsets(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
-            .listRowBackground(Theme.card)
+            .listRowBackground(WorktreeListRow.background(failed: job?.failed == true))
             .contentShape(Rectangle())
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if !busy {
-                    if w.missing {
-                        Button { Task { await prune(server, w) } } label: { Label("Aufräumen", systemImage: "sparkles") }
-                            .tint(Theme.accent)
-                    } else {
-                        if !w.isOrphan {
-                            Button { removing = RemoveTarget(server: server, worktree: w) } label: { Label("Entfernen", icon: .trash) }
-                                .tint(Theme.red)
-                        }
-                        Button { Task { await openSpace(server, w) } } label: { Label("Space", systemImage: "square.stack.3d.up") }
-                            .tint(Theme.accent)
+                if busy || job?.running == true {
+                    // nothing to do while the server removes it
+                } else if job?.failed == true {
+                    Button { Task { await settle(server, w, retry: false) } } label: { Label("Verwerfen", icon: .x) }
+                        .tint(Theme.dim)
+                    Button { Task { await settle(server, w, retry: true) } } label: { Label("Erneut versuchen", icon: .refresh) }
+                        .tint(Theme.accent)
+                } else if w.missing {
+                    Button { prune(server, w) } label: { Label("Aufräumen", systemImage: "sparkles") }
+                        .tint(Theme.accent)
+                } else {
+                    if !w.isOrphan {
+                        Button { removing = RemoveTarget(server: server, worktree: w) } label: { Label("Entfernen", icon: .trash) }
+                            .tint(Theme.red)
                     }
+                    Button { Task { await openSpace(server, w) } } label: { Label("Space", systemImage: "square.stack.3d.up") }
+                        .tint(Theme.accent)
                 }
             }
             .contextMenu {
-                if w.missing {
-                    Button { Task { await prune(server, w) } } label: { Label("Aufräumen", systemImage: "sparkles") }
+                if job?.running == true {
+                    // nothing to do while the server removes it
+                } else if job?.failed == true {
+                    Button { Task { await settle(server, w, retry: true) } } label: { Label("Erneut versuchen", icon: .refresh) }
+                    Button { Task { await settle(server, w, retry: false) } } label: { Label("Verwerfen", icon: .x) }
+                } else if w.missing {
+                    Button { prune(server, w) } label: { Label("Aufräumen", systemImage: "sparkles") }
                 } else {
                     Button { Task { await openSpace(server, w) } } label: { Label("Space öffnen", systemImage: "square.stack.3d.up") }
                     Button { UIPasteboard.general.string = w.path } label: { Label("Pfad kopieren", icon: .copy) }
@@ -323,6 +341,31 @@ struct WorktreesView: View {
                     }
                 }
             }
+    }
+
+    /// „N werden entfernt … · X werden frei“: the server removes in the background
+    private var activeBanner: some View {
+        let running = active
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: Gap.s) {
+                Spinner(color: Theme.work, size: 13)
+                (Text(running.count == 1 ? String(localized: "1 wird entfernt …") : String(localized: "\(running.count) werden entfernt …"))
+                    .fontWeight(.semibold).foregroundStyle(Theme.work)
+                    + (running.size > 0
+                        ? Text(verbatim: " · ") + Text("\(Worktrees.bytes(running.size)) werden frei").foregroundStyle(Theme.muted)
+                        : Text(verbatim: "")))
+                    .font(Typo.md)
+                    .lineLimit(1)
+            }
+            Text("Läuft im Hintergrund auf dem Server weiter – auch wenn du die App schließt.")
+                .font(Typo.sm)
+                .foregroundStyle(Theme.dim)
+                .padding(.leading, 21)
+        }
+        .padding(.vertical, 10).padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.work.opacity(0.12), in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     private var bulkButton: some View {
@@ -436,19 +479,50 @@ struct WorktreesView: View {
             try? await Task.sleep(for: .seconds(2))
             if Task.isCancelled { return }
             waited += 2
-            if scanning || waited >= 60 {
+            if scanning || active.count > 0 || waited >= 60 {
                 waited = 0
                 await model.load(shown)
             }
         }
     }
 
-    private func removed() {
-        Task { await model.load(shown) }
-        if let note = removedNote {
-            removedNote = nil
-            notice = Notice(title: String(localized: "Worktree entfernt"), message: note)
+    /// The remove sheet confirmed: the server checks once more and queues it (a refusal is said right away).
+    private func confirmRemove(_ target: RemoveTarget, deleteBranch: Bool, force: Bool) {
+        Task {
+            let refusal = await model.queue(target.server, [target.worktree.path]) {
+                _ = try await HollrClient.removeWorktree(target.server, path: target.worktree.path,
+                                                         deleteBranch: deleteBranch, force: force)
+            }
+            if let refusal { notice = Notice(title: String(localized: "Entfernen fehlgeschlagen"), message: refusal) }
         }
+    }
+
+    /// „Aufräumbare entfernen“ confirmed: one `bulk` per machine; a refused one comes back as a failed job on its row.
+    private func confirmBulk(_ items: [BulkRemoveItem], deleteBranches: Bool) {
+        var byServer: [UUID: (server: Server, paths: [String])] = [:]
+        for item in items { byServer[item.server.id, default: (item.server, [])].paths.append(item.worktree.path) }
+        for (server, paths) in byServer.values {
+            Task {
+                let refusal = await model.queue(server, paths) {
+                    _ = try await HollrClient.removeWorktrees(server, paths: paths, deleteBranch: deleteBranches)
+                }
+                if let refusal { notice = Notice(title: String(localized: "Entfernen fehlgeschlagen"), message: refusal) }
+            }
+        }
+    }
+
+    /// a failed removal again (the server checks again first) or off its row; a missing worktree's job is its repo's
+    /// prune, addressed by the repo
+    private func settle(_ server: Server, _ w: Worktree, retry: Bool) async {
+        let path = w.missing ? w.repo : w.path
+        model.setBusy(server, w.path, true)
+        do {
+            if retry { try await HollrClient.retryRemoval(server, path: path) } else { try await HollrClient.dismissRemoval(server, path: path) }
+        } catch {
+            notice = Notice(title: String(localized: "Entfernen fehlgeschlagen"), message: WorktreesStore.message(error))
+        }
+        await model.load(server)
+        model.setBusy(server, w.path, false)
     }
 
     /// Its space – or one opened on it: through a space of its repo (herdr files it as that repo's worktree), else a
@@ -490,15 +564,11 @@ struct WorktreesView: View {
         }
     }
 
-    /// git forgets the repo's worktrees whose folder is already gone
-    private func prune(_ server: Server, _ w: Worktree) async {
-        model.setBusy(server, w.path, true)
-        defer { model.setBusy(server, w.path, false) }
-        do {
-            try await HollrClient.pruneWorktrees(server, repo: w.repo)
-            await model.load(server)
-        } catch {
-            notice = Notice(title: String(localized: "Aufräumen"), message: WorktreesStore.message(error))
+    /// queues `git worktree prune`: git forgets the repo's worktrees whose folder is already gone
+    private func prune(_ server: Server, _ w: Worktree) {
+        Task {
+            let refusal = await model.queue(server, [w.path]) { try await HollrClient.pruneWorktrees(server, repo: w.repo) }
+            if let refusal { notice = Notice(title: String(localized: "Aufräumen"), message: refusal) }
         }
     }
 

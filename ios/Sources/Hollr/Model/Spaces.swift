@@ -57,7 +57,10 @@ struct Space: Codable, Identifiable, Hashable {
     }
 
     var folder: String { root.split(separator: "/").last.map(String.init) ?? root }
-    var isHidden: Bool { hidden == true }
+    /// hidden by the user – and hideable at all (desktop hiddenSpaces `isHiddenSpace`)
+    var isHidden: Bool { hidden == true && isHideable }
+    /// whether it may be hidden: not a space Hollr opened for a Sandcastle run or a grill (desktop `hideable`)
+    var isHideable: Bool { origin != "sandcastle" && origin != "grill" }
     /// the Chats workspace: omp chats without a project, shown in the Chats tab instead of the spaces
     var isChats: Bool { origin == "chat" }
 }

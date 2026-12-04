@@ -342,10 +342,17 @@ struct WorktreeToolPill: View {
 }
 
 /// One worktree: branch and size, the tool and status pills with the size bar, the folder (or its space) and age.
+/// Its removal runs on the server: „wartet …“ / „wird entfernt …“ dimmed (no actions meanwhile); a failure stays in
+/// red with git's message, „Erneut versuchen“ and „Verwerfen“.
 struct WorktreeListRow: View {
     let worktree: Worktree
     let max: Double
     var busy = false
+    var job: WorktreeJobState? = nil
+    var onRetry: () -> Void = {}
+    var onDismiss: () -> Void = {}
+
+    private var running: Bool { job?.running ?? false }
 
     var body: some View {
         HStack(alignment: .top, spacing: Gap.m) {
@@ -355,14 +362,42 @@ struct WorktreeListRow: View {
                     .foregroundStyle(Theme.fg)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .opacity(running ? 0.6 : 1)
                 InboxChipFlow(spacing: 5) { pills }
-                detail.font(Typo.sm).lineLimit(1).truncationMode(.middle)
+                if let job, job.failed {
+                    Label {
+                        Text(job.error ?? String(localized: "Entfernen fehlgeschlagen")).font(Typo.monoSmall)
+                    } icon: {
+                        IconView(.alert, size: 12)
+                    }
+                    .labelStyle(GapLabelStyle(spacing: 6))
+                    .foregroundStyle(Theme.red)
+                    .textSelection(.enabled)
+                    HStack(spacing: Gap.s) {
+                        Button(action: onRetry) { Label("Erneut versuchen", icon: .refresh) }
+                            .buttonStyle(.hollr(.secondary, small: true))
+                        Button("Verwerfen", action: onDismiss)
+                            .buttonStyle(.hollr(.ghost, small: true))
+                    }
+                    .disabled(busy)
+                    .padding(.top, 2)
+                } else {
+                    detail.font(Typo.sm).lineLimit(1).truncationMode(.middle)
+                    if job?.phase == "removing" { WorktreeIndeterminateBar().frame(width: 120) }
+                }
             }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 7) {
-                sizeText
-                WorktreeSizeBar(size: worktree.missing ? nil : worktree.size, heavy: worktree.heavySize, max: max)
-                if let at = worktree.lastChange {
+                Group {
+                    sizeText
+                    WorktreeSizeBar(size: worktree.missing ? nil : worktree.size, heavy: worktree.heavySize, max: max)
+                }
+                .opacity(running ? 0.6 : 1)
+                if let job, job.phase == "removing" {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        Text(Worktrees.since(job.startedAt, now: context.date)).font(Typo.sm).foregroundStyle(Theme.dim).lineLimit(1)
+                    }
+                } else if job == nil, let at = worktree.lastChange {
                     Text(RelativeTime.string(at)).font(Typo.sm).foregroundStyle(Theme.dim).lineLimit(1)
                 }
             }
@@ -371,25 +406,64 @@ struct WorktreeListRow: View {
         .padding(.vertical, 2)
         .opacity(busy ? 0.55 : 1)
         .overlay { if busy { Spinner(color: Theme.accent, size: 18) } }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: job?.failed == true ? .contain : .combine)
+    }
+
+    /// the row's card: red tint with a bar on the left while its removal failed
+    @ViewBuilder static func background(failed: Bool) -> some View {
+        if failed {
+            ZStack(alignment: .leading) {
+                Theme.card
+                Theme.red.opacity(0.07)
+                Rectangle().fill(Theme.red).frame(width: 3)
+            }
+        } else {
+            Theme.card
+        }
     }
 
     @ViewBuilder private var pills: some View {
         let w = worktree
-        WorktreeToolPill(tool: w.tool)
-        if let pr = w.pr, pr.state == "open" {
-            Pill(text: String(localized: "PR #\(pr.n) offen"), tint: Theme.accent)
-        } else if let pr = w.pr, pr.state == "closed" {
-            Pill(text: String(localized: "PR #\(pr.n) geschlossen"))
-        } else if w.pr?.state == "merged" || w.merged {
-            Pill(text: String(localized: "gemergt"), tint: Theme.green)
+        WorktreeToolPill(tool: w.tool).opacity(running ? 0.6 : 1)
+        if let job {
+            switch job.phase {
+            case "removing":
+                HStack(spacing: 5) {
+                    Spinner(color: Theme.work, size: 10)
+                    Text("wird entfernt …").font(Typo.xs.weight(.semibold)).lineLimit(1)
+                }
+                .foregroundStyle(Theme.work)
+                .padding(.horizontal, 8)
+                .frame(height: Metric.pill)
+                .background(Theme.work.opacity(0.14), in: Capsule())
+            case "queued":
+                HStack(spacing: 4) {
+                    Image(systemName: "clock").font(.system(size: 10, weight: .medium))
+                    Text("wartet …").font(Typo.xs.weight(.semibold)).lineLimit(1)
+                }
+                .foregroundStyle(Theme.muted)
+                .padding(.horizontal, 8)
+                .frame(height: Metric.pill)
+                .background(Theme.washSoft, in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
+            default:
+                Pill(text: String(localized: "fehlgeschlagen"), tint: Theme.red)
+            }
+        } else {
+            if let pr = w.pr, pr.state == "open" {
+                Pill(text: String(localized: "PR #\(pr.n) offen"), tint: Theme.accent)
+            } else if let pr = w.pr, pr.state == "closed" {
+                Pill(text: String(localized: "PR #\(pr.n) geschlossen"))
+            } else if w.pr?.state == "merged" || w.merged {
+                Pill(text: String(localized: "gemergt"), tint: Theme.green)
+            }
+            if w.dirty > 0 { Pill(text: String(localized: "\(w.dirty) ungespeichert"), tint: Theme.orange) }
+            if w.unpushed > 0 { Pill(text: String(localized: "\(w.unpushed) nicht gepusht"), tint: Theme.orange) }
+            if w.missing { Pill(text: String(localized: "verwaist"), tint: Theme.red) }
+            if w.isOrphan { Pill(text: String(localized: "von git vergessen"), tint: Theme.red) }
+            if w.space != nil { Pill(text: String(localized: "in Benutzung"), tint: Theme.live) }
+            if w.isLocked { Pill(text: String(localized: "gesperrt")) }
         }
-        if w.dirty > 0 { Pill(text: String(localized: "\(w.dirty) ungespeichert"), tint: Theme.orange) }
-        if w.unpushed > 0 { Pill(text: String(localized: "\(w.unpushed) nicht gepusht"), tint: Theme.orange) }
-        if w.missing { Pill(text: String(localized: "verwaist"), tint: Theme.red) }
-        if w.isOrphan { Pill(text: String(localized: "von git vergessen"), tint: Theme.red) }
-        if w.space != nil { Pill(text: String(localized: "in Benutzung"), tint: Theme.live) }
-        if w.isLocked { Pill(text: String(localized: "gesperrt")) }
     }
 
     @ViewBuilder private var sizeText: some View {
@@ -403,13 +477,35 @@ struct WorktreeListRow: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if worktree.missing {
+        if running {
+            Text(Worktrees.homeless(worktree.path)).font(Typo.monoSmall).foregroundStyle(Theme.dim)
+        } else if worktree.missing {
             Text("Ordner fehlt").foregroundStyle(Theme.red)
         } else if let space = worktree.space {
             Text("Space „\(space.label)“").foregroundStyle(Theme.dim)
         } else {
             Text(Worktrees.homeless(worktree.path)).font(Typo.monoSmall).foregroundStyle(Theme.dim)
         }
+    }
+}
+
+/// A bar whose segment slides from left to right: work without a known end (a removal on the server).
+struct WorktreeIndeterminateBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.4) / 1.4
+            GeometryReader { geo in
+                Capsule().fill(Theme.work)
+                    .frame(width: geo.size.width * 0.28)
+                    .offset(x: geo.size.width * (CGFloat(t) * 1.28 - 0.28))
+            }
+        }
+        .frame(height: 3)
+        .background(Theme.wash(0.08))
+        .clipShape(Capsule())
+        .accessibilityLabel("wird entfernt …")
     }
 }
 

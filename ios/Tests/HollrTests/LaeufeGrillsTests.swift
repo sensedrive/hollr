@@ -178,6 +178,39 @@ final class LaeufeGrillsTests: XCTestCase {
         XCTAssertEqual(LaeufeGrills.splitTitle("Touren Patrick 26.11."), EntryTitle(summary: "Touren Patrick 26.11."))
         // a run without ticket keys is named after its children
         XCTAssertEqual(LaeufeGrills.splitTitle("#421 #422 #425"), EntryTitle(issues: [421, 422, 425]))
+        // „+2“ counts the keys left out of the name – never a summary of its own
+        XCTAssertEqual(LaeufeGrills.splitTitle("PR 3809 · TENDR-1106 TENDR-1144 TENDR-1130 TENDR-1112 +2"),
+                       EntryTitle(pr: 3809, keys: ["TENDR-1106", "TENDR-1144", "TENDR-1130", "TENDR-1112"], more: 2))
+        XCTAssertEqual(LaeufeGrills.splitTitle("Plan +2 Tage"), EntryTitle(summary: "Plan +2 Tage"))
+    }
+
+    func testTitleNeverABareCountAndMetaDoesNotRepeatIt() {
+        let list = entries([
+            sp("w1", "PR 3809 · TENDR-1106 TENDR-1144 +2", origin: "sandcastle", worktree: true, run: run("r1", "worktree"), pr: pr(3809, "open")),
+            sp("w2", "TENDR-1113", origin: "sandcastle", worktree: true, run: run("r2", "worktree")),
+            sp("w3", "Grill #3278", origin: "grill"),
+            sp("w4", "Sandcastle tendr · Touren Patrick", origin: "sandcastle"),
+        ])
+        let titles = list.map { LaeufeGrills.entryTitle($0) }
+        XCTAssertEqual(titles[0].more, 2)
+        let texts = zip(list, titles).map { LaeufeGrills.titleText($0, $1) }
+        XCTAssertEqual(texts, ["PR 3809", "TENDR-1113", "Grill", "Touren Patrick"])
+        XCTAssertEqual(LaeufeGrills.meta(titles[0], title: texts[0]), ["TENDR-1106 +3"])
+        XCTAssertEqual(LaeufeGrills.meta(titles[1], title: texts[1]), [])
+        XCTAssertEqual(LaeufeGrills.meta(titles[2], title: texts[2]), ["#3278"])
+    }
+
+    func testSandcastleSpacesCannotBeHidden() {
+        var run = sp("w1", "TENDR-1113", origin: "sandcastle")
+        run.hidden = true
+        var grill = sp("w2", "Grill #3278", origin: "grill")
+        grill.hidden = true
+        var own = sp("w3", "hollr")
+        own.hidden = true
+        XCTAssertEqual([run, grill, own].map(\.isHideable), [false, false, true])
+        XCTAssertEqual([run, grill, own].map(\.isHidden), [false, false, true])
+        XCTAssertEqual(HiddenSpaces.hidden([run, grill, own]).map(\.id), ["w3"])
+        XCTAssertEqual(HiddenSpaces.shown([run, grill, own]) { _ in "idle" }.map(\.id), ["w1", "w2"])
     }
 
     func testNameWithoutWordsTakesLookedUpTitles() {

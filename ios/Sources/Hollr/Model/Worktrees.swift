@@ -57,6 +57,8 @@ struct Worktree: Codable, Identifiable, Hashable {
     var openVia: String? = nil
     /// removable without losing anything (server's isTidy)
     let tidy: Bool
+    /// its removal running on the server in the background, or failed (a missing one: its repo's prune)
+    var job: WorktreeJobState? = nil
 
     var id: String { path }
     var isOrphan: Bool { orphan == true }
@@ -70,6 +72,40 @@ struct Worktree: Codable, Identifiable, Hashable {
         if let branch { return branch }
         return isOrphan ? folderName : String(localized: "losgelöst \(String(head.prefix(7)))")
     }
+}
+
+/// A worktree's removal as its row shows it.
+struct WorktreeJobState: Codable, Hashable {
+    /// queued | removing | failed
+    let phase: String
+    /// ms
+    let startedAt: Double
+    var error: String? = nil
+
+    var running: Bool { phase == "queued" || phase == "removing" }
+    var failed: Bool { phase == "failed" }
+}
+
+/// A removal running on the server (server/src/worktrees.ts WorktreeJob): one job after the other in a detached
+/// worker; a finished one is gone (so is its worktree), a failed one stays until retried or dismissed.
+struct WorktreeJob: Codable, Hashable {
+    /// remove | prune
+    let op: String
+    /// remove: the worktree; prune: the repo's main checkout
+    let path: String
+    let repo: String
+    let branch: String?
+    /// queued | removing | failed
+    let phase: String
+    /// ms
+    let startedAt: Double
+    /// ms of its last phase change
+    let at: Double
+    let deleteBranch: Bool
+    let force: Bool
+    /// bytes it frees
+    var size: Double? = nil
+    var error: String? = nil
 }
 
 struct WorktreeRepo: Codable, Hashable {
@@ -110,6 +146,8 @@ struct WorktreeScan: Codable, Equatable {
     let worktrees: [Worktree]
     /// the server is a Mac: „Im Finder zeigen“ works there
     var finder: Bool? = nil
+    /// removals running or failed (nil from servers before the jobs)
+    var jobs: [WorktreeJob]? = nil
 
     /// the main checkouts' bytes
     var mainSize: Double { repos.reduce(0) { $0 + ($1.size ?? 0) } }
@@ -146,10 +184,15 @@ struct WorktreeCheck: Codable {
     var lossy: Bool { dirty > 0 || unpushed > 0 }
 }
 
-struct WorktreeRemoved: Decodable {
+struct WorktreeQueued: Decodable {
     let ok: Bool
-    let branchDeleted: Bool
-    var note: String? = nil
+    var job: WorktreeJob? = nil
+}
+
+struct WorktreesQueued: Decodable {
+    let ok: Bool
+    let queued: Int
+    let failed: Int
 }
 
 extension HollrClient {
@@ -163,18 +206,36 @@ extension HollrClient {
         try await fs(server, ["op": "check", "path": path], as: WorktreeCheck.self, command: "worktrees", seconds: 60)
     }
 
-    /// `git worktree remove` of one worktree. `force` only after the user confirmed the listed losses a second time
-    /// (RemoveWorktreeSheet); the server refuses a lossy one without it.
-    static func removeWorktree(_ server: Server, path: String, deleteBranch: Bool, force: Bool) async throws -> WorktreeRemoved {
+    /// Checks at once (a refusal throws), then the server removes it in the background. `force` only after the user
+    /// confirmed the listed losses a second time (RemoveWorktreeSheet); the server refuses a lossy one without it.
+    @discardableResult
+    static func removeWorktree(_ server: Server, path: String, deleteBranch: Bool, force: Bool) async throws -> WorktreeQueued {
         var body: [String: Any] = ["op": "remove", "path": path, "deleteBranch": deleteBranch]
         if force { body["force"] = true }
-        return try await fs(server, body, as: WorktreeRemoved.self, command: "worktrees", seconds: 180)
+        return try await fs(server, body, as: WorktreeQueued.self, command: "worktrees", seconds: 60)
     }
 
-    /// `git worktree prune`: git forgets the repo's worktrees whose folder is already gone
+    /// „Aufräumbare entfernen“: each checked and queued, never forced (missing ones: their repo is pruned); a refused
+    /// one comes back as a failed job on its row
+    @discardableResult
+    static func removeWorktrees(_ server: Server, paths: [String], deleteBranch: Bool) async throws -> WorktreesQueued {
+        try await fs(server, ["op": "bulk", "paths": paths, "deleteBranch": deleteBranch], as: WorktreesQueued.self,
+                     command: "worktrees", seconds: 120)
+    }
+
+    /// a failed removal again (the server checks again first); `path`: the job's (a prune job's: the repo)
+    static func retryRemoval(_ server: Server, path: String) async throws {
+        _ = try await fs(server, ["op": "retry", "path": path], as: WorktreeQueued.self, command: "worktrees", seconds: 60)
+    }
+
+    /// a failed removal off its row
+    static func dismissRemoval(_ server: Server, path: String) async throws {
+        _ = try await fs(server, ["op": "dismiss", "path": path], as: WorktreeQueued.self, command: "worktrees")
+    }
+
+    /// queues `git worktree prune`: git forgets the repo's worktrees whose folder is already gone
     static func pruneWorktrees(_ server: Server, repo: String) async throws {
-        struct R: Decodable { let ok: Bool? }
-        _ = try await fs(server, ["op": "prune", "repo": repo], as: R.self, command: "worktrees", seconds: 60)
+        _ = try await fs(server, ["op": "prune", "repo": repo], as: WorktreeQueued.self, command: "worktrees")
     }
 
     /// shows the folder in the Finder of the server (a Mac)
@@ -349,6 +410,15 @@ enum Worktrees {
         }
     }
 
+    /// how long a removal runs: „seit eben“, „seit 3 Min.“, „seit 1 Std. 4 Min.“ (the desktop app's `elapsed`)
+    static func since(_ startedAt: Double, now: Date = .now) -> String {
+        let s = Swift.max(0, now.timeIntervalSince1970 - startedAt / 1000)
+        let h = Int(s / 3600)
+        let m = Int(s.truncatingRemainder(dividingBy: 3600) / 60)
+        if h == 0 && m == 0 { return String(localized: "seit eben") }
+        return h > 0 ? String(localized: "seit \(h) Std. \(m) Min.") : String(localized: "seit \(m) Min.")
+    }
+
     /// "4,2 GB" – 1024 steps, one decimal below 100 (the desktop app's `bytes`)
     static func bytes(_ value: Double) -> String {
         let units = ["B", "KB", "MB", "GB", "TB", "PB"]
@@ -377,6 +447,8 @@ final class WorktreesStore {
     private(set) var errors: [UUID: String] = [:]
     /// `server|path` of rows an action runs on
     private(set) var busy: Set<String> = []
+    /// `server|path` → ms: removals just confirmed, shown as „wartet …“ until the server's list has their job
+    private(set) var pending: [String: Double] = [:]
 
     nonisolated static let tooOldCode = "not_allowed"
 
@@ -410,5 +482,35 @@ final class WorktreesStore {
     nonisolated static func message(_ error: Error) -> String {
         if let e = error as? HollrError, case let .server(message) = e { return message }
         return error.localizedDescription
+    }
+
+    /// a row's removal: the server's, or one just confirmed that the server hasn't listed yet
+    func job(_ server: Server, _ w: Worktree) -> WorktreeJobState? {
+        if let job = w.job { return job }
+        return pending[Self.key(server, w.path)].map { WorktreeJobState(phase: "queued", startedAt: $0) }
+    }
+
+    /// the removals running in the background on these machines (queued or removing, the just confirmed ones too)
+    /// and the bytes they free
+    func active(_ servers: [Server]) -> (count: Int, size: Double) {
+        var sizes: [String: Double] = [:]
+        for server in servers {
+            guard let scan = scans[server.id] else { continue }
+            for job in scan.jobs ?? [] where job.phase != "failed" { sizes[Self.key(server, job.path)] = job.size ?? 0 }
+            for w in scan.worktrees where pending[Self.key(server, w.path)] != nil { sizes[Self.key(server, w.path)] = w.size ?? 0 }
+        }
+        return (sizes.count, sizes.values.reduce(0, +))
+    }
+
+    /// Asks the server to remove in the background: the rows say „wartet …“ at once, the list then shows the jobs.
+    /// Returns the refusal (it changed since the sheet checked), if any.
+    func queue(_ server: Server, _ paths: [String], _ send: () async throws -> Void) async -> String? {
+        let now = Date().timeIntervalSince1970 * 1000
+        for path in paths { pending[Self.key(server, path)] = now }
+        var refusal: String?
+        do { try await send() } catch { refusal = Self.message(error) }
+        await load(server)
+        for path in paths { pending[Self.key(server, path)] = nil }
+        return refusal
     }
 }

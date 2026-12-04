@@ -405,6 +405,65 @@ def all_body():
     return (scope(None) + chips(counts=(65, 19)).replace('margin: 14px', 'margin: 0', 1) + sub_bulk
             + "".join(machine(m, i, "tendr" if i == 0 else None) for i, m in enumerate(MACHINE_DATA)))
 
+# ---------------------------------------------------------------- removal in the background (server jobs)
+
+def spinner(size=10, color="var(--color-status-working)"):
+    return (f'<span style="width: {size}px; height: {size}px; border-radius: 50%; box-sizing: border-box; flex: none; '
+            f'border: 2px solid color-mix(in srgb, {color} 25%, transparent); border-top-color: {color}"></span>')
+
+
+def running_banner(n=3, mb=6900):
+    return (f'<div style="display: grid; gap: 2px; margin-top: 10px; padding: 10px 14px; border-radius: var(--radius-lg); '
+            f'background: {wash("--color-status-working", 12)}">'
+            f'<div style="display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--color-status-working)">'
+            f'{spinner(13)}{n} werden entfernt …<span style="font-weight: 500; {MUTED}">· {gb(mb)} werden frei</span></div>'
+            f'<div style="padding-left: 21px; font-size: 12px; {DIM}">Läuft im Hintergrund auf dem Server weiter – auch wenn du die App schließt.</div></div>')
+
+
+def job_row(w, i, phase, since="", error=""):
+    branch, tool, mb, heavy, age, ps, path = w
+    if phase == "failed":
+        pill_ = W.spill("fehlgeschlagen", "--color-danger")
+        third = (f'<span style="display: flex; gap: 6px; color: var(--color-danger); {MONO}; font-size: 11.5px; line-height: 1.45">'
+                 f'<span style="flex: none; margin-top: 1px">{ic("alert", 12)}</span><span>{error}</span></span>')
+        acts = (f'<div style="display: flex; gap: 8px; margin-top: 4px">{btn("Erneut versuchen", "secondary", "refresh", True)}'
+                f'{btn("Verwerfen", "ghost", None, True)}</div>')
+        right = ""
+        bg = f"background: {wash('--color-danger', 6)}; box-shadow: inset 3px 0 0 var(--color-danger){', inset 0 1px 0 var(--color-border)' if i else ''};"
+        dim = ""
+    else:
+        removing = phase == "removing"
+        pill_ = (f'<span style="display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 7px; border-radius: var(--radius-pill); '
+                 f'background: {wash("--color-status-working" if removing else "--color-ink-muted", 15)}; '
+                 f'color: var({"--color-status-working" if removing else "--color-ink-muted"}); font-size: 11px; font-weight: 550; white-space: nowrap">'
+                 + (spinner(9) + "wird entfernt …" if removing else ic("clock", 11) + "wartet …") + '</span>')
+        bar = (f'<span style="display: block; position: relative; width: 120px; height: 3px; border-radius: 3px; background: var(--color-wash); overflow: hidden; margin-top: 3px">'
+               f'<span style="position: absolute; left: 30%; width: 28%; top: 0; bottom: 0; background: var(--color-status-working)"></span></span>') if removing else ""
+        third = f'<span style="{MONO}">{path}</span>{bar}'
+        acts = ""
+        right = f'<span style="font-size: 11.5px; {DIM}; white-space: nowrap">{since}</span>' if removing else ""
+        bg = SG.sep(i)
+        dim = "opacity: 0.6;"
+    return (f'<div style="display: flex; gap: 12px; padding: 10px 14px; {bg}">'
+            f'<div style="flex: 1; min-width: 0; display: grid; gap: 5px">'
+            f'<span style="{MONO}; font-size: 13.5px; font-weight: 550; {ELL}; {dim}">{branch}</span>'
+            f'<span style="display: flex; flex-wrap: wrap; gap: 4px 5px"><span style="{dim}">{W.tool_pill(tool)}</span>{pill_}</span>'
+            f'<span style="font-size: 11.5px; {DIM}; display: grid; gap: 2px; min-width: 0">{third}</span>{acts}</div>'
+            f'<div style="flex: none; display: grid; justify-items: end; align-content: start; gap: 7px; padding-top: 1px">'
+            f'<span style="{MONO}; font-size: 13px; font-weight: 600; white-space: nowrap; {dim}">{gb(mb)}</span>'
+            f'<span style="{dim}">{sizebar(mb, heavy)}</span>{right}</div></div>')
+
+
+def jobs_body():
+    name, _, _, rows, more = W.REPOS[0]
+    t = [w for w in rows if W.tidy(w[5])]
+    body = [job_row(t[0], 0, "removing", "seit 14 s"),
+            job_row(t[1], 1, "failed", error="git worktree remove: '…/tendr/3577' contains modified or untracked files, use --force to delete it"),
+            job_row(t[2], 2, "queued"), job_row(t[3], 3, "queued")]
+    head = rhead(name, len(t) + 4, sum(w[2] for w in t if "verwaist" not in w[5]) + 2150, 0, top=16)
+    return scope() + running_banner() + chips("tidy") + head + SG.group(body + [row(t[4], 4)])
+
+
 
 if __name__ == "__main__":
     SUB_ALL = '3 Rechner · 55,8 GB in 65 Worktrees · <span style="color: var(--color-success)">19 aufräumbar</span>'
@@ -419,5 +478,7 @@ if __name__ == "__main__":
         phone("Worktrees · Größen werden berechnet", scanning_body(), sub="31 Worktrees in 3 Repos · die Liste steht, die Größen folgen"),
         phone("Worktrees · Hollr zu alt", too_old(), sub=""),
         phone("Worktrees · Alle Rechner", all_body(), sub=SUB_ALL),
+        phone("Worktrees · Entfernen läuft im Hintergrund · fehlgeschlagen", jobs_body(),
+              sub=f'<span style="color: var(--color-success)">{TIDY_N} aufräumbar</span> · gemergt oder PR geschlossen, nichts ungespeichert, alles gepusht'),
         phone("Worktrees · MacBook-Pro16 · hell", list_body(), theme="hollr-next-light", sub=SUB),
     ], "Worktrees & Speicher · iPhone")

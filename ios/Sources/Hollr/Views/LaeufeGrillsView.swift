@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// „Läufe & Grills“ in the Spaces tab (desktop SandcastleList): the Sandcastle runs, grills and leftover sessions of
-/// every machine in one list – what waits for you on top, then the runs, then the grills (each with its finished ones
-/// folded into „Erledigt“), then the older sessions. The phone has no machine switcher: a chip row („Alle · p16 · wr“)
-/// narrows it to one machine. A tap opens the space like the Spaces list does.
+/// every machine in one calm list – what waits for you on top, then the runs, then the grills (each with its finished
+/// ones folded into „Erledigt“), then the older sessions, folded. The phone has no machine switcher: a chip row
+/// („Alle · p16 · wr“) narrows it to one machine. A tap opens the space like the Spaces list does. Nothing here can be
+/// hidden – the server tidies finished runs and grills away.
 struct LaeufeGrillsView: View {
     @Environment(ServerStore.self) private var store
     @Environment(HerdrStore.self) private var herdr
@@ -12,7 +13,6 @@ struct LaeufeGrillsView: View {
     @State private var runsDoneOpen = false
     @State private var grillsDoneOpen = false
     @State private var olderOpen = false
-    @State private var hideError: String?
 
     private var laeufe: LaeufeStore { LaeufeStore.shared }
 
@@ -27,40 +27,41 @@ struct LaeufeGrillsView: View {
         let withProject = LaeufeGrills.showsProject(by)
         let labels = machineShort(servers)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Gap.m) {
+            LazyVStack(alignment: .leading, spacing: Gap.s) {
                 if servers.count > 1 { chips(servers) }
                 if kinds.isEmpty {
                     empty(only)
                 } else {
-                    let row = { (e: HollrEntry) in
-                        EntryRow(entry: e, title: laeufe.title(e, servers: reachable), withProject: withProject,
+                    let row = { (e: HollrEntry, mark: Bool) in
+                        EntryRow(entry: e, title: laeufe.title(e, servers: reachable), withProject: withProject, mark: mark,
                                  machine: servers.count > 1 && only == nil ? labels[e.server] : nil,
-                                 machineTone: tone(e.server))
+                                 offline: herdr.errors[e.server] != nil)
                     }
                     if !kinds.waiting.isEmpty {
-                        header(String(localized: "Wartet auf dich"), count: kinds.waiting.count) {
-                            Circle().fill(Theme.warn).frame(width: 7, height: 7)
-                        }
-                        card(kinds.waiting.map { link($0, row($0)) })
+                        header(String(localized: "Wartet auf dich"), count: kinds.waiting.count, waiting: true)
+                        card(kinds.waiting.map { link($0, row($0, true)) })
                     }
                     if !kinds.runs.isEmpty || !kinds.runsDone.isEmpty {
-                        header(String(localized: "Läufe"), count: kinds.runs.count) { KindBadge(kind: .run, size: 16) }
-                        card(kinds.runs.map { link($0, row($0)) },
-                             fold: kinds.runsDone.isEmpty ? nil : (title: String(localized: "Erledigt"), count: kinds.runsDone.count, open: $runsDoneOpen),
-                             folded: kinds.runsDone.map { link($0, row($0)) })
+                        header(String(localized: "Läufe"), count: kinds.runs.count,
+                               right: running(kinds.runs.filter { $0.section == .active }.count))
+                        card(kinds.runs.map { link($0, row($0, false)) },
+                             fold: kinds.runsDone.isEmpty ? nil : (count: kinds.runsDone.count, open: $runsDoneOpen),
+                             folded: kinds.runsDone.map { link($0, row($0, false)) })
                     }
                     if !kinds.grills.isEmpty || !kinds.grillsDone.isEmpty {
-                        header(String(localized: "Grills"), count: kinds.grills.count) { KindBadge(kind: .grill, size: 16) }
-                        card(kinds.grills.map { link($0, row($0)) },
-                             fold: kinds.grillsDone.isEmpty ? nil : (title: String(localized: "Erledigt"), count: kinds.grillsDone.count, open: $grillsDoneOpen),
-                             folded: kinds.grillsDone.map { link($0, row($0)) })
+                        header(String(localized: "Grills"), count: kinds.grills.count, right: running(kinds.grills.count))
+                        card(kinds.grills.map { link($0, row($0, false)) },
+                             fold: kinds.grillsDone.isEmpty ? nil : (count: kinds.grillsDone.count, open: $grillsDoneOpen),
+                             folded: kinds.grillsDone.map { link($0, row($0, false)) })
                     }
                     if !kinds.older.isEmpty {
-                        header(String(localized: "Ältere Sitzungen"), count: kinds.older.count) {
-                            Circle().fill(Theme.dim).frame(width: 7, height: 7)
+                        olderHeader(count: kinds.older.count)
+                        if olderOpen {
+                            card(kinds.older.map { e in
+                                link(e, OlderRow(name: e.name, machine: servers.count > 1 && only == nil ? labels[e.server] : nil,
+                                                 offline: herdr.errors[e.server] != nil))
+                            })
                         }
-                        card([], fold: (title: String(localized: "Ältere Sitzungen"), count: kinds.older.count, open: $olderOpen),
-                             folded: kinds.older.map { link($0, row($0)) }, foldIcon: nil)
                     }
                 }
             }
@@ -78,14 +79,11 @@ struct LaeufeGrillsView: View {
                 try? await Task.sleep(for: .seconds(15))
             }
         }
-        .alert("Fehler", isPresented: Binding(get: { hideError != nil }, set: { if !$0 { hideError = nil } })) {
-            Button("OK") { hideError = nil }
-        } message: { Text(hideError ?? "") }
     }
 
     private var reachable: [Server] { store.servers.filter { herdr.errors[$0.id] == nil } }
 
-    /// the machine pill: its name, or – when long – its avatar label (p16)
+    /// the machine as dim text: its name, or – when long – its avatar label (p16)
     private func machineShort(_ servers: [Server]) -> [UUID: String] {
         let labels = LaeufeGrills.machineLabels(servers.map(\.label))
         var out: [UUID: String] = [:]
@@ -93,10 +91,9 @@ struct LaeufeGrillsView: View {
         return out
     }
 
-    /// dot red when unreachable, green once its spaces loaded, grey while connecting
-    private func tone(_ id: UUID) -> Color {
-        if herdr.errors[id] != nil { return Theme.red }
-        return herdr.spaces[id] == nil ? Theme.dim : Theme.live
+    /// „1 läuft“ / „3 laufen“ at the right of a heading
+    private func running(_ n: Int) -> String? {
+        n == 0 ? nil : n == 1 ? String(localized: "1 läuft") : String(localized: "\(n) laufen")
     }
 
     // MARK: parts
@@ -129,20 +126,41 @@ struct LaeufeGrillsView: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func header<Lead: View>(_ title: String, count: Int, @ViewBuilder lead: () -> Lead) -> some View {
+    /// WARTET AUF DICH 1 · LÄUFE 2 … 1 läuft – plain, an orange dot only for what waits
+    private func header(_ title: String, count: Int, waiting: Bool = false, right: String? = nil) -> some View {
         HStack(spacing: 6) {
-            lead()
+            if waiting { Circle().fill(Theme.warn).frame(width: 6, height: 6) }
             Text(title.uppercased()).font(Typo.xs.weight(.semibold)).tracking(0.6).foregroundStyle(Theme.muted)
             Text(verbatim: "\(count)").font(Typo.xs.monospacedDigit()).foregroundStyle(Theme.dim)
+            Spacer(minLength: Gap.s)
+            if let right { Text(right).font(Typo.xs).foregroundStyle(Theme.dim) }
         }
-        .padding(.top, Gap.s)
+        .padding(.top, Gap.m)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
-    /// rows on one card, hairlines between; `fold` a folded group at its end („Erledigt 6 ›“)
-    private func card(_ rows: [AnyView], fold: (title: String, count: Int, open: Binding<Bool>)? = nil,
-                      folded: [AnyView] = [], foldIcon: HIcon? = .check) -> some View {
+    /// „ÄLTERE SITZUNGEN 6 ›“ – folded by default
+    private func olderHeader(count: Int) -> some View {
+        Button { withAnimation(.easeOut(duration: 0.15)) { olderOpen.toggle() } } label: {
+            HStack(spacing: 6) {
+                Text(String(localized: "Ältere Sitzungen").uppercased()).font(Typo.xs.weight(.semibold)).tracking(0.6)
+                    .foregroundStyle(Theme.muted)
+                Text(verbatim: "\(count)").font(Typo.xs.monospacedDigit()).foregroundStyle(Theme.dim)
+                Spacer(minLength: Gap.s)
+                IconView(olderOpen ? .chevronDown : .chevronRight, size: 11).foregroundStyle(Theme.dim)
+            }
+            .padding(.top, Gap.m)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: "\(String(localized: "Ältere Sitzungen")): \(count)"))
+        .accessibilityAddTraits([.isHeader])
+        .accessibilityValue(olderOpen ? String(localized: "aufgeklappt") : String(localized: "zugeklappt"))
+    }
+
+    /// rows on one card, hairlines between; `fold` the finished ones at its end („Erledigt 6 ›“)
+    private func card(_ rows: [AnyView], fold: (count: Int, open: Binding<Bool>)? = nil, folded: [AnyView] = []) -> some View {
         VStack(spacing: 0) {
             ForEach(rows.indices, id: \.self) { i in
                 if i > 0 { Divider().overlay(Theme.border) }
@@ -152,19 +170,18 @@ struct LaeufeGrillsView: View {
                 if !rows.isEmpty { Divider().overlay(Theme.border) }
                 Button { withAnimation(.easeOut(duration: 0.15)) { fold.open.wrappedValue.toggle() } } label: {
                     HStack(spacing: Gap.s) {
-                        if let foldIcon { IconView(foldIcon, size: 13).foregroundStyle(Theme.green) }
-                        Text(fold.title).font(Typo.md).foregroundStyle(Theme.muted)
-                        Spacer(minLength: Gap.s)
+                        Text("Erledigt").font(Typo.note).foregroundStyle(Theme.muted)
                         Text(verbatim: "\(fold.count)").font(Typo.sm.monospacedDigit()).foregroundStyle(Theme.dim)
-                        IconView(fold.open.wrappedValue ? .chevronDown : .chevronRight, size: 12).foregroundStyle(Theme.dim)
+                        Spacer(minLength: Gap.s)
+                        IconView(fold.open.wrappedValue ? .chevronDown : .chevronRight, size: 11).foregroundStyle(Theme.dim)
                     }
                     .padding(.horizontal, 14)
-                    .frame(minHeight: 48)
+                    .frame(minHeight: 40)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: "\(fold.title): \(fold.count)"))
-                .accessibilityAddTraits(fold.open.wrappedValue ? .isSelected : [])
+                .accessibilityLabel(Text(verbatim: "\(String(localized: "Erledigt")): \(fold.count)"))
+                .accessibilityValue(fold.open.wrappedValue ? String(localized: "aufgeklappt") : String(localized: "zugeklappt"))
                 if fold.open.wrappedValue {
                     ForEach(folded.indices, id: \.self) { i in
                         Divider().overlay(Theme.border)
@@ -177,8 +194,8 @@ struct LaeufeGrillsView: View {
         .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
     }
 
-    /// a tap opens the space (a finished run: its worktree), like the Spaces list
-    private func link(_ e: HollrEntry, _ row: EntryRow) -> AnyView {
+    /// a tap opens the space (a finished run: its worktree), like the Spaces list; a long press its pull request
+    private func link<Row: View>(_ e: HollrEntry, _ row: Row) -> AnyView {
         guard let server = store.servers.first(where: { $0.id == e.server }) else { return AnyView(row) }
         return AnyView(
             NavigationLink(value: SpaceRoute(server: server, space: e.opens)) { row }
@@ -187,20 +204,8 @@ struct LaeufeGrillsView: View {
                     if let pr = e.pr, let url = URL(string: pr.url) {
                         Link(destination: url) { Label(String(localized: "Pull Request #\(pr.n) öffnen"), icon: .external) }
                     }
-                    Button { hide(server, e) } label: { Label("Verstecken", icon: .eyeSlash) }
                 }
         )
-    }
-
-    /// „Verstecken“ – every space of the entry; they keep running
-    private func hide(_ server: Server, _ e: HollrEntry) {
-        Task {
-            do {
-                for space in e.spaces where !space.isHidden { try await herdr.setHidden(server, ws: space.id, hidden: true) }
-            } catch {
-                hideError = error.localizedDescription
-            }
-        }
     }
 
     private func empty(_ only: Server?) -> some View {
@@ -224,15 +229,15 @@ struct LaeufeGrillsView: View {
     }
 }
 
-/// castle on blue for a run (dim for a leftover session), flame on orange for a grill
+/// castle on blue for a run (dim for a leftover session), flame on orange for a grill – only where both kinds mix
 struct KindBadge: View {
     let kind: HollrEntry.Kind
-    var size: CGFloat = 22
+    var size: CGFloat = 16
 
     var body: some View {
         let tint = kind == .grill ? Theme.orange : kind == .run ? Theme.blue : Theme.dim
         Image(systemName: kind == .grill ? "flame.fill" : "building.columns.fill")
-            .font(.system(size: size * 0.55, weight: .semibold))
+            .font(.system(size: size * 0.6, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
             .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
@@ -240,124 +245,131 @@ struct KindBadge: View {
     }
 }
 
-/// One run, grill or session: badge, what it is about, the state pill; chips (PR, ticket, issue) and the machine;
-/// while it goes its progress – a grill's seven steps, a run's bar.
+/// One run or grill: what it is about and its state; below – only when there is something – its progress (a grill's
+/// seven steps, a run's bar) with round / step, PR, ticket and issue in one dim line, the machine at the right.
 private struct EntryRow: View {
     let entry: HollrEntry
     let title: EntryTitle
     let withProject: Bool
-    /// the machine pill, nil with one machine or a machine filter
+    /// the kind badge – only in „Wartet auf dich“, where runs and grills mix
+    let mark: Bool
+    /// the machine, nil with one machine or a machine filter
     let machine: String?
-    let machineTone: Color
+    let offline: Bool
 
     var body: some View {
         let going = LaeufeGrills.isGoing(entry)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: Gap.s) {
-                KindBadge(kind: entry.kind)
-                summary(going: going)
-                Spacer(minLength: Gap.xs)
-                if let pill = LaeufeGrills.pill(entry) { StatePill(text: pill.text, tone: pill.tone) }
-            }
+        let text = LaeufeGrills.titleText(entry, title)
+        let progress = LaeufeGrills.progress(entry)
+        let meta = ([progress?.text ?? ""] + LaeufeGrills.meta(title, title: text)).filter { !$0.isEmpty }
+        let second = progress != nil || !meta.isEmpty
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                chips
+                if mark { KindBadge(kind: entry.kind) }
+                headline(text, going: going)
                 Spacer(minLength: Gap.xs)
-                if let machine {
-                    HStack(spacing: 4) {
-                        Circle().fill(machineTone).frame(width: 6, height: 6)
-                        Text(verbatim: machine).font(Typo.xs.weight(.medium)).foregroundStyle(Theme.muted)
-                    }
-                    .padding(.horizontal, 7)
-                    .frame(height: 20)
-                    .background(Theme.washSoft, in: Capsule())
-                }
+                if !second, let machine { MachineText(label: machine, offline: offline) }
+                if let state = LaeufeGrills.state(entry) { StateText(text: state.text, tone: state.tone) }
             }
-            .padding(.leading, 30)
-            if let progress = LaeufeGrills.progress(entry) {
-                HStack(spacing: Gap.s) {
-                    if let ticks = progress.ticks {
+            if second {
+                HStack(spacing: 6) {
+                    if let ticks = progress?.ticks {
                         StepTicks(step: ticks)
-                    } else if let fraction = progress.fraction {
-                        ProgressMeter(value: max(0.04, fraction), width: 80, height: 4, color: Theme.work)
+                    } else if let fraction = progress?.fraction {
+                        ProgressMeter(value: max(0.04, fraction), width: 42, height: 3, color: Theme.work)
                     }
-                    Text(progress.text).font(Typo.sm).foregroundStyle(Theme.dim).lineLimit(1)
+                    metaLine(meta)
+                    Spacer(minLength: Gap.xs)
+                    if let machine { MachineText(label: machine, offline: offline) }
                 }
-                .padding(.leading, 30)
+                .padding(.leading, mark ? 22 : 0)
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.vertical, 10)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 
-    private func summary(going: Bool) -> some View {
-        let text = title.summary.isEmpty ? (entry.kind == .grill ? String(localized: "Grill") : entry.name) : title.summary
+    private func headline(_ text: String, going: Bool) -> some View {
         let project = withProject && entry.section != .older ? entry.project : nil
-        return HStack(spacing: 4) {
-            if let project { Text(verbatim: "\(project) ·").foregroundStyle(Theme.dim) }
-            Text(verbatim: text).foregroundStyle(going ? Theme.fg : Theme.muted)
-        }
-        .font(Typo.md.weight(.semibold))
-        .lineLimit(1)
+        return (Text(verbatim: project.map { "\($0) · " } ?? "").foregroundColor(Theme.dim)
+            + Text(verbatim: text).foregroundColor(going ? Theme.fg : Theme.muted))
+            .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 
-    @ViewBuilder private var chips: some View {
-        if let pr = title.pr {
-            HStack(spacing: 3) {
-                IconView(.branch, size: 10)
-                Text(verbatim: "\(pr)").font(Typo.monoXS.weight(.semibold))
-            }
-            .foregroundStyle(Theme.fg)
-            .modifier(ChipFrame())
+    /// „Runde 2 · #3772 · TENDR-1113 +1 · #3278“ – PR, keys and issues in mono
+    private func metaLine(_ parts: [String]) -> some View {
+        var line = Text(verbatim: "")
+        for (i, part) in parts.enumerated() {
+            if i > 0 { line = line + Text(verbatim: " · ") }
+            let mono = part.hasPrefix("#") || part.first.map { $0.isUppercase && part.contains("-") && part.contains(where: \.isNumber) } == true
+            line = line + Text(verbatim: part).font(mono ? Typo.monoXS : Typo.sm)
         }
-        if let key = title.keys.first {
-            Text(verbatim: key).font(Typo.monoXS).foregroundStyle(Theme.muted).modifier(ChipFrame())
-        }
-        if title.keys.count > 1 {
-            Text(verbatim: "+\(title.keys.count - 1)").font(Typo.xs).foregroundStyle(Theme.dim)
-        }
-        if let issue = title.issues.first {
-            Text(verbatim: title.issues.count > 1 ? "#\(issue) +\(title.issues.count - 1)" : "#\(issue)")
-                .font(Typo.xs).foregroundStyle(Theme.dim)
-        }
+        return line
+            .font(Typo.sm)
+            .foregroundStyle(Theme.dim)
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 }
 
-private struct ChipFrame: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, 5)
-            .frame(height: 18)
-            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+/// A leftover Sandcastle session: one compact dim line, the machine beside it.
+private struct OlderRow: View {
+    let name: String
+    let machine: String?
+    let offline: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(verbatim: name).font(.system(size: 12.5)).foregroundStyle(Theme.dim).lineLimit(1)
+            Spacer(minLength: Gap.xs)
+            if let machine { MachineText(label: machine, offline: offline) }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// „wartet“, „3/5“, „gemergt“ … – a dot while it waits or works
-private struct StatePill: View {
+/// the machine as dim text; red when unreachable
+private struct MachineText: View {
+    let label: String
+    let offline: Bool
+
+    var body: some View {
+        Text(verbatim: label)
+            .font(Typo.xs)
+            .foregroundStyle(offline ? Theme.red : Theme.dim)
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
+/// „wartet“ orange, „3/5“ purple – each with a dot; „PR offen“ muted; finished ones dim. No pill.
+private struct StateText: View {
     let text: String
-    let tone: LaeufeGrills.PillTone
+    let tone: LaeufeGrills.StateTone
 
-    private var tint: Color? {
+    private var color: Color {
         switch tone {
         case .waiting: return Theme.warn
         case .working: return Theme.work
-        case .result: return Theme.accent
-        case .success: return Theme.green
-        case .dim: return nil
+        case .quiet: return Theme.muted
+        case .dim: return Theme.dim
         }
     }
 
     var body: some View {
-        let tint = self.tint
         HStack(spacing: 4) {
-            if tone == .waiting || tone == .working { Circle().fill(tint ?? Theme.muted).frame(width: 5, height: 5) }
-            Text(verbatim: text).font(Typo.xs.weight(.semibold)).lineLimit(1)
+            if tone == .waiting || tone == .working { Circle().fill(color).frame(width: 6, height: 6) }
+            Text(verbatim: text).font(Typo.xs.weight(tone == .dim ? .regular : .semibold)).lineLimit(1)
         }
-        .foregroundStyle(tint ?? Theme.muted)
-        .padding(.horizontal, 8)
-        .frame(height: Metric.pill)
-        .background(tint?.opacity(0.14) ?? Theme.washSoft, in: Capsule())
+        .foregroundStyle(color)
+        .fixedSize()
     }
 }
 
@@ -366,11 +378,11 @@ private struct StepTicks: View {
     let step: Int
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 2) {
             ForEach(0..<7, id: \.self) { i in
                 Capsule()
                     .fill(i < step - 1 ? Theme.work : i == step - 1 ? Theme.work.opacity(0.5) : Theme.wash(0.1))
-                    .frame(width: 9, height: 4)
+                    .frame(width: 5, height: 3)
             }
         }
         .accessibilityElement()

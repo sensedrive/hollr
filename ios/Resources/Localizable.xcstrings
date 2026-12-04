@@ -1,6 +1,86 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "wird entfernt …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "removing …"
+          }
+        }
+      }
+    },
+    "wartet …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "waiting …"
+          }
+        }
+      }
+    },
+    "fehlgeschlagen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "failed"
+          }
+        }
+      }
+    },
+    "Entfernen fehlgeschlagen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removal failed"
+          }
+        }
+      }
+    },
+    "1 wird entfernt …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 being removed …"
+          }
+        }
+      }
+    },
+    "%lld werden entfernt …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld being removed …"
+          }
+        }
+      }
+    },
+    "%@ werden frei": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ will be freed"
+          }
+        }
+      }
+    },
+    "Läuft im Hintergrund auf dem Server weiter – auch wenn du die App schließt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeps running in the background on the server – even if you close the app."
+          }
+        }
+      }
+    },
     "%lld Worktrees in %lld Repos · von %@": {
       "localizations": {
         "en": {
@@ -501,16 +581,6 @@
         }
       }
     },
-    "Worktree entfernt": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Worktree removed"
-          }
-        }
-      }
-    },
     "Worktrees belegen %@": {
       "localizations": {
         "en": {
@@ -597,16 +667,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld can go · merged or PR closed, nothing unsaved, all pushed, open in no space"
-          }
-        }
-      }
-    },
-    "%lld blieben stehen": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld stayed"
           }
         }
       }
@@ -2777,12 +2837,32 @@
         }
       }
     },
-    "offen": {
+    "PR offen": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "open"
+            "value": "PR open"
+          }
+        }
+      }
+    },
+    "PR %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR %@"
+          }
+        }
+      }
+    },
+    "1 läuft": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 running"
           }
         }
       }
@@ -2817,12 +2897,32 @@
         }
       }
     },
-    "Schritt %lld · %@": {
+    "%lld laufen": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Step %1$lld · %2$@"
+            "value": "%lld running"
+          }
+        }
+      }
+    },
+    "aufgeklappt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "expanded"
+          }
+        }
+      }
+    },
+    "zugeklappt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "collapsed"
           }
         }
       }

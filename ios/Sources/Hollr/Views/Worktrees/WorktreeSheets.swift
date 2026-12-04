@@ -3,16 +3,16 @@ import SwiftUI
 /// „Worktree entfernen?“ – asks the server first what would be lost (checked live: unsaved files, commits that exist
 /// only here). Nothing lost: one button (`git worktree remove`). Losses: they are listed, the button says „Mit Verlust
 /// entfernen …“ and a second confirmation names them again – only that one sends `force`. Can't go at all (a space
-/// works in it, locked, folder gone): the reason, no button.
+/// works in it, locked, folder gone): the reason, no button. Confirming closes it at once: the server removes in the
+/// background and the row shows it.
 struct RemoveWorktreeSheet: View {
     let server: Server
     let worktree: Worktree
-    /// removed; the server's note (e.g. a branch that stayed)
-    let onRemoved: (String?) -> Void
+    /// confirmed: (delete the branch, force – the losses were confirmed twice)
+    let onConfirm: (_ deleteBranch: Bool, _ force: Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var info: WorktreeCheck?
     @State private var error: String?
-    @State private var busy = false
     @State private var deleteBranch = false
     @State private var confirmForce = false
 
@@ -21,8 +21,7 @@ struct RemoveWorktreeSheet: View {
     private var heavyDirs: [HeavyDir] { info?.heavy ?? worktree.heavy ?? [] }
 
     var body: some View {
-        DialogScaffold(icon: .trash, tone: .danger, title: String(localized: "Worktree entfernen?"),
-                       onClose: busy ? nil : { dismiss() }) {
+        DialogScaffold(icon: .trash, tone: .danger, title: String(localized: "Worktree entfernen?"), onClose: { dismiss() }) {
             Text(verbatim: [worktree.branch ?? worktree.folderName, worktree.repoName].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(Typo.monoSmall)
                 .foregroundStyle(Theme.muted)
@@ -37,10 +36,9 @@ struct RemoveWorktreeSheet: View {
             footer
         }
         .dialogSheet()
-        .interactiveDismissDisabled(busy)
         .task { await check() }
         .alert("Arbeit endgültig verwerfen?", isPresented: $confirmForce) {
-            Button("Endgültig entfernen", role: .destructive) { Task { await remove(force: true) } }
+            Button("Endgültig entfernen", role: .destructive) { confirm(force: true) }
             Button("Abbrechen", role: .cancel) {}
         } message: {
             Text(lossSummary)
@@ -75,7 +73,6 @@ struct RemoveWorktreeSheet: View {
                     }
                     .padding(.vertical, 10).padding(.horizontal, 14)
                     .background(Theme.raised, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
-                    .disabled(busy)
                 }
             }
         } else if error == nil {
@@ -87,20 +84,14 @@ struct RemoveWorktreeSheet: View {
         VStack(spacing: Gap.s) {
             if let info, info.blocked == nil {
                 Button {
-                    if lossy { confirmForce = true } else { Task { await remove(force: false) } }
+                    if lossy { confirmForce = true } else { confirm(force: false) }
                 } label: {
-                    if busy {
-                        Spinner(color: .white, size: 16)
-                    } else {
-                        Label(lossy ? String(localized: "Mit Verlust entfernen …") : String(localized: "Entfernen"), icon: .trash)
-                    }
+                    Label(lossy ? String(localized: "Mit Verlust entfernen …") : String(localized: "Entfernen"), icon: .trash)
                 }
                 .buttonStyle(WorktreeSolidButtonStyle(color: Theme.red))
-                .disabled(busy)
             }
             Button(info?.blocked == nil ? String(localized: "Abbrechen") : String(localized: "Schließen")) { dismiss() }
                 .buttonStyle(.hollr(.secondary, fullWidth: true))
-                .disabled(busy)
             Text(verbatim: lossy ? "git worktree remove --force" : "git worktree remove")
                 .font(Typo.monoXS)
                 .foregroundStyle(Theme.dim)
@@ -185,20 +176,10 @@ struct RemoveWorktreeSheet: View {
     }
 
     /// `force` only from the second confirmation (`confirmForce`), never otherwise
-    private func remove(force: Bool) async {
+    private func confirm(force: Bool) {
         guard let info, info.blocked == nil else { return }
-        busy = true
-        error = nil
-        do {
-            let r = try await HollrClient.removeWorktree(server, path: worktree.path,
-                                                         deleteBranch: deleteBranch && info.branchDeletable, force: force && info.lossy)
-            onRemoved(r.note)
-            busy = false
-            dismiss()
-        } catch {
-            self.error = WorktreesStore.message(error)
-            busy = false
-        }
+        onConfirm(deleteBranch && info.branchDeletable, force && info.lossy)
+        dismiss()
     }
 }
 
@@ -212,28 +193,22 @@ struct BulkRemoveItem: Identifiable {
 }
 
 /// „Aufräumbare entfernen“: one confirmation that lists every worktree it would remove (why each is aufräumbar, its size,
-/// the machine under „Alle“). Then one by one: `git worktree remove` – the server checks each again and refuses one that
-/// got work meanwhile (never forced here) – and `git worktree prune` once per repo for folders already gone.
+/// the machine under „Alle“). Confirming closes it at once: the server checks each again – one that got work meanwhile
+/// is refused and shows so on its row, never forced – and removes them in the background, `git worktree prune` once per
+/// repo for folders already gone.
 struct BulkRemoveSheet: View {
     let items: [BulkRemoveItem]
+    /// confirmed: delete their branches too
+    let onConfirm: (_ deleteBranches: Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var deleteBranches = true
-    @State private var running = false
-    @State private var finished = false
-    @State private var status: [String: Status] = [:]
-
-    enum Status: Equatable {
-        case busy, ok
-        case failed(String)
-    }
 
     private var total: Double { items.reduce(0) { $0 + ($1.worktree.missing ? 0 : ($1.worktree.size ?? 0)) } }
-    private var failed: Int { status.values.filter { if case .failed = $0 { return true } else { return false } }.count }
 
     var body: some View {
         DialogScaffold(icon: .trash, title: items.count == 1 ? String(localized: "1 aufräumbaren Worktree entfernen?")
                                                              : String(localized: "\(items.count) aufräumbare Worktrees entfernen?"),
-                       onClose: running ? nil : { dismiss() }) {
+                       onClose: { dismiss() }) {
             Text("Alle sind gemergt oder ihr PR ist geschlossen, nichts ist ungespeichert oder ungepusht, keiner ist in einem Space offen. Hollr prüft das vor jedem einzelnen noch einmal.")
                 .foregroundStyle(Theme.muted)
             Rows {
@@ -253,64 +228,39 @@ struct BulkRemoveSheet: View {
             }
             .padding(.vertical, 10).padding(.horizontal, 14)
             .background(Theme.raised, in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
-            .disabled(running || finished)
         } footer: {
             VStack(spacing: Gap.s) {
-                if finished {
-                    Text(failed > 0 ? String(localized: "\(failed) blieben stehen") : String(localized: "Fertig"))
-                        .font(Typo.note)
-                        .foregroundStyle(failed > 0 ? Theme.red : Theme.green)
-                    Button("Schließen") { dismiss() }
-                        .buttonStyle(.hollr(.primary, fullWidth: true))
-                } else {
-                    Button { Task { await run() } } label: {
-                        if running {
-                            Spinner(color: Theme.onAccent, size: 16)
-                        } else {
-                            Label(String(localized: "\(items.count) entfernen"), icon: .trash)
-                        }
-                    }
-                    .buttonStyle(.hollr(.primary, fullWidth: true))
-                    .disabled(running || items.isEmpty)
-                    Button("Abbrechen") { dismiss() }
-                        .buttonStyle(.hollr(.secondary, fullWidth: true))
-                        .disabled(running)
+                Button {
+                    onConfirm(deleteBranches)
+                    dismiss()
+                } label: {
+                    Label(String(localized: "\(items.count) entfernen"), icon: .trash)
                 }
+                .buttonStyle(.hollr(.primary, fullWidth: true))
+                .disabled(items.isEmpty)
+                Button("Abbrechen") { dismiss() }
+                    .buttonStyle(.hollr(.secondary, fullWidth: true))
                 Text(verbatim: "git worktree remove · git worktree prune").font(Typo.monoXS).foregroundStyle(Theme.dim)
             }
             .frame(maxWidth: .infinity)
         }
         .dialogSheet()
-        .interactiveDismissDisabled(running)
     }
 
     private func line(_ item: BulkRemoveItem) -> some View {
         let w = item.worktree
-        let state = status[item.id]
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 10) {
-                Group {
-                    switch state {
-                    case .busy?: Spinner(color: Theme.accent, size: 13)
-                    case .failed?: IconView(.x, size: 13).foregroundStyle(Theme.red)
-                    default: IconView(.check, size: 13).foregroundStyle(Theme.green)
-                    }
-                }
-                .frame(width: 16)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: w.branch ?? w.folderName).font(Typo.monoSmall).foregroundStyle(Theme.fg)
-                        .lineLimit(1).truncationMode(.middle)
-                    Text(verbatim: [item.machine, w.repoName, why(w)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(Typo.xs).foregroundStyle(Theme.dim).lineLimit(1)
-                }
-                Spacer(minLength: Gap.s)
-                Text(verbatim: w.missing ? "—" : w.size.map(Worktrees.bytes) ?? "…")
-                    .font(Typo.monoSmall.weight(.semibold))
-                    .foregroundStyle(Theme.fg)
+        return HStack(spacing: 10) {
+            IconView(.check, size: 13).foregroundStyle(Theme.green).frame(width: 16)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: w.branch ?? w.folderName).font(Typo.monoSmall).foregroundStyle(Theme.fg)
+                    .lineLimit(1).truncationMode(.middle)
+                Text(verbatim: [item.machine, w.repoName, why(w)].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(Typo.xs).foregroundStyle(Theme.dim).lineLimit(1)
             }
-            if case let .failed(message)? = state {
-                Text(message).font(Typo.xs).foregroundStyle(Theme.red).padding(.leading, 26)
-            }
+            Spacer(minLength: Gap.s)
+            Text(verbatim: w.missing ? "—" : w.size.map(Worktrees.bytes) ?? "…")
+                .font(Typo.monoSmall.weight(.semibold))
+                .foregroundStyle(Theme.fg)
         }
         .padding(.vertical, 7).padding(.horizontal, Gap.m)
     }
@@ -319,30 +269,5 @@ struct BulkRemoveSheet: View {
         if w.missing { return String(localized: "Ordner fehlt – nur git-Eintrag") }
         if w.pr?.state == "closed" { return String(localized: "PR geschlossen") }
         return String(localized: "gemergt")
-    }
-
-    private func run() async {
-        running = true
-        var pruned = Set<String>()
-        for item in items {
-            status[item.id] = .busy
-            do {
-                if item.worktree.missing {
-                    // one prune forgets every gone folder of the repo
-                    let repo = WorktreesStore.key(item.server, item.worktree.repo)
-                    if !pruned.contains(repo) { try await HollrClient.pruneWorktrees(item.server, repo: item.worktree.repo) }
-                    pruned.insert(repo)
-                } else {
-                    _ = try await HollrClient.removeWorktree(item.server, path: item.worktree.path,
-                                                             deleteBranch: deleteBranches && item.worktree.branch != nil, force: false)
-                }
-                status[item.id] = .ok
-            } catch {
-                status[item.id] = .failed(WorktreesStore.message(error))
-            }
-        }
-        running = false
-        finished = true
-        if failed == 0 { dismiss() }
     }
 }
