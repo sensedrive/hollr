@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 121,
+    version: "0.68.0",
+    date: "04.12.2026",
+    items: [
+      { icon: "🔥", text: "Grills, die ein Agent nach mehreren Tickets benennt („Auto-Grill TENDR-1122 + TENDR-1123 …“), stehen unter Läufe & Grills statt bei deinen Spaces. Braucht Hollr 0.68 auf dem Server." },
+      { icon: "📱", text: "iPhone: Aufräumen mit allen Reitern – Worktrees, Docker, Caches (auch Mole), Git, Prozesse und Build-Ordner, wie am Desktop." },
+    ],
+  },
+  {
     build: 120,
     version: "0.67.0",
     date: "04.12.2026",

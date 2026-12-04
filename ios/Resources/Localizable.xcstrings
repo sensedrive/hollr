@@ -16998,6 +16998,26 @@
           }
         }
       }
+    },
+    "Aufräumen (Mehr): Reiter Worktrees, Docker, Caches (auch Mole), Git und Prozesse je Rechner, dazu „Build-Ordner …“ an Worktrees – wie am Desktop, alles nur auf Tippen und im Hintergrund. Braucht Hollr 0.67 auf dem Server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean-up (More): tabs Worktrees, Docker, Caches (Mole too), Git and Processes per machine, plus “Build folders …” on worktrees – as on the desktop, only on tap and in the background. Needs Hollr 0.67 on the server."
+          }
+        }
+      }
+    },
+    "Grills, die ein Agent nach mehreren Tickets benennt, stehen unter Läufe & Grills statt bei deinen Spaces. Braucht Hollr 0.68 auf dem Server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grills an agent names after several tickets show under Runs & Grills instead of among your spaces. Needs Hollr 0.68 on the server."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

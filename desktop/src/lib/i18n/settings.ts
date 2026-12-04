@@ -199,6 +199,10 @@ export default {
     "Runs & Grills calmer: one line per entry, colour only where something waits or runs; Sandcastle entries can no longer be hidden. In the run plan a track is „free“ again after its run.",
   "Optisch nachgebessert: Update-Hinweis, schmale Fenster, Inbox wenn eine Maschine nicht erreichbar ist.":
     "Visual touch-ups: update notice, narrow windows, Inbox when a machine is unreachable.",
+  "Grills, die ein Agent nach mehreren Tickets benennt („Auto-Grill TENDR-1122 + TENDR-1123 …“), stehen unter Läufe & Grills statt bei deinen Spaces. Braucht Hollr 0.68 auf dem Server.":
+    "Grills an agent names after several tickets (“Auto-Grill TENDR-1122 + TENDR-1123 …”) show under Runs & Grills instead of among your spaces. Needs Hollr 0.68 on the server.",
+  "iPhone: Aufräumen mit allen Reitern – Worktrees, Docker, Caches (auch Mole), Git, Prozesse und Build-Ordner, wie am Desktop.":
+    "iPhone: Clean-up with all tabs – Worktrees, Docker, Caches (Mole too), Git, Processes and build folders, as on the desktop.",
   "Diktat: Die Mikrofon-Freigabe wird vor der Aufnahme geprüft – fehlt sie, fragt macOS sofort bzw. die Meldung kommt, bevor du sprichst, nicht erst danach.":
     "Dictation: the microphone permission is checked before recording – if it's missing, macOS asks right away or the message comes before you speak, not afterwards.",
   "Worktrees: Ist die Liste älter als git (inzwischen entfernt oder von git vergessen), sagt der Entfernen-Dialog das statt „git kennt diesen Worktree nicht“, und die Liste frischt sich auf.":
