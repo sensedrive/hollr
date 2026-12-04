@@ -10,6 +10,7 @@ import type {
   CheckoutResult,
   Grill,
   GrillMode,
+  HeadPull,
   LogChunk,
   Project,
   QueuePatch,
@@ -24,6 +25,7 @@ import type {
   Status,
   ToolState,
 } from "./types";
+import type { MigratePreview, UpkeepJob, UpkeepProject } from "./upkeep";
 
 const KEY = "sc.token";
 let token = "";
@@ -315,7 +317,21 @@ export const sc = {
     gate<{ checkouts: BranchCheckout[] }>(server, { op: "branch-checkouts", slug, branch }).then((r) => r.checkouts),
   /** opens the existing checkout of the branch, else fetches it, makes a worktree and starts its install */
   branchCheckout: (server: string, slug: string, branch: string) => gate<CheckoutResult>(server, { op: "branch-checkout", slug, branch }, 120_000),
+  // ---- Versionen „Einrichten & Aktualisieren“ (server sandcastleupkeep.ts); an older hollr answers „Unbekannte Operation“
+  /** per project of the machine and per asked slug it lacks: check, image, git, the steps' jobs */
+  upkeepState: (server: string, slugs: string[]) =>
+    gate<{ host: string; projects: UpkeepProject[] }>(server, { op: "upkeep-state", slugs }, 60_000).then((r) => r.projects),
+  /** `project migrate --out <temp>` as diffs – writes nothing into the project */
+  upkeepPreview: (server: string, slug: string) => gate<MigratePreview>(server, { op: "upkeep-preview", slug }, 150_000),
+  /** worktree, branch lul-workr/migrate-bundle, commit, push, PR – detached */
+  upkeepMigrate: (server: string, slug: string) => gate<{ job: UpkeepJob; worktree: string }>(server, { op: "upkeep-migrate", slug }),
+  upkeepPull: (server: string, slug: string) => gate<{ job: UpkeepJob }>(server, { op: "upkeep-pull", slug }),
+  upkeepImage: (server: string, slug: string) => gate<{ job: UpkeepJob }>(server, { op: "upkeep-image", slug }),
 };
+
+/** Each project's migration PR, by its fixed head branch (plugin /api, GitHub). */
+export const upkeepPulls = (slugs: string[]) =>
+  api<{ pulls: Record<string, HeadPull | null | { error: string }> }>(`/api/upkeep/pulls?slugs=${encodeURIComponent(slugs.join(","))}`).then((r) => r.pulls);
 
 /** Gate `tools` – the Werkzeuge screen's: lul-workr's version, newest release and its update on a machine. */
 export const tools = {

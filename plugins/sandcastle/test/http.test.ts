@@ -15,6 +15,7 @@ import { Prefs } from "../src/prefs";
 import { PullDetails } from "../src/pulldetail";
 import { Projects } from "../src/projects";
 import type { Issue, Pull, Release, Released } from "../src/types";
+import { MigratePulls } from "../src/upkeep";
 import { issue, NOW, project, pull, snapshot } from "./fixtures";
 import { type FakeJira, fakeJira } from "./jirafake";
 
@@ -31,6 +32,8 @@ let creds: JiraCredentials | null;
 let ghWrites: { id: string; remove: string[]; jiraCallsBefore: number }[];
 /** PR detail fetches (`slug#n`) */
 let pullFetches: string[];
+/** migration PR lookups (`slug head`) */
+let headFetches: string[];
 /** timers the guard set (none fire on their own) */
 let timers: { fn: () => void; ms: number }[];
 const TOKEN = "geheim-token-123";
@@ -71,7 +74,7 @@ beforeEach(() => {
     fetchChanged: async () => ({ issues: [], pulls: [] }),
   };
   const access = new JiraAccess(() => creds, jira.fetch);
-  const base: Omit<Ctx, "guard"> = {
+  const base: Omit<Ctx, "guard" | "migratePulls"> = {
     projects: new Projects(dir, gate, () => NOW),
     boards: new BoardCache(dir, fetchers, () => NOW),
     gate,
@@ -104,7 +107,13 @@ beforeEach(() => {
     set: (fn, ms) => timers.push({ fn, ms }),
     clear: () => {},
   };
-  ctx = { ...base, guard: new Guard(dir, base.prefs, guardDeps(base), () => NOW, fakeTimers) };
+  headFetches = [];
+  const migratePulls = new MigratePulls(async (slug, head) => {
+    headFetches.push(`${slug} ${head}`);
+    if (slug === "o/kaputt") throw new Error("GitHub: Could not resolve to a Repository");
+    return slug === "o/r" ? { number: 57, url: "https://github.com/o/r/pull/57", state: "open" } : null;
+  }, () => NOW);
+  ctx = { ...base, guard: new Guard(dir, base.prefs, guardDeps(base), () => NOW, fakeTimers), migratePulls };
   ghWrites = [];
 });
 afterEach(async () => {
@@ -168,6 +177,23 @@ describe("API", () => {
     expect(err).toEqual({ status: 400, body: { error: "Unbekannte Operation." } });
     const servers = await call("/api/host/servers");
     expect((servers.body.servers as { id: string; self: boolean }[])[0]).toMatchObject({ id: "local", self: true });
+  });
+
+  test("upkeep pulls: each repo's migration PR by its fixed branch, a failing repo as its error, cached", async () => {
+    const r = await call("/api/upkeep/pulls?slugs=o/r,o/none,o/kaputt");
+    expect(r.body).toEqual({
+      branch: "lul-workr/migrate-bundle",
+      pulls: {
+        "o/r": { number: 57, url: "https://github.com/o/r/pull/57", state: "open" },
+        "o/none": null,
+        "o/kaputt": { error: "GitHub: Could not resolve to a Repository" },
+      },
+    });
+    await call("/api/upkeep/pulls?slugs=o/r,o/kaputt");
+    // o/r from the cache, the failed o/kaputt asked again
+    expect(headFetches).toEqual(["o/r lul-workr/migrate-bundle", "o/none lul-workr/migrate-bundle", "o/kaputt lul-workr/migrate-bundle", "o/kaputt lul-workr/migrate-bundle"]);
+    for (const bad of ["../etc", "o/r.git", "a/b/c", Array.from({ length: 61 }, (_, i) => `o/r${i}`).join(",")])
+      expect((await call(`/api/upkeep/pulls?slugs=${bad}`)).status).toBe(400);
   });
 
   test("pull: one PR from its project's repo; a bad number is 400, an unknown project 404", async () => {

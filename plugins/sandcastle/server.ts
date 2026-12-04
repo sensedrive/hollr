@@ -8,7 +8,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BoardCache } from "./src/cache";
 import { hollrGate, type PluginEnv, pluginEnv } from "./src/env";
-import { fetchBoard, fetchChanged, fetchPull, updateIssue } from "./src/github";
+import { fetchBoard, fetchChanged, fetchHeadPull, fetchPull, updateIssue } from "./src/github";
 import { Guard, guardDeps, idleExpired } from "./src/guard";
 import { type Ctx, handleApi } from "./src/http";
 import { JiraAccess } from "./src/jira";
@@ -17,6 +17,7 @@ import { LiveRuns } from "./src/live";
 import { Prefs } from "./src/prefs";
 import { PullDetails } from "./src/pulldetail";
 import { Projects } from "./src/projects";
+import { MigratePulls } from "./src/upkeep";
 
 let env: PluginEnv;
 try {
@@ -67,7 +68,7 @@ const base = {
   updateIssue,
   pulls: new PullDetails(fetchPull),
 };
-const ctx: Ctx = { ...base, guard: new Guard(env.stateDir, base.prefs, guardDeps(base)) };
+const ctx: Ctx = { ...base, guard: new Guard(env.stateDir, base.prefs, guardDeps(base)), migratePulls: new MigratePulls(fetchHeadPull) };
 
 const server = Bun.serve({
   hostname: "127.0.0.1",

@@ -110,6 +110,7 @@ import {
 import { type SandcastleRequest, sandcastle, scheduleTidy } from "./sandcastle";
 import { CHECKOUT_OPS, sandcastleCheckout } from "./sandcastlecheckout";
 import { SETUP_OPS, sandcastleSetup } from "./sandcastlesetup";
+import { sandcastleUpkeep, UPKEEP_OPS } from "./sandcastleupkeep";
 import { type SecretsRequest, secrets } from "./secrets";
 import { type SummarizeRequest, summarize } from "./summarize";
 import { restartWatcher, sysinfo } from "./sysinfo";
@@ -662,7 +663,7 @@ async function gate(): Promise<number> {
       return 0;
     }
     case "sandcastle": {
-      // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queue-set|queue-add|queue-remove|preview|start|advance|track-stop|release|stop|grill-start|setup-*|branch-checkout(s)}
+      // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queue-set|queue-add|queue-remove|preview|start|advance|track-stop|release|stop|grill-start|setup-*|branch-checkout(s)|upkeep-*}
       try {
         const req = JSON.parse((await readStdinLine(256 * 1024)) || "{}") as SandcastleRequest;
         // op and slug only: setup-files-read answers and setup-files-write carries file contents (env secrets)
@@ -682,6 +683,9 @@ async function gate(): Promise<number> {
             "setup-files-write",
             "setup-install",
             "branch-checkout",
+            "upkeep-migrate",
+            "upkeep-pull",
+            "upkeep-image",
           ].includes(req.op ?? "")
         )
           log(
@@ -693,7 +697,9 @@ async function gate(): Promise<number> {
           ? sandcastleSetup
           : (CHECKOUT_OPS as readonly string[]).includes(op)
             ? sandcastleCheckout
-            : sandcastle;
+            : (UPKEEP_OPS as readonly string[]).includes(op)
+              ? sandcastleUpkeep
+              : sandcastle;
         json(await handler(req, { cli: hollrCli() }));
       } catch (err) {
         json({ error: err instanceof Error ? err.message : String(err) });

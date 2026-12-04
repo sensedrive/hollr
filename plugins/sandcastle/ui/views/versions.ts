@@ -1,9 +1,10 @@
 /**
- * Versionen (Recto `sandcastle-versionen`): per machine a lane like the Laufplan's – its lul-workr, what it needs
- * (aktuell / Update / Update nötig / läuft / fehlgeschlagen / keine Antwort / offline) and its one action
- * („Aktualisieren“ = gate `tools` `run lul-workr` on that machine, like the Werkzeuge screen) – and one compact state
- * pill per project, beside a column of the projects with their range. The head says at a glance which machine needs
- * what and which project's range is not met. Narrow: one card per machine, its projects as rows.
+ * Versionen (Recto `sandcastle-versionen`, `-2`, `-3`): per machine a lane like the Laufplan's – its lul-workr, what it
+ * needs (aktuell / Update / Update nötig / läuft / fehlgeschlagen / keine Antwort / offline) and its one action
+ * („Aktualisieren“ = gate `tools` `run lul-workr` on that machine, like the Werkzeuge screen) – and per project its
+ * next step with its button (views/upkeep.ts: Einrichten, Umstellen, Pull, Image bauen …), beside a column of the
+ * projects with their range or migration PR. The head carries the plan to all current („Plan ansehen“), or at a
+ * glance which machine needs what. Narrow: one card per machine, its projects as rows.
  * Rebuilt only when what it shows changed; the legend is folded („Zustände erklärt“).
  */
 import { tools } from "../api";
@@ -11,6 +12,8 @@ import { fill, h, icon } from "../dom";
 import { ICON } from "../icons";
 import { errorText, hooks, state, toast } from "../state";
 import type { Project, Server, ToolState } from "../types";
+import type { CellStep } from "../upkeep";
+import { lendUpdate, loadUpkeep, migratePull, planStrip, startedSig, stepCell, toolsChanged, upkeepView } from "./upkeep";
 import {
   type AttentionKind,
   attention,
@@ -81,12 +84,15 @@ let root: HTMLElement | null = null;
 let headEl: HTMLElement;
 let gridEl: HTMLElement;
 let legendEl: HTMLElement;
+let planEl: HTMLElement;
 let statusEl: HTMLElement;
 let sig = "";
 
 export function versionsView(): HTMLElement {
   if (root) return root;
+  lendUpdate({ update, tool });
   headEl = h("header", { class: "vm-head" });
+  planEl = h("div", { class: "vm-plan-host" });
   gridEl = h("div", { class: "vm-grid" });
   statusEl = h("span", { class: "sr", role: "status" });
   // kept across re-renders: an open legend stays open
@@ -104,7 +110,7 @@ export function versionsView(): HTMLElement {
     "div",
     { class: "vm-page" },
     headEl,
-    h("p", { class: "vm-hint" }, icon(ICON.arrowRight, "vm-ic"), "Jeder Rechner hat sein eigenes lul-workr – ein Update gilt für alle Projekte darauf."),
+    planEl,
     gridEl,
     statusEl,
   );
@@ -142,6 +148,7 @@ export function loadVersionTools(force = false): void {
   const due = force || now - lastTools >= (updating.size ? 3000 : 60_000);
   if (due) lastTools = now;
   for (const s of state.servers) if (s.online && (due || !toolStates.has(s.id))) loadTools(s);
+  loadUpkeep(versionRows(state.machineProjects), force);
 }
 
 const asking = new Set<string>();
@@ -156,6 +163,7 @@ async function loadTools(s: Server): Promise<void> {
     // an update started elsewhere (Werkzeuge, another device) is followed like one started here
     if (t.running) updating.add(s.id);
     else if (updating.has(s.id)) finished(s, t);
+    toolsChanged();
   } catch (err) {
     toolStates.set(s.id, { error: errorText(err) });
   } finally {
@@ -178,7 +186,8 @@ function finished(s: Server, t: ToolState): void {
   hooks.reloadStatus();
 }
 
-async function update(s: Server): Promise<void> {
+/** Starts the machine's lul-workr update; undefined = not started (the toast says why). */
+async function update(s: Server): Promise<ToolState | undefined> {
   updating.add(s.id);
   statusEl.textContent = `Aktualisierung von lul-workr auf ${s.label} läuft …`;
   hooks.render();
@@ -186,12 +195,15 @@ async function update(s: Server): Promise<void> {
     const t = (await tools.updateLulWorkr(s.id)).find((x) => x.name === "lul-workr");
     if (t) toolStates.set(s.id, t);
     lastTools = Date.now();
+    return t;
   } catch (err) {
     updating.delete(s.id);
     statusEl.textContent = "";
     toast(`lul-workr auf ${s.label}: ${errorText(err)}`);
+    return undefined;
+  } finally {
+    hooks.render();
   }
-  hooks.render();
 }
 
 function pill(s: string, text: string, ic: string | null = CELL_ICON[s as CellState] ?? null, title?: string): HTMLElement {
@@ -293,8 +305,10 @@ function laneFoot(l: Lane): HTMLElement | null {
   }
 }
 
-function cell(r: VersionRow, l: Lane, i: number, p: Project | undefined): HTMLElement {
+function cell(r: VersionRow, l: Lane, i: number, p: Project | undefined, step: CellStep | undefined): HTMLElement {
   const s = l.cells[i] ?? "unknown";
+  const next = step ? stepCell(r.name, l.m.server, r.slug, step, p?.root) : null;
+  if (next && step) return h("div", { class: "vm-cell", "data-state": s, "data-step": step.kind }, h("span", { class: "vm-cell-name" }, r.name), next);
   const title =
     s === "forked"
       ? "Eigene Schleife – umstellen mit lul-workr project migrate"
@@ -304,13 +318,20 @@ function cell(r: VersionRow, l: Lane, i: number, p: Project | undefined): HTMLEl
   return h("div", { class: "vm-cell", "data-state": s }, h("span", { class: "vm-cell-name" }, r.name), pill(s, cellLabel(s, p, l.m), CELL_ICON[s], title));
 }
 
+/** „PR #57 offen“ once the migration PR exists, else „abgezweigt · noch kein PR“. */
+function forkedHint(slug: string): string {
+  const pr = migratePull(slug);
+  if (!pr || "error" in pr || pr.state === "closed") return "abgezweigt · noch kein PR";
+  return pr.state === "merged" ? `PR #${pr.number} gemergt` : `PR #${pr.number} offen`;
+}
+
 function projectRow(r: VersionRow): HTMLElement {
   return h(
     "div",
     { class: "vm-prow" },
     h("b", { class: "vm-prow-name" }, r.name),
     r.mode === "forked"
-      ? h("span", { class: "vm-prow-hint" }, "abgezweigt – umstellen: ", h("code", {}, "lul-workr project migrate"))
+      ? h("span", { class: "vm-prow-hint" }, forkedHint(r.slug))
       : r.mode === "bundle"
         ? h("span", { class: "vm-prow-hint" }, "Bundle · ", h("code", {}, r.range ?? ""))
         : r.mode === "none"
@@ -330,23 +351,36 @@ export function renderVersions(): void {
     return { m, cells, state: machineState(m, cells, updating.has(m.server.id) || !!t?.running, t?.exit) };
   });
   const loading = !rows.length && ms.some((m) => m.server.online && !state.machineProjects.has(m.server.id) && !m.error);
+  const latest = ms.reduce<string | undefined>((a, m) => (newer(m.latest, a) || !a ? (m.latest ?? a) : a), undefined);
+  const up = upkeepView(
+    rows,
+    lanes.map((l) => ({ server: l.m.server, installed: l.m.installed, behind: newer(l.m.latest, l.m.installed), updating: l.state === "running" })),
+    new Set(lanes.filter((l) => l.state === "update" || l.state === "needed" || l.state === "missing").map((l) => l.m.server.id)),
+    latest,
+  );
+  const strip = loading ? null : planStrip(up);
   const next = JSON.stringify([
     lanes.map((l) => [l.m, l.state, l.cells, toolStates.get(l.m.server.id), state.statuses.get(l.m.server.id)?.machine.host]),
     rows,
     loading,
+    [...up.steps].map(([id, m]) => [id, [...m]]),
+    rows.map((r) => forkedHint(r.slug)),
+    strip?.textContent,
+    startedSig(),
   ]);
   if (next === sig) return;
   sig = next;
 
-  const latest = ms.reduce<string | undefined>((a, m) => (newer(m.latest, a) || !a ? (m.latest ?? a) : a), undefined);
-  const items = loading ? [] : attention(rows, lanes.map((l) => ({ label: l.m.server.label, state: l.state, cells: l.cells })));
+  // the plan strip replaces the at-a-glance pills; without a plan they say what is left (offline, all current)
+  const items = loading || strip ? [] : attention(rows, lanes.map((l) => ({ label: l.m.server.label, state: l.state, cells: l.cells })));
+  fill(planEl, strip);
   fill(
     headEl,
     h(
       "div",
       { class: "vm-title" },
       h("span", { class: "vm-title-row" }, h("h2", { class: "vm-heading" }, "lul-workr-Versionen"), latest ? h("span", { class: "vm-latest" }, `neueste ${latest}`) : null),
-      h("p", { class: "vm-summary" }, loading ? "Frage die Rechner nach ihrer lul-workr-Version …" : summary(rows)),
+      h("p", { class: "vm-summary" }, loading ? "Frage die Rechner nach ihrer lul-workr-Version …" : `${summary(rows)} · nichts startet ohne deinen Klick`),
     ),
     items.length
       ? h(
@@ -407,7 +441,7 @@ export function renderVersions(): void {
         "header",
         { class: "vm-col-head" },
         h("span", { class: "vm-lane-row" }, h("b", { class: "vm-lane-name" }, "Projekte"), h("span", { class: "vm-count" }, rows.length)),
-        h("span", { class: "vm-col-sub" }, "Bereich aus .lul-workr.json"),
+        h("span", { class: "vm-col-sub" }, "Umstellen = ein PR für alle Rechner"),
       ),
       ...rows.map(projectRow),
     ),
@@ -425,7 +459,7 @@ export function renderVersions(): void {
                 l.state === "offline" ? "Offline – der Stand kommt, sobald der Rechner wieder da ist." : `${l.m.error} – die Spalte zeigt keinen Stand.`,
               ),
             ]
-          : rows.map((r, i) => cell(r, l, i, projectOn(l.m.server.id, r.slug)))),
+          : rows.map((r, i) => cell(r, l, i, projectOn(l.m.server.id, r.slug), up.steps.get(l.m.server.id)?.get(r.slug.toLowerCase())))),
         laneFoot(l),
       );
     }),

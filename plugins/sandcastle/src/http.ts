@@ -22,6 +22,7 @@ import type { PullDetails } from "./pulldetail";
 import type { Gate, Projects } from "./projects";
 import { searchTickets } from "./search";
 import type { CommentOut, Issue, IssueDetail, Project } from "./types";
+import { MIGRATE_BRANCH, MigratePulls } from "./upkeep";
 
 export interface Ctx {
   projects: Projects;
@@ -42,6 +43,8 @@ export interface Ctx {
   pulls: PullDetails;
   /** the drift guard: periodic apply of actionable drift */
   guard: Guard;
+  /** Versionen: each project's migration PR (src/upkeep.ts) */
+  migratePulls: MigratePulls;
 }
 
 /** Gate commands /api/host/gate passes on – the same allowlist the manifest gives the Hollr relay (`tools`: the
@@ -233,6 +236,12 @@ async function route(req: Request, url: URL, ctx: Ctx): Promise<unknown> {
 
   if (method === "GET" && path === "/api/guard") return ctx.guard.status();
   if (method === "POST" && path === "/api/guard") return ctx.guard.update(await json(req));
+
+  if (method === "GET" && path === "/api/upkeep/pulls") {
+    const slugs = MigratePulls.slugs(q.get("slugs"));
+    if (!slugs) throw new HttpError(400, "slugs: bis zu 60 Repos als owner/repo, durch Komma getrennt.");
+    return { branch: MIGRATE_BRANCH, pulls: await ctx.migratePulls.get(slugs) };
+  }
 
   if (method === "GET" && path === "/api/host/servers")
     return { servers: [{ id: "local", label: hostname().replace(/\.local$/, ""), self: true, online: true }] };

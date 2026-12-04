@@ -79,6 +79,13 @@ export interface Assignee {
 }
 
 export type PullState = "open" | "draft" | "merged" | "closed";
+
+/** The PR of a fixed head branch (Versionen: the migration's `lul-workr/migrate-bundle`, src/upkeep.ts). */
+export interface HeadPull {
+  number: number;
+  url: string;
+  state: PullState;
+}
 export type ChecksState = "success" | "failure" | "pending";
 
 /** A pull request as the board cache keeps it (src/pulls.ts). */

@@ -451,9 +451,9 @@ function refreshAll(button = false): void {
   tick(true, button);
 }
 hooks.refresh = () => refreshAll(true);
-hooks.reloadProjects = async (server: string) => {
+hooks.reloadProjects = async (server: string, rescan = false) => {
   const s = state.servers.find((x) => x.id === server);
-  if (s) await loadMachineProjects(s);
+  if (s) await loadMachineProjects(s, rescan);
 };
 
 setInterval(() => tick(), 1000);

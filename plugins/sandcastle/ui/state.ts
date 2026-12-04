@@ -79,8 +79,9 @@ export const hooks = {
   reloadBoard: async (): Promise<void> => {},
   reloadStatus: async (): Promise<void> => {},
   reloadQueues: async (): Promise<void> => {},
-  /** one machine's project list anew (its lul-workr ranges after an update) */
-  reloadProjects: async (_server: string): Promise<void> => {},
+  /** one machine's project list anew (its lul-workr ranges after an update); `rescan`: the machine scans its folders
+   *  again (a clone or pull just finished) */
+  reloadProjects: async (_server: string, _rescan?: boolean): Promise<void> => {},
   /** the reload button: every source now */
   refresh: () => {},
   show: (_view: View) => {},

@@ -8,14 +8,19 @@
   - `sandcastle-tickets`, `-tickets-2`: Tickets view (board, filter, cards, card menu)
   - `sandcastle-details`, `-details-2`: Ticket-Details and Issue-Details side panels (sheets on the iPhone)
   - `sandcastle-laeufe`, `-laeufe-2`, `-laeufe-iphone`: Läufe und Logs
-  - `sandcastle-versionen`: Versionen
+  - `sandcastle-versionen`: Versionen (states of a cell, lanes); `-2`, `-3`, `-iphone`: „Einrichten & Aktualisieren“ –
+    each cell's next step, the plan strip and sheet, the migrate preview, a running and a failed plan
   Every visible change goes into these pages first, then into `ui/` to match the frames. Logic without a visual
   effect may be built in parallel.
   Keep each page under 450 KB (Recto stops editing a page above 527 KB); start a `-N` page instead.
 - Recto ledger below: every frame with its build status. A new frame is listed as „offen“ right away; building it
   sets it to „gebaut“. Nothing drawn stays invisible as „probably done“.
 - Data contracts: server gate `sandcastle` (`server/src/sandcastle.ts`) for per-machine runs, run tracks („Spuren“,
-  queue files with `tracks`), logs and setup; this plugin's server does GitHub and JIRA only. Only the user's own
+  queue files with `tracks`), logs and setup, and the Versionen steps (`server/src/sandcastleupkeep.ts`: `upkeep-state`,
+  `-preview`, `-migrate`, `-pull`, `-image`; cloning is `setup-clone`, lul-workr itself gate `tools`); this plugin's
+  server does GitHub and JIRA only (the migration PR by its branch: `/api/upkeep/pulls`). Versionen steps start only on
+  the user's click – one cell's button, or the plan sheet's one „Ausführen“ after it listed every step; a migration
+  is a PR from branch `lul-workr/migrate-bundle` in its own worktree, never a commit on the default branch. Only the user's own
   action (drag, „Einplanen auf ▾“, the story menu) puts a story into a track – nothing is planned automatically.
 - `hollr-plugin.json` `version`: raise it with every change a user would notice. The apps show it in Plugins and
   offer „Aktualisieren“ when the checkout's upstream carries a newer one (gate `plugins` op `updates`/`update`).
@@ -26,8 +31,8 @@ Decided deviations from the drawings, valid for every frame: no „weiter“ tog
 „⏸ Anhalten“; running and halting: „⏸ hält danach an“ + „Doch weiter“; stopped with stories waiting: „▷ Fortsetzen“;
 a free track has no footer and a drop starts at once). Stories are linked per pair through the story menu („Mit
 nächster verbinden“) and split with „Trennen“ on the group; the settings have no „Verbundene Stories“ field. „Nach
-dem PR“ offers the choices in rising order „Nichts · Testserver · Testnotiz · Video“ and locks the three test choices
-(dashed) when the project has no test server on that machine.
+dem PR“ is three ladder toggles „Testserver → Testnotiz → Video“ (each one takes the ones before it along; all off =
+nothing) and locks them (dashed) when the project has no test server on that machine.
 
 | Page | Frame | Status |
 | --- | --- | --- |
@@ -92,3 +97,12 @@ dem PR“ offers the choices in rising order „Nichts · Testserver · Testnoti
 | sandcastle-versionen | Versionen · Alles aktuell | gebaut |
 | sandcastle-versionen | Versionen · Hell | gebaut |
 | sandcastle-versionen | iPhone · Versionen | gebaut (Abweichung: an offline machine's card says only „offline“) |
+| sandcastle-versionen-2 | Versionen · Einrichten & Aktualisieren | gebaut (Abweichungen: no hint row – „nichts startet ohne deinen Klick“ ends the summary line; a cell whose only need is the machine's update keeps its „^1.1 · neu …“ pill without a second line) |
+| sandcastle-versionen-2 | Versionen · Plan | gebaut |
+| sandcastle-versionen-2 | Versionen · Umstellen-Vorschau | gebaut |
+| sandcastle-versionen-3 | Versionen · Plan läuft | gebaut (a migration running on its machine shows „stellt um auf <Rechner> …“ in the other machines' cells) |
+| sandcastle-versionen-3 | Versionen · Schritt fehlgeschlagen | gebaut (Abweichung: the failed row shows the log's last 12 lines and „Erneut versuchen“; the whole tail is the cell's „Log“) |
+| sandcastle-versionen-3 | Versionen · PRs offen | gebaut |
+| sandcastle-versionen-3 | Versionen · PRs offen · Hell | gebaut |
+| sandcastle-versionen-iphone | iPhone · Einrichten & Aktualisieren | gebaut (Abweichung: the project name has its own line, pill and button below it) |
+| sandcastle-versionen-iphone | iPhone · Plan läuft | gebaut |

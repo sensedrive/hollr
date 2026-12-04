@@ -308,7 +308,7 @@ export interface SetupFileInfo {
 }
 
 export interface SetupJob {
-  kind: "clone" | "install";
+  kind: "clone" | "install" | "migrate" | "pull" | "image";
   running: boolean;
   exit: number | null;
   log: string | null;
@@ -402,6 +402,13 @@ export interface Assignee {
 }
 
 export type PullState = "open" | "draft" | "merged" | "closed";
+
+/** The PR of a fixed head branch (plugin /api/upkeep/pulls: the migration's `lul-workr/migrate-bundle`). */
+export interface HeadPull {
+  number: number;
+  url: string;
+  state: PullState;
+}
 
 /** A pull request (src/pulls.ts PullOut); checks and review are only known for open ones. */
 export interface PullRequest {

@@ -48,7 +48,7 @@ export interface SetupDeps extends Deps {
 }
 
 export interface SetupJob {
-  kind: "clone" | "install";
+  kind: "clone" | "install" | "migrate" | "pull" | "image";
   running: boolean;
   /** exit code once finished */
   exit: number | null;
@@ -114,7 +114,7 @@ function defaultBin(name: string): string | undefined {
 /** A command's absolute path on this machine (the deps' fake in tests). */
 export const binOf = (deps: SetupDeps) => deps.bin ?? defaultBin;
 
-function jobEnv(): Record<string, string | undefined> {
+export function jobEnv(): Record<string, string | undefined> {
   // what installers use, then the extra dirs, then the gate's own PATH
   const path = [...toolPathDirs(), ...extraDirs(), Bun.env.PATH ?? ""].join(":");
   const env: Record<string, string | undefined> = { ...Bun.env, PATH: path };
@@ -197,7 +197,7 @@ async function isCheckoutOf(dir: string, slug: string): Promise<boolean> {
   return origin.ok && slugOfRemote(origin.out) === slug.toLowerCase();
 }
 
-interface Place {
+export interface Place {
   /** the checkout, null while there is none */
   root: string | null;
   /** where a clone goes (= root once cloned there) */
@@ -206,7 +206,7 @@ interface Place {
   known: boolean;
 }
 
-async function placeOf(cache: ProjectCache, slug: string): Promise<Place> {
+export async function placeOf(cache: ProjectCache, slug: string): Promise<Place> {
   const lower = slug.toLowerCase();
   const known =
     cache.projects.find((p) => p.slug.toLowerCase() === lower && !p.error)?.root ??
@@ -283,9 +283,9 @@ function fileInfo(root: string | null, file: SetupFile): SetupFileInfo {
   return { path: file, exists: true, size, ...secretsOf(file, content) };
 }
 
-// ── jobs (clone, install): detached with a log, like the tools ─────────────────────────────────────
+// ── jobs (clone, install, and the Versionen steps migrate, pull, image): detached with a log, like the tools ─────────────────────────────────────
 
-const jobBase = (slug: string, kind: SetupJob["kind"]) =>
+export const jobBase = (slug: string, kind: SetupJob["kind"]) =>
   join(stateDir(), "setup", `${sha1(slug.toLowerCase()).slice(0, 12)}-${kind}`);
 
 const quote = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
@@ -322,9 +322,17 @@ export function jobState(slug: string, kind: SetupJob["kind"]): SetupJob | null 
   };
 }
 
-function startJob(slug: string, kind: SetupJob["kind"], argv: string[], cwd: string): SetupJob {
-  if (jobState(slug, kind)?.running)
-    throw new Error(kind === "clone" ? "Wird schon geklont." : "Die Installation läuft schon.");
+const RUNNING: Record<SetupJob["kind"], string> = {
+  clone: "Wird schon geklont.",
+  install: "Die Installation läuft schon.",
+  migrate: "Das Umstellen läuft schon.",
+  pull: "Der Pull läuft schon.",
+  image: "Das Image wird schon gebaut.",
+};
+
+/** Starts `argv` in `cwd` detached with its log (`jobState` reports it); one job per project and kind. */
+export function startJob(slug: string, kind: SetupJob["kind"], argv: string[], cwd: string): SetupJob {
+  if (jobState(slug, kind)?.running) throw new Error(RUNNING[kind]);
   const base = jobBase(slug, kind);
   mkdirSync(dirname(base), { recursive: true });
   rmSync(`${base}.exit`, { force: true });

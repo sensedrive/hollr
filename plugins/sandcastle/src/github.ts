@@ -6,10 +6,10 @@
  */
 import { blockedByOf, blockedNotesOf, jiraKeyOf, parentOf } from "./body";
 import { firstLine, HttpError, run } from "./env";
-import { type PullNode, toPull } from "./pulls";
+import { type PullNode, pullState, toPull } from "./pulls";
 import { type PullDetailNode, pullDetail } from "./pulldetail";
 import { codeKeys, compareVersions, isVersionTag, type RangeCommit } from "./releases";
-import type { Assignee, Issue, LabelInfo, Pull, PullDetail, Release } from "./types";
+import type { Assignee, HeadPull, Issue, LabelInfo, Pull, PullDetail, Release } from "./types";
 
 /** Days the "Erledigt" column covers before „Ältere laden“. */
 export const CLOSED_DAYS = 14;
@@ -561,6 +561,25 @@ export async function fetchClosedBefore(
     to = from - DAY;
   }
   return { issues: [], closedOlder: 0 };
+}
+
+const MIGRATE_QUERY = `query MigratePull($owner: String!, $name: String!, $head: String!) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(headRefName: $head, first: 5, orderBy: { field: CREATED_AT, direction: DESC }) {
+      nodes { number url state isDraft }
+    }
+  }
+}`;
+
+/** The newest PR from `head` – an open or merged one before a closed one; null = none (or no such repo). */
+export async function fetchHeadPull(slug: string, head: string): Promise<HeadPull | null> {
+  const { owner, name } = splitSlug(slug);
+  const data = await graphql<{
+    repository: { pullRequests: { nodes: { number: number; url: string; state: string; isDraft: boolean }[] } } | null;
+  }>(MIGRATE_QUERY, { owner, name, head });
+  const nodes = data.repository?.pullRequests.nodes ?? [];
+  const n = nodes.find((x) => x.state !== "CLOSED") ?? nodes[0];
+  return n ? { number: n.number, url: n.url, state: pullState(n.state as PullNode["state"], n.isDraft) } : null;
 }
 
 const ISSUE_QUERY = `query Issue($owner: String!, $name: String!, $n: Int!) {

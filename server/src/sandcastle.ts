@@ -282,6 +282,8 @@ export interface SandcastleRequest {
   overwrite?: unknown;
   /** branch-checkouts / branch-checkout: the PR's branch */
   branch?: unknown;
+  /** upkeep-state: repos the board shows that this machine may lack (where a clone would go) */
+  slugs?: unknown;
 }
 
 /** What a call may replace – tests inject processes and herdr's agents and keep gh out. */
