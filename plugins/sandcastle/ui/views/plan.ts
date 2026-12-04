@@ -47,6 +47,7 @@ import {
   trackLabel,
 } from "../plan";
 import { currentProject, errorText, hooks, prefGet, prefSet, projectOn, state, toast } from "../state";
+import { hasStep, TEST_STEPS, toggleStep } from "../testLevel";
 import type { Project, Run, RunConfig, RunTest, TicketFlags } from "../types";
 import { machineSwitchModal } from "./machineswitch";
 import { menuRow, popover } from "./menu";
@@ -767,12 +768,11 @@ function storyMenu(ref: CardRef, anchor: Element): void {
 // ---- settings
 
 const PARALLEL_MAX = 6;
-const AFTER_PR: readonly { id: RunTest; label: string; title: string }[] = [
-  { id: "none", label: "Nichts", title: "Kein Testserver – Abnahme lokal am PR" },
-  { id: "note", label: "Testserver", title: "Testserver, ohne Testnotiz" },
-  { id: "instructions", label: "Testnotiz", title: "Testserver + Testnotiz mit Testdaten" },
-  { id: "video", label: "Video", title: "Testserver + Testnotiz + Screencast" },
-];
+const AFTER_PR: Readonly<Record<Exclude<RunTest, "none">, { label: string; title: string }>> = {
+  note: { label: "Testserver", title: "Stack auf workr – ohne ihn wird lokal am PR abgenommen" },
+  instructions: { label: "Testnotiz", title: "Testanweisung samt Testdaten ans Ticket – braucht den Testserver" },
+  video: { label: "Video", title: "Screencast nach der Testnotiz – sie ist sein Drehbuch" },
+};
 
 function settingsPopover(server: string, anchor: Element): void {
   const p = projectOn(server) ?? currentProject();
@@ -843,18 +843,19 @@ function settingsPopover(server: string, anchor: Element): void {
       h(
         "div",
         { class: "sc-chips" },
-        ...AFTER_PR.map((o) =>
+        ...TEST_STEPS.map((step) =>
           chip(
-            o.label,
-            cfg.test === o.id,
+            AFTER_PR[step].label,
+            hasStep(cfg.test, step),
             () => {
-              cfg.test = o.id;
+              cfg.test = toggleStep(cfg.test, step);
             },
-            locked && o.id !== "none" ? `nicht wählbar – kein Testserver für ${p.name}` : o.title,
-            locked && o.id !== "none",
+            locked ? `nicht wählbar – kein Testserver für ${p.name}` : AFTER_PR[step].title,
+            locked,
           ),
         ),
       ),
+      h("p", { class: "sc-dim small" }, `${TEST_AFTER[cfg.test][0]?.toUpperCase()}${TEST_AFTER[cfg.test].slice(1)} – Video nimmt Testnotiz und Testserver mit.`),
       preview,
       error,
       h(
