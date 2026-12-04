@@ -193,6 +193,10 @@ export default {
     "Context next to the session: a Sandcastle session shows ticket, PR with failed checks, test server, run and grill steps on the right – with jumps to the PR, run plan and ticket.",
   "Dateivorschau: HTML-Dateien erscheinen als Seite (ohne Skripte, umschaltbar auf den Quelltext), PDFs Seite für Seite mit Zoom. PDFs brauchen Hollr 0.64 auf dem Server.":
     "File preview: HTML files show as a page (without scripts, switchable to the source), PDFs page by page with zoom. PDFs need Hollr 0.64 on the server.",
+  "Behoben: Ein fertiger Sandcastle-Lauf öffnete sich in seiner Sitzung im Hauptordner (auf main) statt im Worktree mit dem PR-Branch. Jetzt landest du im Worktree; der Tooltip nennt den Ordner.":
+    "Fixed: a finished Sandcastle run opened in its session in the main folder (on main) instead of the worktree with the PR branch. Now you land in the worktree; the tooltip names the folder.",
+  "Lange Lauf-Namen enden an einem ganzen Wort mit „…“, die Liste zeigt den vollen PR-Titel. Braucht Hollr 0.66.1 auf dem Server.":
+    "Long run names end at a whole word with “…”, the list shows the full PR title. Needs Hollr 0.66.1 on the server.",
   "Sandcastle: „Auschecken“ an jedem offenen PR im Ticket – Maschine wählen, Hollr legt den Worktree an (mit .env und Installation) oder öffnet den, den es dort schon gibt. Braucht Hollr 0.66 auf dem Server.":
     "Sandcastle: “Check out” on every open PR in the ticket – pick the machine, Hollr creates the worktree (with .env and install) or opens the one already there. Needs Hollr 0.66 on the server.",
   "Tickets aus dem Chat (⌘K, Links, Kontext) öffnen sich rechts als Overlay – der Chat bleibt, wo er war; „Im Board öffnen“ wechselt ins Board.":

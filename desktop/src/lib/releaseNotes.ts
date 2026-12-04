@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 117,
+    version: "0.66.1",
+    date: "04.12.2026",
+    items: [
+      { icon: "🩹", text: "Behoben: Ein fertiger Sandcastle-Lauf öffnete sich in seiner Sitzung im Hauptordner (auf main) statt im Worktree mit dem PR-Branch. Jetzt landest du im Worktree; der Tooltip nennt den Ordner." },
+      { icon: "✂️", text: "Lange Lauf-Namen enden an einem ganzen Wort mit „…“, die Liste zeigt den vollen PR-Titel. Braucht Hollr 0.66.1 auf dem Server." },
+    ],
+  },
+  {
     build: 116,
     version: "0.66.0",
     date: "04.12.2026",
