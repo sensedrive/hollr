@@ -34,6 +34,28 @@ export interface Worktree {
   openVia?: string;
   /** removable without losing anything */
   tidy: boolean;
+  /** its removal in the background (a missing one: its repo's prune); gone once done */
+  job?: { phase: JobPhase; startedAt: number; error?: string };
+}
+
+/** queued: waits for the server's worker (one removal at a time) */
+export type JobPhase = "queued" | "removing" | "failed";
+
+/** a removal running on the server (server/src/worktrees.ts WorktreeJob) */
+export interface WorktreeJob {
+  op: "remove" | "prune";
+  /** remove: the worktree; prune: the repo's main checkout */
+  path: string;
+  repo: string;
+  branch: string | null;
+  phase: JobPhase;
+  startedAt: number;
+  at: number;
+  deleteBranch: boolean;
+  force: boolean;
+  /** bytes it frees */
+  size?: number;
+  error?: string;
 }
 
 export interface RepoInfo {
@@ -54,6 +76,8 @@ export interface WorktreeScan {
   disk?: { mount: string; total: number; free: number };
   repos: RepoInfo[];
   worktrees: Worktree[];
+  /** removals running or failed (older servers: absent) */
+  jobs?: WorktreeJob[];
   /** the server is a Mac: „Im Finder zeigen“ works there */
   finder: boolean;
 }
@@ -80,10 +104,17 @@ export interface WorktreeCheck {
 export const scanWorktrees = (server: string, rescan = false) =>
   gate<WorktreeScan>(server, "worktrees", { op: rescan ? "rescan" : "scan" });
 export const checkWorktree = (server: string, path: string) => gate<WorktreeCheck>(server, "worktrees", { op: "check", path });
-/** `force` only after the user saw the losses (RemoveDialog) */
+/** checks at once (a refusal throws), then the server removes it in the background; `force` only after the user saw
+ *  the losses (RemoveDialog) */
 export const removeWorktree = (server: string, path: string, opts: { deleteBranch: boolean; force?: boolean }) =>
-  gate<{ ok: boolean; branchDeleted: boolean; note?: string }>(server, "worktrees", { op: "remove", path, ...opts }, true);
+  gate<{ ok: boolean; job: WorktreeJob }>(server, "worktrees", { op: "remove", path, ...opts }, true);
+/** „Aufräumbare entfernen“: each checked and queued; a refused one comes back as a failed job on its row */
+export const removeMany = (server: string, paths: string[], deleteBranch: boolean) =>
+  gate<{ ok: boolean; queued: number; failed: number }>(server, "worktrees", { op: "bulk", paths, deleteBranch }, true);
 export const pruneRepo = (server: string, repo: string) => gate<{ ok: boolean }>(server, "worktrees", { op: "prune", repo }, true);
+/** a failed removal again (checked again first), or dropped from its row */
+export const retryRemoval = (server: string, path: string) => gate<{ ok: boolean }>(server, "worktrees", { op: "retry", path }, true);
+export const dismissRemoval = (server: string, path: string) => gate<{ ok: boolean }>(server, "worktrees", { op: "dismiss", path });
 export const revealWorktree = (server: string, path: string) => gate<{ ok: boolean }>(server, "worktrees", { op: "reveal", path });
 
 export const TOOL_LABEL: Record<WorktreeTool, string> = {

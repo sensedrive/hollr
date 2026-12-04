@@ -7,7 +7,6 @@
   // Nothing goes by itself: „Entfernen“ and „Aufräumbare entfernen“ confirm first and list what goes (and what is lost).
   import { onDestroy, untrack } from "svelte";
   import Icon from "$lib/components/git/Icon.svelte";
-  import { alertAsk } from "$lib/ask.svelte";
   import { t } from "$lib/i18n";
   import { machineFilter } from "$lib/machineScope.svelte";
   import { bytes, errText } from "$lib/serverapi";
@@ -23,9 +22,13 @@
   import RemoveDialog from "./worktrees/RemoveDialog.svelte";
   import WorktreeRow from "./worktrees/WorktreeRow.svelte";
   import {
-    type BulkItem, filterCounts, groupByRepo, pruneRepo, type RepoGroup, revealWorktree, scanWorktrees, TOOL_LABEL, totals,
-    type Worktree, type WorktreeFilter, type WorktreeScan,
+    type BulkItem, dismissRemoval, filterCounts, groupByRepo, pruneRepo, removeMany, removeWorktree, type RepoGroup, retryRemoval,
+    revealWorktree, scanWorktrees, TOOL_LABEL, totals, type Worktree, type WorktreeFilter, type WorktreeScan,
   } from "./worktrees/worktrees";
+
+  /** inside the „Aufräumen“ page (Cleanup.svelte): no page of its own (padding, scrolling) and no title – the host has
+   *  them; the summary line, the buttons and the disk card with the worktrees' share stay */
+  let { embedded = false }: { embedded?: boolean } = $props();
 
   /** a repo shows this many worktrees, the rest behind „N weitere“ */
   const FOLD = 8;
@@ -44,6 +47,9 @@
   let busy = $state<Record<string, boolean>>({});
   let removing = $state<{ server: string; w: Worktree } | null>(null);
   let bulk = $state<BulkItem[] | null>(null);
+  /** `${server}|${path}` → when it was confirmed: removals the server is being asked to queue, shown as „wartet …“
+   *  until its list has the job (the dialog closed at once) */
+  let pending = $state<Record<string, number>>({});
 
   async function load(server: string, rescan = false) {
     try {
@@ -57,6 +63,19 @@
   const errMsg = (code: string) => (code === "not_allowed" ? t("Hollr auf diesem Rechner ist zu alt für die Worktree-Übersicht.") : code);
 
   const scanning = $derived(shown.some((s) => scans[s.id]?.scanning));
+  /** removals running in the background (queued or removing, the just confirmed ones included), with what they free */
+  const active = $derived.by(() => {
+    const keys = new Map<string, number>();
+    for (const s of shown) {
+      for (const j of scans[s.id]?.jobs ?? []) if (j.phase !== "failed") keys.set(`${s.id}|${j.path}`, j.size ?? 0);
+      for (const w of scans[s.id]?.worktrees ?? []) if (pending[`${s.id}|${w.path}`]) keys.set(`${s.id}|${w.path}`, w.size ?? 0);
+    }
+    return { n: keys.size, size: [...keys.values()].reduce((a, b) => a + b, 0) };
+  });
+  const jobOf = (server: string, w: Worktree): Worktree["job"] => {
+    const at = pending[`${server}|${w.path}`];
+    return w.job ?? (at ? { phase: "queued", startedAt: at } : undefined);
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   let gen = 0;
   function schedule() {
@@ -65,7 +84,7 @@
     timer = setTimeout(async () => {
       await Promise.all(untrack(() => shown).map((s) => load(s.id)));
       if (g === gen) schedule();
-    }, untrack(() => scanning) ? 2000 : 60_000);
+    }, untrack(() => scanning || active.n > 0) ? 2000 : 60_000);
   }
   $effect(() => {
     const ids = shown.map((s) => s.id);
@@ -91,7 +110,7 @@
   const mainOf = (s: WorktreeScan) => s.repos.reduce((n, r) => n + (r.size ?? 0), 0);
   /** the main checkouts' build/dependency folders (target, node_modules, …) */
   const buildOf = (s: WorktreeScan) => s.repos.reduce((n, r) => n + (r.heavy ?? []).reduce((m, h) => m + h.size, 0), 0);
-  const tidyItems = $derived(shown.flatMap((s) => (scans[s.id]?.worktrees ?? []).filter((w) => w.tidy)
+  const tidyItems = $derived(shown.flatMap((s) => (scans[s.id]?.worktrees ?? []).filter((w) => w.tidy && !jobOf(s.id, w))
     .map((w): BulkItem => ({ server: s.id, ...(only ? {} : { machine: s.label }), w }))));
 
   /** the groups of a scan with the chosen order inside each repo */
@@ -123,27 +142,52 @@
     busy[w.path] = false;
   }
 
-  async function prune(server: string, w: Worktree) {
-    busy[w.path] = true;
+  /** asks the server to remove in the background: the rows say „wartet …“ at once, the list then shows the job; a
+   *  refusal (it changed since the dialog checked) is said right away */
+  async function queue(server: string, paths: string[], send: () => Promise<unknown>) {
+    const now = Date.now();
+    for (const p of paths) pending[`${server}|${p}`] = now;
     try {
-      await pruneRepo(server, w.repo);
-      await load(server);
+      await send();
     } catch (e) {
       showError(e);
     }
-    busy[w.path] = false;
-  }
-
-  async function removed(server: string, note?: string) {
-    removing = null;
     await load(server);
-    if (note) void alertAsk(t("Worktree entfernt"), note);
+    for (const p of paths) delete pending[`${server}|${p}`];
+    // the list shows the jobs now: poll fast while they run
+    schedule();
   }
 
-  async function bulkDone() {
-    const servers = [...new Set(bulk?.map((i) => i.server) ?? [])];
+  function prune(server: string, w: Worktree) {
+    void queue(server, [w.path], () => pruneRepo(server, w.repo));
+  }
+
+  function confirmRemove(opts: { deleteBranch: boolean; force?: boolean }) {
+    const r = removing;
+    removing = null;
+    if (r) void queue(r.server, [r.w.path], () => removeWorktree(r.server, r.w.path, opts));
+  }
+
+  function confirmBulk(deleteBranches: boolean) {
+    const items = bulk ?? [];
     bulk = null;
-    await Promise.all(servers.map((s) => load(s)));
+    for (const server of new Set(items.map((i) => i.server))) {
+      const paths = items.filter((i) => i.server === server).map((i) => i.w.path);
+      void queue(server, paths, () => removeMany(server, paths, deleteBranches));
+    }
+  }
+
+  /** a failed removal: again (the server checks again first) or off its row */
+  async function settle(server: string, w: Worktree, op: typeof retryRemoval) {
+    busy[w.path] = true;
+    try {
+      await op(server, w.path);
+    } catch (e) {
+      showError(e);
+    }
+    await load(server);
+    busy[w.path] = false;
+    schedule();
   }
 
   const filters = $derived<[WorktreeFilter, string, number][]>([
@@ -154,8 +198,9 @@
 </script>
 
 {#snippet row(server: string, w: Worktree, finder: boolean)}
-  <WorktreeRow {w} {max} {finder} busy={!!busy[w.path]} onOpen={() => openSpace(server, w)}
-    onReveal={() => revealWorktree(server, w.path).catch(showError)} onRemove={() => (removing = { server, w })} onPrune={() => prune(server, w)} />
+  <WorktreeRow {w} {max} {finder} busy={!!busy[w.path]} job={jobOf(server, w)} onOpen={() => openSpace(server, w)}
+    onReveal={() => revealWorktree(server, w.path).catch(showError)} onRemove={() => (removing = { server, w })} onPrune={() => prune(server, w)}
+    onRetry={() => settle(server, w, retryRemoval)} onDismiss={() => settle(server, w, dismissRemoval)} />
 {/snippet}
 
 {#snippet main(server: string, g: RepoGroup, finder: boolean)}
@@ -179,11 +224,11 @@
   </div>
 {/snippet}
 
-<div class="page wtpage">
+<div class:page={!embedded} class:wtpage={!embedded}>
   <div class="col">
     <header class="head">
       <div class="titles">
-        <h1>{t("Worktrees")}</h1>
+        {#if !embedded}<h1>{t("Worktrees")}</h1>{/if}
         <div class="sub">
           {#if only}
             {#if !one}
@@ -203,6 +248,12 @@
       </div>
       <div class="tools">
         <button class="btn ghost" onclick={rescan} disabled={scanning}><Icon name="reload" size={15} spin={scanning} />{t("Neu prüfen")}</button>
+        {#if active.n}
+          <span class="running" title={t("Läuft im Hintergrund auf dem Server weiter – auch wenn du die App schließt.")}>
+            <i class="spin"></i>{active.n === 1 ? t("1 wird entfernt …") : t("{n} werden entfernt …", { n: active.n })}
+            {#if active.size}<span class="dim">· {t("{size} werden frei", { size: bytes(active.size) })}</span>{/if}
+          </span>
+        {/if}
         {#if tidyItems.length && !scanning}
           <button class="btn secondary" onclick={() => (bulk = tidyItems)}><Icon name="trash" size={15} />{t("{n} Aufräumbare entfernen …", { n: tidyItems.length })}</button>
         {/if}
@@ -330,10 +381,10 @@
 {#if removing}
   {@const r = removing}
   <!-- closing reloads: a check may have found the list older than git (the server updated its cache) -->
-  <RemoveDialog server={r.server} w={r.w} onClose={() => { removing = null; load(r.server); }} onDone={(note) => removed(r.server, note)} />
+  <RemoveDialog server={r.server} w={r.w} onClose={() => { removing = null; load(r.server); }} onConfirm={confirmRemove} />
 {/if}
 {#if bulk}
-  <BulkDialog items={bulk} onClose={() => (bulk = null)} onDone={bulkDone} />
+  <BulkDialog items={bulk} onClose={() => (bulk = null)} onConfirm={confirmBulk} />
 {/if}
 
 <style>
@@ -402,4 +453,10 @@
   .rsize { width: 70px; flex: none; text-align: right; font-size: 12.5px; font-weight: 600; color: var(--fg); }
   .rtidy { flex: 1; text-align: right; font-size: 12px; }
   .dim { color: var(--dim); }
+  .running { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px; border-radius: var(--r-md); white-space: nowrap;
+    background: color-mix(in srgb, var(--purple) 12%, transparent); color: var(--purple); font-size: 13px; font-weight: 550; }
+  .running .dim { font-weight: 500; }
+  .spin { width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+    border-top-color: currentColor; animation: spin 0.8s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
 </style>

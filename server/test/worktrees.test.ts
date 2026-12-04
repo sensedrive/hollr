@@ -260,7 +260,25 @@ describe("check / remove with git", () => {
             : [],
         }
       : { panes: [] };
-  const deps = (busy?: string) => ({ cli: [], exec: herdr(busy), now: NOW });
+  /** what the gate started in the background: the request each detached `hollr gate` got (refresh / work) */
+  let started: string[] = [];
+  const spawn = (_cmd: string[], opts: { stdin?: string }) => {
+    started.push(JSON.parse(readFileSync(opts.stdin ?? "", "utf8")).op);
+  };
+  const deps = (busy?: string) => ({ cli: ["hollr"], exec: herdr(busy), now: NOW, spawn });
+  type Job = {
+    op: string;
+    path: string;
+    phase: string;
+    force: boolean;
+    deleteBranch: boolean;
+    error?: string;
+  };
+  const jobs = async () => {
+    const view = (await worktrees({ op: "scan" }, deps())) as { jobs: Job[] };
+    return view.jobs;
+  };
+  const jobsDir = join(tmp, "state", "worktrees", "jobs");
 
   test("unsaved files and own commits are listed, and refused until forced", async () => {
     const wt = join(tmp, "wt-lossy");
@@ -288,9 +306,17 @@ describe("check / remove with git", () => {
     );
     expect(existsSync(wt)).toBe(true);
 
-    await worktrees({ op: "remove", path: wt, force: true, deleteBranch: true }, deps());
+    const queued = (await worktrees(
+      { op: "remove", path: wt, force: true, deleteBranch: true },
+      deps(),
+    )) as { job: Job };
+    // answered before anything is removed: the worker does that
+    expect(queued.job).toMatchObject({ phase: "queued", force: true, deleteBranch: true });
+    expect(existsSync(wt)).toBe(true);
+    await worktrees({ op: "work" }, deps());
     expect(existsSync(wt)).toBe(false);
     expect(sh(main, "branch", "--list", "feature/lossy").trim()).toBe("");
+    expect(await jobs()).toEqual([]);
   });
 
   test("a clean merged worktree goes without force; a space working in one blocks it", async () => {
@@ -299,11 +325,97 @@ describe("check / remove with git", () => {
     await expect(worktrees({ op: "remove", path: wt }, deps(wt))).rejects.toThrow(
       "Der Space „PR 3809“ arbeitet darin",
     );
-    const r = (await worktrees({ op: "remove", path: wt, deleteBranch: true }, deps())) as {
-      branchDeleted: boolean;
-    };
+    await worktrees({ op: "remove", path: wt, deleteBranch: true }, deps());
+    await worktrees({ op: "work" }, deps());
     expect(existsSync(wt)).toBe(false);
-    expect(r.branchDeleted).toBe(true);
+    expect(sh(main, "branch", "--list", "feature/done").trim()).toBe("");
+  });
+
+  test("a removal is a background job: queued, the worker started, shown by scan, gone when done", async () => {
+    started = [];
+    const wt = join(tmp, "wt-job");
+    sh(main, "worktree", "add", "-b", "feature/job", wt);
+    await worktrees({ op: "remove", path: wt }, deps());
+    expect(started).toContain("work");
+    expect((await jobs()).map((j) => [j.path, j.phase])).toEqual([[wt, "queued"]]);
+    // asked again while it waits: no second removal
+    await expect(worktrees({ op: "remove", path: wt }, deps())).rejects.toThrow(
+      "Wird schon entfernt",
+    );
+    await worktrees({ op: "work" }, deps());
+    expect(existsSync(wt)).toBe(false);
+    expect(await jobs()).toEqual([]);
+  });
+
+  test("a removal the worker can't do fails on its row; retry checks again, dismiss drops it", async () => {
+    const wt = join(tmp, "wt-locked");
+    sh(main, "worktree", "add", "-b", "feature/locked", wt);
+    await worktrees({ op: "remove", path: wt }, deps());
+    // locked after the confirmation: the worker checks once more
+    sh(main, "worktree", "lock", "--reason", "agent runs", wt);
+    await worktrees({ op: "work" }, deps());
+    const [failed] = await jobs();
+    expect(failed).toMatchObject({ path: wt, phase: "failed" });
+    expect(failed?.error).toContain("gesperrt (agent runs)");
+    expect(existsSync(wt)).toBe(true);
+
+    await expect(worktrees({ op: "retry", path: wt }, deps())).rejects.toThrow("gesperrt");
+    expect((await jobs())[0]?.phase).toBe("failed");
+    sh(main, "worktree", "unlock", wt);
+    await worktrees({ op: "retry", path: wt }, deps());
+    expect((await jobs())[0]?.phase).toBe("queued");
+    await worktrees({ op: "work" }, deps());
+    expect(existsSync(wt)).toBe(false);
+
+    // a refused one from „Aufräumbare entfernen“ becomes a failed job; dismiss takes it away
+    const busy = join(tmp, "wt-busy");
+    sh(main, "worktree", "add", "-b", "feature/busy", busy);
+    writeFileSync(join(busy, "draft.md"), "x\n");
+    const cacheDir = join(tmp, "state", "worktrees");
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(
+      join(cacheDir, "scan.json"),
+      JSON.stringify({
+        version: 1,
+        host: "h",
+        at: NOW,
+        repos: [{ root: main, name: "repo" }],
+        worktrees: [{ path: busy, repo: main, branch: "feature/busy", head: "", tool: "manual" }],
+      }),
+    );
+    expect(await worktrees({ op: "bulk", paths: [busy], deleteBranch: true }, deps())).toEqual({
+      ok: true,
+      queued: 0,
+      failed: 1,
+    });
+    expect((await jobs())[0]?.error).toContain("1 ungespeicherte Änderung");
+    await worktrees({ op: "dismiss", path: busy }, deps());
+    expect(await jobs()).toEqual([]);
+    expect(existsSync(busy)).toBe(true);
+  });
+
+  test("a removal whose worker died turns into a failure that says so", async () => {
+    mkdirSync(jobsDir, { recursive: true });
+    writeFileSync(
+      join(jobsDir, "dead.json"),
+      JSON.stringify({
+        op: "remove",
+        path: join(tmp, "wt-orphaned-job"),
+        repo: main,
+        branch: "x",
+        phase: "removing",
+        startedAt: NOW - 60_000,
+        at: NOW - 60_000,
+        deleteBranch: false,
+        force: false,
+        // no such process
+        pid: 2 ** 22 + 12345,
+      }),
+    );
+    const [job] = await jobs();
+    expect(job).toMatchObject({ phase: "failed" });
+    expect(job?.error).toContain("Hintergrundprozess endete");
+    rmSync(join(jobsDir, "dead.json"));
   });
 
   test("the main checkout is never removed", async () => {

@@ -95,9 +95,17 @@ export default {
   "Branch {branch} auch löschen": "Also delete branch {branch}",
   "Der Branch hat 1 Commit, der nur hier ist": "The branch has 1 commit that is only here",
   "Der Branch hat {n} Commits, die nur hier sind": "The branch has {n} commits that are only here",
-  "Entferne …": "Removing …",
   "Mit Verlust entfernen": "Remove and lose it",
-  "Worktree entfernt": "Worktree removed",
+  // removals in the background (a job on the server)
+  "wird entfernt …": "removing …",
+  "wartet …": "waiting …",
+  fehlgeschlagen: "failed",
+  "Entfernen fehlgeschlagen": "Removing failed",
+  "1 wird entfernt …": "1 being removed …",
+  "{n} werden entfernt …": "{n} being removed …",
+  "{size} werden frei": "{size} to be freed",
+  "Läuft im Hintergrund auf dem Server weiter – auch wenn du die App schließt.":
+    "Keeps running on the server in the background – even if you close the app.",
   // remove the clean-up ones
   "1 aufräumbaren Worktree entfernen?": "Remove 1 clean-up worktree?",
   "{n} aufräumbare Worktrees entfernen?": "Remove {n} clean-up worktrees?",
@@ -108,7 +116,6 @@ export default {
   "Branches mitlöschen": "Delete the branches too",
   "Ihre Commits sind gepusht oder gemergt": "Their commits are pushed or merged",
   "{n} entfernen": "Remove {n}",
-  "{n} blieben stehen": "{n} stayed",
   "Hollr auf diesem Rechner ist zu alt für die Worktree-Übersicht.": "Hollr on this machine is too old for the worktree overview.",
   "Hollr aktualisieren …": "Update Hollr …",
 };

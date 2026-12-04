@@ -2,19 +2,22 @@
   // „Worktree entfernen?“ – asks the server first what would be lost (checked live: unsaved files, commits that exist
   // only here). Nothing lost: one plain confirmation (`git worktree remove`). Losses: they are listed and the button
   // says so („Mit Verlust entfernen“) – only that click sends `force`. Can't go at all (a space works in it, locked,
-  // folder gone): the reason, no button.
+  // folder gone): the reason, no button. Confirming closes it at once: the server removes in the background and the
+  // row shows it (AGENTS.md).
   import { onMount } from "svelte";
   import Icon from "$lib/components/git/Icon.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import { t } from "$lib/i18n";
   import { bytes, errText } from "$lib/serverapi";
-  import { checkWorktree, heavySize, removeWorktree, type Worktree, type WorktreeCheck } from "./worktrees";
+  import { checkWorktree, heavySize, type Worktree, type WorktreeCheck } from "./worktrees";
 
-  let { server, w, onClose, onDone }: { server: string; w: Worktree; onClose: () => void; onDone: (note?: string) => void } = $props();
+  let { w, server, onClose, onConfirm }: {
+    server: string; w: Worktree; onClose: () => void;
+    onConfirm: (opts: { deleteBranch: boolean; force?: boolean }) => void;
+  } = $props();
 
   let info = $state<WorktreeCheck | null>(null);
   let error = $state("");
-  let busy = $state(false);
   let deleteBranch = $state(false);
 
   const lossy = $derived(!!info && (info.dirty > 0 || info.unpushed > 0));
@@ -32,17 +35,9 @@
       .catch((e) => (error = errText(e)));
   });
 
-  async function remove() {
+  function remove() {
     if (!info || info.blocked) return;
-    busy = true;
-    error = "";
-    try {
-      const r = await removeWorktree(server, w.path, { deleteBranch: deleteBranch && info.branchDeletable, ...(lossy ? { force: true } : {}) });
-      onDone(r.note);
-    } catch (e) {
-      error = errText(e);
-      busy = false;
-    }
+    onConfirm({ deleteBranch: deleteBranch && info.branchDeletable, ...(lossy ? { force: true } : {}) });
   }
 </script>
 
@@ -96,8 +91,8 @@
     <span class="cmd mono">{lossy ? "git worktree remove --force" : "git worktree remove"}</span>
     <button class="btn" onclick={onClose}>{t("Abbrechen")}</button>
     {#if info && !info.blocked}
-      <button class="btn solid-danger" disabled={busy} onclick={remove}><Icon name="trash" size={14} />
-        {busy ? t("Entferne …") : lossy ? t("Mit Verlust entfernen") : t("Entfernen")}</button>
+      <button class="btn solid-danger" onclick={remove}><Icon name="trash" size={14} />
+        {lossy ? t("Mit Verlust entfernen") : t("Entfernen")}</button>
     {/if}
   </div>
 </Modal>

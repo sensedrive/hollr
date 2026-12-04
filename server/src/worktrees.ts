@@ -13,8 +13,11 @@
  * facts, then the sizes one by one (`du`, cached per folder until it changes), the progress in the state dir. Nothing
  * is removed automatically: `remove` is `git worktree remove` for one worktree the user picked, refused while it holds
  * work that exists nowhere else unless the request carries `force` – which the app only sends after a second
- * confirmation that listed those losses. `prune` lets git forget worktrees whose folder is gone.
+ * confirmation that listed those losses. `prune` lets git forget worktrees whose folder is gone. Both are checked at
+ * once (a refusal answers right away) and then run as background jobs (WorktreeJob): a detached worker removes one
+ * after the other, `scan` shows each worktree's job until it is gone, a failure stays on its row (`retry`/`dismiss`).
  */
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -117,6 +120,35 @@ export interface Worktree extends ScannedWorktree {
   openVia?: string;
   /** removable without losing anything: see isTidy */
   tidy: boolean;
+  /** its removal running in the background, or failed (a missing one: its repo's prune) */
+  job?: Pick<WorktreeJob, "phase" | "startedAt" | "error">;
+}
+
+/**
+ * A removal running as a background job (AGENTS.md: slow work is a job on the server): `remove` checks at once and
+ * answers, a detached worker runs `git worktree remove` (+ branch) one job after the other. A finished job is gone
+ * (so is its worktree); a failed one stays until retried or dropped. One file per job in `<state>/worktrees/jobs/`.
+ */
+export interface WorktreeJob {
+  op: "remove" | "prune";
+  /** remove: the worktree; prune: the repo's main checkout */
+  path: string;
+  /** the repo's main checkout */
+  repo: string;
+  branch: string | null;
+  /** queued: waits for the worker (one removal at a time) */
+  phase: "queued" | "removing" | "failed";
+  startedAt: number;
+  /** ms of its last phase change */
+  at: number;
+  deleteBranch: boolean;
+  /** the losses were confirmed: `git worktree remove --force` */
+  force: boolean;
+  /** bytes it frees, from the scan */
+  size?: number;
+  /** the worker running it */
+  pid?: number;
+  error?: string;
 }
 
 export interface RepoInfo {
@@ -155,8 +187,22 @@ export interface ScanProgress {
 }
 
 export interface WorktreesRequest {
-  op?: "scan" | "rescan" | "refresh" | "check" | "remove" | "prune" | "reveal";
+  op?:
+    | "scan"
+    | "rescan"
+    | "refresh"
+    | "check"
+    | "remove"
+    | "bulk"
+    | "prune"
+    | "retry"
+    | "dismiss"
+    | "work"
+    | "reveal";
+  /** remove, retry, dismiss: the worktree (a prune job's: the repo) */
   path?: string;
+  /** bulk: worktrees to remove (missing ones: their repo is pruned), never forced */
+  paths?: string[];
   /** prune: the repo's main checkout */
   repo?: string;
   deleteBranch?: boolean;
@@ -882,14 +928,14 @@ export async function refresh(exec: Exec = execHerdr, now = Date.now()): Promise
 }
 
 /** Starts a scan in the background: when the last one is older than TTL (or `force`), at most one at a time. */
-function kick(cli: string[], force: boolean, now: number): void {
+function kick(cli: string[], force: boolean, now: number, spawn: Spawn): void {
   const last = readScan();
   if (!force && last && now - last.at < TTL) return;
   if (!cli.length || !claim(claimFile(), JOB_MS, now)) return;
   setProgress({ phase: "repos", done: 0, total: 0, startedAt: now });
   const req = join(dir(), "refresh-request.json");
   writeFileSync(req, `${JSON.stringify({ op: "refresh" })}\n`);
-  spawnDetached([...cli, "gate"], {
+  spawn([...cli, "gate"], {
     env: { ...Bun.env, SSH_ORIGINAL_COMMAND: "worktrees", BUN_BE_BUN: undefined },
     stdin: req,
   });
@@ -913,8 +959,8 @@ function disk(): Disk | undefined {
 }
 
 /** The cached scan with the live parts: which space works in a worktree (and the tool that follows from it),
- *  aufräumbar, the disk, the progress of a running scan. */
-async function view(exec: Exec, now: number) {
+ *  aufräumbar, the disk, the progress of a running scan, the removal jobs (`jobs`, and each worktree's own). */
+async function view(exec: Exec, now: number, jobs: WorktreeJob[]) {
   const scan = readScan();
   const spaces = await herdrSpaces(exec).catch(() => [] as Space[]);
   const origins = loadSpaceState().origins;
@@ -926,19 +972,34 @@ async function view(exec: Exec, now: number) {
       spaces.find((s) => !!common && !!s.repoKey && real(s.repoKey) === common)
     );
   };
-  const worktrees: Worktree[] = (scan?.worktrees ?? []).map((w) => {
+  const jobOf = (w: ScannedWorktree) =>
+    jobs.find((j) => j.op === "remove" && j.path === w.path) ??
+    (w.missing ? jobs.find((j) => j.op === "prune" && j.path === w.repo) : undefined);
+  // gone since the scan (a finished job, removed elsewhere) – a folder the scan saw missing stays listed
+  const listed = (scan?.worktrees ?? []).filter((w) => w.missing || existsSync(w.path));
+  const worktrees: Worktree[] = listed.map((w) => {
     const p = real(w.path);
     const hit = w.missing
       ? undefined
       : byRoot.find(({ root }) => root === p || root.startsWith(`${p}/`))?.s;
     const origin = hit ? (origins.get(hit.id) ?? labelOrigin(hit.label)) : undefined;
     const via = !hit && w.repo && !w.missing && !w.orphan ? repoSpace(w.repo) : undefined;
+    const job = jobOf(w);
     const out: Worktree = {
       ...w,
       tool: origin === "sandcastle" ? "sandcastle" : w.tool,
       ...(hit ? { space: { id: hit.id, label: hit.label } } : {}),
       ...(via ? { openVia: via.id } : {}),
       tidy: false,
+      ...(job
+        ? {
+            job: {
+              phase: job.phase,
+              startedAt: job.startedAt,
+              ...(job.error ? { error: job.error } : {}),
+            },
+          }
+        : {}),
     };
     out.tidy = isTidy(out, now);
     return out;
@@ -950,6 +1011,7 @@ async function view(exec: Exec, now: number) {
     disk: disk(),
     repos: scan?.repos ?? [],
     worktrees,
+    jobs,
     finder: platform() === "darwin",
   };
 }
@@ -1043,31 +1105,230 @@ function stale(path: string): string {
   return "git hat diesen Worktree vergessen – der Ordner liegt noch da. Hollr löscht keine Ordner.";
 }
 
-async function remove(req: WorktreesRequest, exec: Exec) {
-  const t = await target(req.path ?? "", exec);
-  const force = req.force === true;
-  const why = removeRefusal(t, force);
+// ── removal jobs ───────────────────────────────────────────────────────────────────────────────────
+
+/** a job „removing“ this long without finishing, or whose worker is gone, failed */
+export const STALE_MS = 30 * 60_000;
+
+const jobsDir = () => join(dir(), "jobs");
+const jobFile = (j: Pick<WorktreeJob, "op" | "path">) =>
+  join(
+    jobsDir(),
+    `${createHash("sha1").update(`${j.op}\n${j.path}`).digest("hex").slice(0, 16)}.json`,
+  );
+const workerLock = () => join(jobsDir(), "worker.lock");
+
+function readJobs(): WorktreeJob[] {
+  let names: string[];
+  try {
+    names = readdirSync(jobsDir()).filter((n) => n.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  return names
+    .map((n) => readJson<WorktreeJob>(join(jobsDir(), n)))
+    .filter((j): j is WorktreeJob => !!j?.op && !!j.path)
+    .sort((a, b) => a.startedAt - b.startedAt);
+}
+
+function alive(pid: number | undefined): boolean {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: it runs, as another user
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+const workerPid = () => Number(readJson<number>(workerLock()) ?? 0);
+
+/** One worker at a time: the lock file holds its pid; a dead worker's lock is taken over. */
+function lockWorker(): boolean {
+  mkdirSync(jobsDir(), { recursive: true });
+  for (let i = 0; i < 2; i++) {
+    try {
+      writeFileSync(workerLock(), String(process.pid), { flag: "wx" });
+      return true;
+    } catch {
+      if (alive(workerPid())) return false;
+      rmSync(workerLock(), { force: true });
+    }
+  }
+  return false;
+}
+
+type Spawn = typeof spawnDetached;
+
+/** Starts the worker for queued jobs unless one runs (`hollr gate worktrees {"op":"work"}`, detached). */
+function kickWorker(cli: string[], spawn: Spawn): void {
+  if (!cli.length || !readJobs().some((j) => j.phase === "queued") || alive(workerPid())) return;
+  const req = join(dir(), "work-request.json");
+  writeFileSync(req, `${JSON.stringify({ op: "work" })}\n`);
+  spawn([...cli, "gate"], {
+    env: { ...Bun.env, SSH_ORIGINAL_COMMAND: "worktrees", BUN_BE_BUN: undefined },
+    stdin: req,
+  });
+}
+
+/** The jobs as the apps see them: a removal whose worker died (restart, crash) or that hangs turns into a failure,
+ *  queued ones without a worker get one. */
+function liveJobs(now: number, cli: string[], spawn: Spawn): WorktreeJob[] {
+  const jobs = readJobs().map((j) => {
+    if (j.phase !== "removing" || (alive(j.pid) && now - j.at < STALE_MS)) return j;
+    const failed: WorktreeJob = {
+      ...j,
+      phase: "failed",
+      at: now,
+      error: alive(j.pid)
+        ? "Abgebrochen: lief länger als 30 Minuten ohne fertig zu werden."
+        : "Abgebrochen: der Hintergrundprozess endete vorher (Neustart?). Nochmal versuchen.",
+    };
+    writeJson(jobFile(failed), failed);
+    return failed;
+  });
+  kickWorker(cli, spawn);
+  return jobs;
+}
+
+/** Checks a removal now (refusals answer at once) and queues it. */
+async function queueRemove(
+  req: { path: string; deleteBranch?: boolean; force?: boolean },
+  exec: Exec,
+  now: number,
+): Promise<WorktreeJob> {
+  const busy = readJobs().find((j) => j.op === "remove" && j.path === req.path);
+  if (busy && busy.phase !== "failed") throw new Error("Wird schon entfernt");
+  const t = await target(req.path, exec);
+  const why = removeRefusal(t, req.force === true);
+  if (why) throw new Error(why);
+  const job: WorktreeJob = {
+    op: "remove",
+    path: t.path,
+    repo: t.repo,
+    branch: t.branch,
+    phase: "queued",
+    startedAt: now,
+    at: now,
+    deleteBranch: req.deleteBranch === true && !!t.branch && !t.isDefault,
+    force: t.loss.dirty > 0 || t.loss.unpushed > 0,
+    ...(t.size !== undefined ? { size: t.size } : {}),
+  };
+  writeJson(jobFile(job), job);
+  return job;
+}
+
+function queuePrune(repo: string, now: number): WorktreeJob {
+  if (!readScan()?.repos.some((r) => r.root === repo)) throw new Error("Unbekanntes Repo");
+  const busy = readJobs().find((j) => j.op === "prune" && j.path === repo);
+  if (busy && busy.phase !== "failed") return busy;
+  const job: WorktreeJob = {
+    op: "prune",
+    path: repo,
+    repo,
+    branch: null,
+    phase: "queued",
+    startedAt: now,
+    at: now,
+    deleteBranch: false,
+    force: false,
+  };
+  writeJson(jobFile(job), job);
+  return job;
+}
+
+/** Many at once („Aufräumbare entfernen“): each checked and queued; a refused one becomes a failed job on its row. */
+async function bulk(req: WorktreesRequest, exec: Exec, now: number) {
+  const cached = readScan()?.worktrees ?? [];
+  let queued = 0;
+  let failed = 0;
+  for (const path of req.paths ?? []) {
+    const w = cached.find((x) => x.path === path);
+    if (w?.missing) {
+      queuePrune(w.repo, now);
+      queued++;
+      continue;
+    }
+    try {
+      await queueRemove({ path, deleteBranch: req.deleteBranch }, exec, now);
+      queued++;
+    } catch (err) {
+      // gone already (the list was older): nothing to show
+      if (!w || !existsSync(path)) continue;
+      const job: WorktreeJob = {
+        op: "remove",
+        path,
+        repo: w.repo,
+        branch: w.branch,
+        phase: "failed",
+        startedAt: now,
+        at: now,
+        deleteBranch: req.deleteBranch === true,
+        force: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
+      writeJson(jobFile(job), job);
+      failed++;
+    }
+  }
+  return { ok: true, queued, failed };
+}
+
+/** A failed job again, with its options (a confirmed loss stays confirmed); checked again like a new one. */
+async function retry(path: string, exec: Exec, now: number): Promise<WorktreeJob> {
+  const job = readJobs().find((j) => j.path === path && j.phase === "failed");
+  if (!job) throw new Error("Kein fehlgeschlagenes Entfernen");
+  if (job.op === "prune") {
+    const again: WorktreeJob = { ...job, phase: "queued", startedAt: now, at: now };
+    delete again.error;
+    writeJson(jobFile(again), again);
+    return again;
+  }
+  try {
+    return await queueRemove({ path, deleteBranch: job.deleteBranch, force: job.force }, exec, now);
+  } catch (err) {
+    // still refused: the row says why, now
+    writeJson(jobFile(job), {
+      ...job,
+      at: now,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
+}
+
+function dismiss(path: string) {
+  for (const j of readJobs())
+    if (j.path === path && j.phase === "failed") rmSync(jobFile(j), { force: true });
+  return { ok: true };
+}
+
+/** `git worktree remove` (+ branch) for a queued job – checked once more: a space may have opened it since,
+ *  new work may have appeared that the confirmation didn't list. */
+async function removeNow(job: WorktreeJob, exec: Exec): Promise<void> {
+  // removed meanwhile (Sandcastle's tidy, a terminal): what the job wanted
+  const t = await target(job.path, exec).catch((err: unknown) => {
+    if (existsSync(job.path)) throw err;
+    return null;
+  });
+  if (!t) return;
+  const why = removeRefusal(t, job.force);
   if (why) throw new Error(why);
   const lossy = t.loss.dirty > 0 || t.loss.unpushed > 0;
   const rm = await git(t.repo, "worktree", "remove", ...(lossy ? ["--force"] : []), t.path);
   if (!rm.ok) throw new Error(`git worktree remove: ${rm.err.trim().split("\n")[0]}`);
   log("worktrees", `entfernt: ${t.path}${lossy ? " (mit Verlust, bestätigt)" : ""}`);
   dropFromCache((w) => w.path === t.path);
-  let branchDeleted = false;
-  let note: string | undefined;
-  if (req.deleteBranch && t.branch && !t.isDefault) {
+  if (job.deleteBranch && t.branch && !t.isDefault) {
     // its commits are elsewhere (a remote, the default branch, a merged PR) or their loss was confirmed
     const del = await git(t.repo, "branch", "-D", t.branch);
-    branchDeleted = del.ok;
     if (del.ok) log("worktrees", `Branch gelöscht: ${t.branch}`);
-    else note = `Branch ${t.branch} blieb: ${del.err.trim().split("\n")[0]}`;
+    else log("worktrees", `Branch ${t.branch} blieb: ${del.err.trim().split("\n")[0]}`);
   }
-  return { ok: true, branchDeleted, ...(note ? { note } : {}) };
 }
 
-async function prune(repo: string) {
-  const known = readScan()?.repos.some((r) => r.root === repo);
-  if (!known) throw new Error("Unbekanntes Repo");
+async function pruneNow(repo: string): Promise<void> {
   const r = await git(repo, "worktree", "prune");
   if (!r.ok) throw new Error(`git worktree prune: ${r.err.trim().split("\n")[0]}`);
   log("worktrees", `aufgeräumt (prune): ${repo}`);
@@ -1076,7 +1337,39 @@ async function prune(repo: string) {
     parsePorcelain((await git(repo, "worktree", "list", "--porcelain")).out).map((e) => e.path),
   );
   dropFromCache((w) => w.repo === repo && w.missing && !left.has(w.path));
-  return { ok: true };
+}
+
+/** The worker (detached): the queued jobs, oldest first, one at a time – git takes one remove per repo, and the
+ *  disk is the bottleneck anyway. A job queued while it releases its lock gets it back. */
+export async function work(exec: Exec = execHerdr): Promise<void> {
+  for (;;) {
+    if (!lockWorker()) return;
+    try {
+      for (;;) {
+        const job = readJobs().find((j) => j.phase === "queued");
+        if (!job) break;
+        const running: WorktreeJob = {
+          ...job,
+          phase: "removing",
+          pid: process.pid,
+          at: Date.now(),
+        };
+        writeJson(jobFile(running), running);
+        try {
+          if (job.op === "prune") await pruneNow(job.path);
+          else await removeNow(job, exec);
+          rmSync(jobFile(job), { force: true });
+        } catch (err) {
+          const error = err instanceof Error ? err.message : String(err);
+          log("worktrees", `Entfernen fehlgeschlagen: ${job.path}: ${error}`);
+          writeJson(jobFile(job), { ...running, phase: "failed", at: Date.now(), error });
+        }
+      }
+    } finally {
+      rmSync(workerLock(), { force: true });
+    }
+    if (!readJobs().some((j) => j.phase === "queued")) return;
+  }
 }
 
 function reveal(path: string) {
@@ -1093,24 +1386,55 @@ function reveal(path: string) {
 
 export async function worktrees(
   req: WorktreesRequest,
-  deps: { cli: string[]; exec?: Exec; now?: number },
+  deps: { cli: string[]; exec?: Exec; now?: number; spawn?: Spawn },
 ): Promise<unknown> {
   const exec = deps.exec ?? execHerdr;
   const now = deps.now ?? Date.now();
+  const spawn = deps.spawn ?? spawnDetached;
   switch (req.op ?? "scan") {
     case "scan":
     case "rescan":
-      kick(deps.cli, req.op === "rescan", now);
-      return view(exec, now);
+      kick(deps.cli, req.op === "rescan", now, spawn);
+      return view(exec, now, liveJobs(now, deps.cli, spawn));
     case "refresh":
       await refresh(exec, now);
       return { ok: true };
     case "check":
       return check(req.path ?? "", exec);
-    case "remove":
-      return remove(req, exec);
-    case "prune":
-      return prune(req.repo ?? "");
+    case "remove": {
+      const job = await queueRemove(
+        { path: req.path ?? "", deleteBranch: req.deleteBranch, force: req.force },
+        exec,
+        now,
+      );
+      log(
+        "worktrees",
+        `Entfernen eingereiht: ${job.path}${job.force ? " (mit Verlust, bestätigt)" : ""}`,
+      );
+      kickWorker(deps.cli, spawn);
+      return { ok: true, job };
+    }
+    case "bulk": {
+      const r = await bulk(req, exec, now);
+      log("worktrees", `Aufräumen eingereiht: ${r.queued}, abgelehnt: ${r.failed}`);
+      kickWorker(deps.cli, spawn);
+      return r;
+    }
+    case "prune": {
+      const job = queuePrune(req.repo ?? "", now);
+      kickWorker(deps.cli, spawn);
+      return { ok: true, job };
+    }
+    case "retry": {
+      const job = await retry(req.path ?? "", exec, now);
+      kickWorker(deps.cli, spawn);
+      return { ok: true, job };
+    }
+    case "dismiss":
+      return dismiss(req.path ?? "");
+    case "work":
+      await work(exec);
+      return { ok: true };
     case "reveal":
       return reveal(req.path ?? "");
     default:
