@@ -12619,6 +12619,26 @@
         }
       }
     },
+    "Läufe & Grills ruhiger: eine Zeile pro Eintrag, Farbe nur wo etwas wartet oder läuft; Sandcastle-Einträge lassen sich nicht mehr verstecken.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs & Grills calmer: one line per entry, colour only where something waits or runs; Sandcastle entries can no longer be hidden."
+          }
+        }
+      }
+    },
+    "Worktrees: Entfernen läuft im Hintergrund auf dem Server weiter – die Liste zeigt „wird entfernt …“, Fehler bleiben mit „Erneut versuchen“ stehen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktrees: removing goes on in the background on the server – the list shows “being removed …”, failures stay with “Try again”."
+          }
+        }
+      }
+    },
     "Läufe & Grills: im Spaces-Tab neben Spaces und Chats – Läufe und Grills aller Maschinen, was auf dich wartet oben, mit Fortschritt und Maschinen-Auswahl.": {
       "localizations": {
         "en": {

@@ -193,6 +193,12 @@ export default {
     "Context next to the session: a Sandcastle session shows ticket, PR with failed checks, test server, run and grill steps on the right – with jumps to the PR, run plan and ticket.",
   "Dateivorschau: HTML-Dateien erscheinen als Seite (ohne Skripte, umschaltbar auf den Quelltext), PDFs Seite für Seite mit Zoom. PDFs brauchen Hollr 0.64 auf dem Server.":
     "File preview: HTML files show as a page (without scripts, switchable to the source), PDFs page by page with zoom. PDFs need Hollr 0.64 on the server.",
+  "Aufräumen statt Worktrees: Reiter Worktrees, Docker, Caches, Git und Prozesse je Maschine – Docker-Images, Test-Stacks gemergter PRs, Tool-Caches (auch mit Mole), Remote-Branches, GitHub-Actions-Artefakte, Build-Ordner wie node_modules und Prozesse, die Speicher fressen. Alles nur auf deinen Klick und im Hintergrund. Braucht Hollr 0.67 auf dem Server.":
+    "Clean-up instead of Worktrees: tabs Worktrees, Docker, Caches, Git and Processes per machine – Docker images, test stacks of merged PRs, tool caches (Mole too), remote branches, GitHub Actions artifacts, build folders like node_modules and processes that eat memory. Only on your click and in the background. Needs Hollr 0.67 on the server.",
+  "Läufe & Grills ruhiger: eine Zeile pro Eintrag, Farbe nur wo etwas wartet oder läuft; Sandcastle-Einträge lassen sich nicht mehr verstecken. Im Laufplan steht eine Spur nach ihrem Lauf wieder auf „frei“.":
+    "Runs & Grills calmer: one line per entry, colour only where something waits or runs; Sandcastle entries can no longer be hidden. In the run plan a track is „free“ again after its run.",
+  "Optisch nachgebessert: Update-Hinweis, schmale Fenster, Inbox wenn eine Maschine nicht erreichbar ist.":
+    "Visual touch-ups: update notice, narrow windows, Inbox when a machine is unreachable.",
   "Diktat: Die Mikrofon-Freigabe wird vor der Aufnahme geprüft – fehlt sie, fragt macOS sofort bzw. die Meldung kommt, bevor du sprichst, nicht erst danach.":
     "Dictation: the microphone permission is checked before recording – if it's missing, macOS asks right away or the message comes before you speak, not afterwards.",
   "Worktrees: Ist die Liste älter als git (inzwischen entfernt oder von git vergessen), sagt der Entfernen-Dialog das statt „git kennt diesen Worktree nicht“, und die Liste frischt sich auf.":

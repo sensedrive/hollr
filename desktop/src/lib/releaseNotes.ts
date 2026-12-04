@@ -12,6 +12,16 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 120,
+    version: "0.67.0",
+    date: "04.12.2026",
+    items: [
+      { icon: "🧹", text: "Aufräumen statt Worktrees: Reiter Worktrees, Docker, Caches, Git und Prozesse je Maschine – Docker-Images, Test-Stacks gemergter PRs, Tool-Caches (auch mit Mole), Remote-Branches, GitHub-Actions-Artefakte, Build-Ordner wie node_modules und Prozesse, die Speicher fressen. Alles nur auf deinen Klick und im Hintergrund. Braucht Hollr 0.67 auf dem Server." },
+      { icon: "🏰", text: "Läufe & Grills ruhiger: eine Zeile pro Eintrag, Farbe nur wo etwas wartet oder läuft; Sandcastle-Einträge lassen sich nicht mehr verstecken. Im Laufplan steht eine Spur nach ihrem Lauf wieder auf „frei“." },
+      { icon: "🎨", text: "Optisch nachgebessert: Update-Hinweis, schmale Fenster, Inbox wenn eine Maschine nicht erreichbar ist." },
+    ],
+  },
+  {
     build: 119,
     version: "0.66.3",
     date: "04.12.2026",

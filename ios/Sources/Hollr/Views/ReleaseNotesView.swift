@@ -10,6 +10,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 90, date: "04.12.2026", items: [
+            ("building.columns.fill", String(localized: "Läufe & Grills ruhiger: eine Zeile pro Eintrag, Farbe nur wo etwas wartet oder läuft; Sandcastle-Einträge lassen sich nicht mehr verstecken.")),
+            ("internaldrive", String(localized: "Worktrees: Entfernen läuft im Hintergrund auf dem Server weiter – die Liste zeigt „wird entfernt …“, Fehler bleiben mit „Erneut versuchen“ stehen.")),
+        ]),
         ReleaseNote(build: 89, date: "04.12.2026", items: [
             ("building.columns.fill", String(localized: "Läufe & Grills: im Spaces-Tab neben Spaces und Chats – Läufe und Grills aller Maschinen, was auf dich wartet oben, mit Fortschritt und Maschinen-Auswahl.")),
             ("internaldrive", String(localized: "Worktrees & Speicher (Mehr): alle Worktrees eines Rechners mit Größe und freiem Platz; „Aufräumbar“ zeigt, was gemergt und sauber ist, entfernt wird nur auf Tippen. Braucht Hollr 0.65.1 auf dem Server.")),
