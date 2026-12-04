@@ -177,11 +177,12 @@
     }
   }
 
-  /** a failed removal: again (the server checks again first) or off its row */
+  /** a failed removal: again (the server checks again first) or off its row. A missing worktree's job is its repo's
+   *  prune, filed under the repo's path. */
   async function settle(server: string, w: Worktree, op: typeof retryRemoval) {
     busy[w.path] = true;
     try {
-      await op(server, w.path);
+      await op(server, w.missing ? w.repo : w.path);
     } catch (e) {
       showError(e);
     }
