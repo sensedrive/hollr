@@ -11349,6 +11349,16 @@
         }
       }
     },
+    "Sandcastle: „Auschecken“ an jedem offenen PR im Ticket – Maschine wählen, Hollr legt den Worktree an oder öffnet den, den es dort schon gibt. Braucht Hollr 0.66 auf dem Server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sandcastle: “Check out” on every open PR in the ticket – pick the machine, Hollr creates the worktree or opens the one already there. Needs Hollr 0.66 on the server."
+          }
+        }
+      }
+    },
     "Hollr Next: neue Tab-Leiste mit der Inbox als Start – Fragen, Freigaben und fertige Arbeit aller Maschinen an einem Ort.": {
       "localizations": {
         "en": {

@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 116,
+    version: "0.66.0",
+    date: "04.12.2026",
+    items: [
+      { icon: "🌿", text: "Sandcastle: „Auschecken“ an jedem offenen PR im Ticket – Maschine wählen, Hollr legt den Worktree an (mit .env und Installation) oder öffnet den, den es dort schon gibt. Braucht Hollr 0.66 auf dem Server." },
+      { icon: "🎫", text: "Tickets aus dem Chat (⌘K, Links, Kontext) öffnen sich rechts als Overlay – der Chat bleibt, wo er war; „Im Board öffnen“ wechselt ins Board." },
+    ],
+  },
+  {
     build: 115,
     version: "0.65.2",
     date: "03.12.2026",

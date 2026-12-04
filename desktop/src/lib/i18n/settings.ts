@@ -193,6 +193,10 @@ export default {
     "Context next to the session: a Sandcastle session shows ticket, PR with failed checks, test server, run and grill steps on the right – with jumps to the PR, run plan and ticket.",
   "Dateivorschau: HTML-Dateien erscheinen als Seite (ohne Skripte, umschaltbar auf den Quelltext), PDFs Seite für Seite mit Zoom. PDFs brauchen Hollr 0.64 auf dem Server.":
     "File preview: HTML files show as a page (without scripts, switchable to the source), PDFs page by page with zoom. PDFs need Hollr 0.64 on the server.",
+  "Sandcastle: „Auschecken“ an jedem offenen PR im Ticket – Maschine wählen, Hollr legt den Worktree an (mit .env und Installation) oder öffnet den, den es dort schon gibt. Braucht Hollr 0.66 auf dem Server.":
+    "Sandcastle: “Check out” on every open PR in the ticket – pick the machine, Hollr creates the worktree (with .env and install) or opens the one already there. Needs Hollr 0.66 on the server.",
+  "Tickets aus dem Chat (⌘K, Links, Kontext) öffnen sich rechts als Overlay – der Chat bleibt, wo er war; „Im Board öffnen“ wechselt ins Board.":
+    "Tickets from the chat (⌘K, links, Context) open as an overlay on the right – the chat stays where it was; “Open in board” switches to the board.",
   "Behoben: Beim Beenden und beim Neustart nach einem Update meldete macOS oft „Hollr Desktop wurde unerwartet beendet“. Das geladene Diktat-Modell wird jetzt vorher freigegeben.":
     "Fixed: on quit and on the restart after an update macOS often reported “Hollr Desktop quit unexpectedly”. The loaded dictation model is now freed first.",
   "Springst du zu einer Sitzung, öffnet sich links der passende Reiter (Spaces, Chats oder Läufe & Grills), der Abschnitt klappt auf und der Eintrag ist markiert.":
