@@ -7,7 +7,8 @@ Answer: the branch sits right of the name in the dim mono caption style (10.5px)
 worktree name keeps its width, the branch ellipsizes down to a short stub („feature/…“), the tooltip has it whole.
 Noise rules: a repo row shows its branch only while you are in it or when it is not the default branch (so 15 × „main“
 never line up); a session shows a branch only when its folder sits on another branch than its space (a session cd'd into
-a worktree), since every session of one checkout shares that checkout's branch; a worktree hides it only when it equals its name.
+a worktree), since every session of one checkout shares that checkout's branch; a worktree hides it when its name already
+says it (the branch itself, without its type prefix, or with „/“ as „-“).
 """
 import sys
 

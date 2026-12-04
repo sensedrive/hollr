@@ -41,8 +41,13 @@ describe("spaceBranch", () => {
     expect(spaceBranch(tendr, false, true)).toBe("main");
     expect(spaceBranch(sp("w4", "/p/h", "feature/x"), false, false)).toBe("feature/x");
   });
-  test("a worktree unless the branch is its name", () => {
+  test("a worktree unless its name already says the branch", () => {
     expect(spaceBranch(sp("w5", "/p/a", "TENDR-1-a", "tendr-1-a"), true, false)).toBeUndefined();
-    expect(spaceBranch(sp("w5", "/p/a", "feature/TENDR-1-a", "TENDR-1-a"), true, false)).toBe("feature/TENDR-1-a");
+    expect(spaceBranch(sp("w5", "/p/a", "feature/TENDR-978-bestellschluss", "TENDR-978-bestellschluss"), true, false)).toBeUndefined();
+    expect(spaceBranch(sp("w5", "/p/a", "feature/playr", "feature-playr"), true, false)).toBeUndefined();
+    // a name that doesn't say it: the branch shows
+    expect(spaceBranch(sp("w5", "/p/a", "chore/PLAYR-2-playr-wurzel", "feature-playr"), true, false)).toBe("chore/PLAYR-2-playr-wurzel");
+    expect(spaceBranch(sp("w5", "/p/a", "feature/TENDR-1153-schnellerfassung", "PR 3990 · TENDR-1153 Schnellerfassung"), true, false))
+      .toBe("feature/TENDR-1153-schnellerfassung");
   });
 });

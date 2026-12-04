@@ -348,9 +348,6 @@
         <Icon name="inbox" size={16} /><span class="grow">{t("Inbox")}</span>
         {#if needsCount}<span class="count" title={t("Braucht dich")}>{needsCount}</span>{/if}
       </button>
-      <button class="nav" class:active={nav.route.view === "spaces"} title="{t('Spaces')} ({mod}2)" onclick={() => go({ view: "spaces" })}>
-        <Icon name="layers" size={16} /><span class="grow">{t("Spaces")}</span>
-      </button>
       <button class="nav" class:active={nav.route.view === "worktrees"} title={t("Worktrees & Speicher")} onclick={() => go({ view: "worktrees" })}>
         <Icon name="drive" size={16} /><span class="grow">{t("Worktrees")}</span>
       </button>
