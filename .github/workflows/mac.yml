@@ -15,7 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         arch: [arm64, x86_64]
-    runs-on: macos-26
+    # the same toolchain as the TestFlight upload (testflight.yml), so a build Xcode 27 breaks shows up here first
+    runs-on: xcode-27
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4

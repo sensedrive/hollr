@@ -13,7 +13,8 @@ concurrency: { group: testflight, cancel-in-progress: false }
 
 jobs:
   upload:
-    runs-on: macos-26
+    # App Store Connect takes only iOS 27 SDK builds from April 2027 (ITMS-90725): the Xcode 27 image, macOS 27
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
