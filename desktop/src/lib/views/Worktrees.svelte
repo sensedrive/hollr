@@ -329,7 +329,8 @@
 
 {#if removing}
   {@const r = removing}
-  <RemoveDialog server={r.server} w={r.w} onClose={() => (removing = null)} onDone={(note) => removed(r.server, note)} />
+  <!-- closing reloads: a check may have found the list older than git (the server updated its cache) -->
+  <RemoveDialog server={r.server} w={r.w} onClose={() => { removing = null; load(r.server); }} onDone={(note) => removed(r.server, note)} />
 {/if}
 {#if bulk}
   <BulkDialog items={bulk} onClose={() => (bulk = null)} onDone={bulkDone} />

@@ -961,13 +961,13 @@ async function target(path: string, exec: Exec) {
   if (!isAbsolute(path)) throw new Error("Pfad muss absolut sein");
   const cached = readScan()?.worktrees.find((w) => w.path === path);
   const common = checkoutOf(path)?.common ?? (cached?.repo ? checkoutOf(cached.repo)?.common : "");
-  if (!common) throw new Error("Kein git-Worktree");
+  if (!common) throw new Error(existsSync(path) ? "Kein git-Worktree" : stale(path));
   const listed = await gitDirCmd(common, "worktree", "list", "--porcelain");
   const entries = parsePorcelain(listed.out);
   const p = real(path);
   const i = entries.findIndex((e) => e.path === path || real(e.path) === p);
   const entry = entries[i];
-  if (!entry) throw new Error("git kennt diesen Worktree nicht");
+  if (!entry) throw new Error(stale(path));
   const mainRoot = entries[0]?.bare ? common : (entries[0]?.path ?? "");
   const missing = entry.prunable !== undefined || !existsSync(path);
   const defaultRef = await defaultRefOf(common);
@@ -1023,6 +1023,24 @@ function dropFromCache(paths: (w: ScannedWorktree) => boolean): void {
   const scan = readScan();
   if (!scan) return;
   writeJson(scanFile(), { ...scan, worktrees: scan.worktrees.filter((w) => !paths(w)) });
+}
+
+/** git no longer lists `path` though the (older) list still has it: removed meanwhile (Sandcastle's tidy, a ticket
+ *  closed, a terminal) or pruned while the folder stayed. The cache learns it, the answer says which. */
+function stale(path: string): string {
+  if (!existsSync(path)) {
+    dropFromCache((w) => w.path === path);
+    return "Dieser Worktree ist schon entfernt – die Liste war älter.";
+  }
+  const scan = readScan();
+  if (scan)
+    writeJson(scanFile(), {
+      ...scan,
+      worktrees: scan.worktrees.map((w) =>
+        w.path === path ? { ...w, branch: null, head: "", orphan: true } : w,
+      ),
+    });
+  return "git hat diesen Worktree vergessen – der Ordner liegt noch da. Hollr löscht keine Ordner.";
 }
 
 async function remove(req: WorktreesRequest, exec: Exec) {

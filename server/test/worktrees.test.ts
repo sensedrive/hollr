@@ -1,5 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -303,5 +311,50 @@ describe("check / remove with git", () => {
       "Hauptordner",
     );
     expect(existsSync(main)).toBe(true);
+  });
+
+  test("a list older than git: removed meanwhile, or forgotten while the folder stays – said so, cache updated", async () => {
+    const scanFile = join(tmp, "state", "worktrees", "scan.json");
+    const cache = (...paths: string[]) => {
+      mkdirSync(join(tmp, "state", "worktrees"), { recursive: true });
+      const row = (path: string) => ({
+        path,
+        repo: main,
+        branch: "feature/x",
+        head: "abc",
+        tool: "manual",
+      });
+      // the cache's own format version (worktrees.ts VERSION)
+      const scan = {
+        version: 1,
+        host: "h",
+        at: NOW,
+        repos: [{ root: main, name: "repo" }],
+        worktrees: paths.map(row),
+      };
+      writeFileSync(scanFile, JSON.stringify(scan));
+    };
+    const cached = () =>
+      (
+        JSON.parse(readFileSync(scanFile, "utf8")) as {
+          worktrees: { path: string; orphan?: boolean }[];
+        }
+      ).worktrees;
+
+    const gone = join(tmp, "wt-gone");
+    sh(main, "worktree", "add", "-b", "feature/gone", gone);
+    const forgotten = join(tmp, "wt-forgotten");
+    sh(main, "worktree", "add", "-b", "feature/forgotten", forgotten);
+    cache(gone, forgotten);
+    // a ticket closed in a terminal; git's own entry of the other one pruned away
+    sh(main, "worktree", "remove", gone);
+    rmSync(join(main, ".git", "worktrees", "wt-forgotten"), { recursive: true, force: true });
+
+    await expect(worktrees({ op: "check", path: gone }, deps())).rejects.toThrow("schon entfernt");
+    await expect(worktrees({ op: "remove", path: forgotten, force: true }, deps())).rejects.toThrow(
+      "git hat diesen Worktree vergessen",
+    );
+    expect(existsSync(forgotten)).toBe(true);
+    expect(cached()).toEqual([expect.objectContaining({ path: forgotten, orphan: true })]);
   });
 });
