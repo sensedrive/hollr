@@ -134,7 +134,11 @@ export function planMachines(input: PlanInput): PlanMachine[] {
       : [{ t: { id: "1", segments: legacySegments(q?.order ?? [], keyOf), auto: !q?.order.length, halt: null }, stored: false }];
     // runs without a track (hand-started, older hollr) show on the first track
     const runOf = (trackId: string, first: boolean) => live.find((r) => r.track?.id === trackId) ?? (first ? live.find((r) => !r.track) : undefined) ?? null;
-    const lockOf = (trackId: string) => status?.tracks?.find((t) => t.slug === input.slug && t.id === trackId)?.lock ?? null;
+    // an ended run's lock stays (the server records why it ended): only an open one keeps the track busy
+    const lockOf = (trackId: string) => {
+      const lock = status?.tracks?.find((t) => t.slug === input.slug && t.id === trackId)?.lock ?? null;
+      return lock && !lock.endedAt ? lock : null;
+    };
 
     const tracks = files.map(({ t, stored: isStored }, index): PlanTrack => {
       const run = runOf(t.id, index === 0);

@@ -103,6 +103,12 @@ describe("planMachines", () => {
     expect([o?.old, o?.tracks[0]?.state, keys(o)]).toEqual([true, "old", [["T-419"]]]);
   });
 
+  test("a track lock keeps the track busy only until its run ended", () => {
+    const lock = (endedAt?: string) => ({ ...statusOf([]), tracks: [{ slug: "o/r", id: "1", lock: { project: "tendr", ...(endedAt ? { endedAt } : {}) } }] });
+    const stateWith = (endedAt?: string) => planMachines(input({ statuses: new Map([["workr", lock(endedAt)]]) }))[0]?.tracks[0]?.state;
+    expect([stateWith(), stateWith("2026-12-04T13:00:00Z")]).toEqual(["running", "free"]);
+  });
+
   test("a legacy order shows as track 1 with one segment per story; it is written once something changes", () => {
     const [m] = planMachines(input({ queues: new Map([["workr", q([], { order: [431, 441, 432, 451] })]]) }));
     expect(keys(m)).toEqual([["T-413"], ["T-414"], ["T-419"]]);

@@ -501,8 +501,16 @@ function emptyEl(t: PlanTrack, m: PlanMachine, project: Project | undefined): HT
     { class: "sc-dropzone" },
     icon(ICON.plus, "sc-ico"),
     h("b", {}, "Story hierher ziehen"),
-    h("span", { class: "sc-dim" }, t.state === "offline" ? `${t.server.label} ist offline` : `${who} ist frei – sie startet sofort`),
+    h("span", { class: "sc-dim" }, emptyHint(t, who)),
   );
+}
+
+/** Under „Story hierher ziehen“: when a story dropped here would start. */
+function emptyHint(t: PlanTrack, who: string): string {
+  if (t.state === "offline") return `${t.server.label} ist offline`;
+  if (t.state === "free") return `${who} ist frei – sie startet sofort`;
+  if (t.state === "running" || t.state === "waiting") return `${who} baut gerade außerhalb des Plans – sie startet danach`;
+  return `${who}: ${trackLabel(t)} – sie startet, sobald es weitergeht`;
 }
 
 /** A track's column (desktop) or the selected track (phone). */

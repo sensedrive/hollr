@@ -168,6 +168,8 @@ export interface RunRecord {
   project?: string;
   pane?: string | null;
   startedAt?: string;
+  /** a track's lock stays after its run: set once the flow ended or the session closed */
+  endedAt?: string;
   [k: string]: unknown;
 }
 
