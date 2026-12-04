@@ -433,7 +433,8 @@
     {#if app.errors[sec.server.id]}
       <!-- the machine switcher above shows which one; here only what is wrong with it -->
       <button class="note" title={t("Server-Info")} onclick={() => go({ view: "serverinfo", server: sec.server.id })}>
-        <span class="nhead"><Icon name="offline" size={14} />{t("Keine Verbindung zu {server}", { server: sec.server.label })}</span>
+        <!-- a non-breaking hyphen: „build-01“ wraps as a whole, not as „build-“ / „01“ -->
+        <span class="nhead"><Icon name="offline" size={14} />{t("Keine Verbindung zu {server}", { server: sec.server.label.replaceAll("-", "\u2011") })}</span>
         <span class="ntext">{app.errors[sec.server.id]}</span>
       </button>
     {/if}

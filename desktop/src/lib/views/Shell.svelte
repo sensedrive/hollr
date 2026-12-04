@@ -536,7 +536,8 @@
     background: linear-gradient(135deg, var(--blue), var(--purple)); }
   .main { min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr); }
   /* isolated: the peek scrim and drawer stay above whatever the routed view layers inside */
-  .view { position: relative; isolation: isolate; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr); }
+  .view { position: relative; isolation: isolate; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr); }
   /* kept plugin pages and the routed view share the one cell */
   .view > :global(*) { grid-area: 1 / 1; }
   .kept { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); }
@@ -556,6 +557,7 @@
   .peekbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   @keyframes fade { from { opacity: 0; } }
   @keyframes drawer { from { transform: translateX(24px); opacity: 0; } }
-  .agentwrap { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 0; }
+  /* minmax(0, 1fr): the space's git panel must not push the view wider than the window (it clipped at 1024 px) */
+  .agentwrap { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); height: 100%; min-height: 0; }
   .empty { height: 100%; display: grid; place-items: center; color: var(--muted); }
 </style>

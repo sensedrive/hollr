@@ -112,7 +112,8 @@ button.row:hover { background: var(--wash); }
 .btn.danger { color: var(--red); }
 .btn.danger:hover { background: color-mix(in srgb, var(--red) 12%, transparent); border-color: color-mix(in srgb, var(--red) 35%, transparent); }
 .btn:disabled { opacity: .5; cursor: default; }
-.skeleton { background: linear-gradient(90deg, var(--raised) 25%, var(--elevated) 50%, var(--raised) 75%);
+/* a wash of the text colour: visible on the sidebar, a card and the page alike, in light and dark */
+.skeleton { background: linear-gradient(90deg, color-mix(in srgb, var(--fg) 6%, transparent) 25%, color-mix(in srgb, var(--fg) 11%, transparent) 50%, color-mix(in srgb, var(--fg) 6%, transparent) 75%);
   background-size: 200% 100%; animation: shimmer 1.3s infinite linear; border-radius: var(--r-sm); }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .toggle { appearance: none; width: 34px; height: 20px; border-radius: 99px; background: var(--border-strong); position: relative; padding: 0; border: 0; min-height: 0; cursor: pointer; flex: none; }

@@ -137,7 +137,9 @@
   .seg button:disabled { opacity: .45; cursor: default; }
   .seg button:focus-visible { outline: 2px solid var(--accent); }
   .section { margin: 4px 0 -6px; }
-  .field { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 10px; }
+  /* minmax(0, 1fr): a repo with a long branch name must not push its select past the dialog's edge */
+  .field { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 10px; }
+  .field > select { min-width: 0; }
   .field > span { color: var(--muted); }
   .pathrow { display: flex; gap: 8px; }
   .buttons { display: flex; align-items: center; gap: 8px; }

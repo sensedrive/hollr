@@ -1278,12 +1278,14 @@
     font-size: 11.5px; color: var(--dim); padding: 2px 8px; border-radius: 6px; }
   .forkline:hover { color: var(--muted); background: color-mix(in srgb, var(--fg) 5%, transparent); }
   .forkline:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  /* icon | text | time: every row's text and time line up; rows are the grid's cells (no row wrappers) */
-  .hud { font-size: 12px; display: grid; grid-template-columns: 1.3em minmax(0, 1fr) auto; column-gap: 8px; row-gap: 4px;
+  /* icon | text | time: every row's text and time line up; rows are the grid's cells (no row wrappers). In a narrow
+     chat the text keeps 12ch and the right column (the todo phase) cuts instead of pushing the task out */
+  .hud { font-size: 12px; display: grid; grid-template-columns: 1.3em minmax(12ch, 1fr) auto; column-gap: 8px; row-gap: 4px;
     align-items: baseline; padding: 7px 12px; border-radius: var(--r-row); line-height: 1.45;
     background: color-mix(in srgb, var(--raised) 55%, transparent); border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
   .hud .ic { text-align: center; }
-  .hud .meta { color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .hud .meta { color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; min-width: 0; max-width: 100%;
+    box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
   .hud .job { color: var(--dim); }
   .hud .jid { color: var(--cyan); }
   .hud .htxt { color: var(--muted); }

@@ -199,7 +199,7 @@
 </div>
 
 <style>
-  .panel { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); }
+  .panel { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg); container-type: inline-size; }
   .bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
   .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--raised); border: 1px solid var(--border); }
   .seg button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
@@ -226,5 +226,6 @@
   .from { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .placeholder { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--dim); }
   .keys { font-family: var(--mono); font-size: 11px; opacity: .7; }
-  @media (max-width: 560px) { .seg button span { display: none; } }
+  /* a narrow panel (a space at 1024 px, the chat's side panel): the tabs keep icons and titles, not their labels */
+  @container (max-width: 520px) { .seg button span { display: none; } }
 </style>

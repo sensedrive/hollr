@@ -1,13 +1,12 @@
 // In-app updates (updater.svelte.ts): the sidebar pill and Settings › Über.
 export default {
-  "Neu starten, um sie zu nutzen": "Restart to use it",
+  "Installiert · neu starten": "Installed · restart",
   "Wird installiert …": "Installing …",
   "Wird geladen …": "Downloading …",
   "Wird geladen … {pct} %": "Downloading … {pct} %",
   "Installieren fehlgeschlagen": "Installation failed",
   "Bereit zum Installieren": "Ready to install",
   "Einstellungen › Über": "Settings › About",
-  "Hollr {version} ist installiert": "Hollr {version} is installed",
   "Hollr {version}": "Hollr {version}",
   "Installieren": "Install",
   "Updates": "Updates",

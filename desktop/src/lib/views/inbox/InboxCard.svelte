@@ -189,7 +189,7 @@
       <span class="names">
         <button class="title ellipsis" title="{t('Chat öffnen')} (↩)" onclick={() => openSession(r)}>{title}</button>
         {@render space()}
-        {#if project.branch}<span class="branch mono ellipsis"><Icon name="branch" size={12} />{project.branch}</span>{/if}
+        {#if project.branch}<span class="branch mono"><Icon name="branch" size={12} /><span class="ellipsis">{project.branch}</span></span>{/if}
       </span>
       <Pill text={tag.text} color={tag.color} />
       <span class="when" title={new Date(entry.since).toLocaleString()}>{when}</span>
