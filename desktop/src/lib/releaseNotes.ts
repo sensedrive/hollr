@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 118,
+    version: "0.66.2",
+    date: "04.12.2026",
+    items: [
+      { icon: "🧹", text: "Seitenleiste aufgeräumt: „Spaces“ steht nicht mehr doppelt oben in der Navigation – die Übersicht aller Spaces gibt es weiter mit ⌘2 und über ⌘K." },
+      { icon: "🌿", text: "Worktrees zeigen ihren Branch nur noch, wenn ihr Name ihn nicht schon sagt (TENDR-978-… neben feature/TENDR-978-… fällt weg)." },
+    ],
+  },
+  {
     build: 117,
     version: "0.66.1",
     date: "04.12.2026",

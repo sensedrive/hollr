@@ -193,6 +193,10 @@ export default {
     "Context next to the session: a Sandcastle session shows ticket, PR with failed checks, test server, run and grill steps on the right – with jumps to the PR, run plan and ticket.",
   "Dateivorschau: HTML-Dateien erscheinen als Seite (ohne Skripte, umschaltbar auf den Quelltext), PDFs Seite für Seite mit Zoom. PDFs brauchen Hollr 0.64 auf dem Server.":
     "File preview: HTML files show as a page (without scripts, switchable to the source), PDFs page by page with zoom. PDFs need Hollr 0.64 on the server.",
+  "Seitenleiste aufgeräumt: „Spaces“ steht nicht mehr doppelt oben in der Navigation – die Übersicht aller Spaces gibt es weiter mit ⌘2 und über ⌘K.":
+    "Sidebar tidied: “Spaces” no longer appears twice in the navigation at the top – the overview of all spaces is still there with ⌘2 and via ⌘K.",
+  "Worktrees zeigen ihren Branch nur noch, wenn ihr Name ihn nicht schon sagt (TENDR-978-… neben feature/TENDR-978-… fällt weg).":
+    "Worktrees show their branch only when their name doesn't already say it (TENDR-978-… next to feature/TENDR-978-… is gone).",
   "Behoben: Ein fertiger Sandcastle-Lauf öffnete sich in seiner Sitzung im Hauptordner (auf main) statt im Worktree mit dem PR-Branch. Jetzt landest du im Worktree; der Tooltip nennt den Ordner.":
     "Fixed: a finished Sandcastle run opened in its session in the main folder (on main) instead of the worktree with the PR branch. Now you land in the worktree; the tooltip names the folder.",
   "Lange Lauf-Namen enden an einem ganzen Wort mit „…“, die Liste zeigt den vollen PR-Titel. Braucht Hollr 0.66.1 auf dem Server.":
