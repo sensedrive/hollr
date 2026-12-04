@@ -85,6 +85,9 @@ const ADVISOR_RE = /^[\w.:/-]{1,60}$/;
 /** the session label – the link between Hollr's views and the board */
 export const GRILL_LABEL_RE = /^(Auto-)?Grill (?:([A-Z][A-Z0-9]+-\d+) · )?#(\d+)$/;
 const GRILL_LABEL_KEY_ONLY_RE = /^(Auto-)?Grill ([A-Z][A-Z0-9]+-\d+)$/;
+/** any grill session's name: also one an agent renamed after taking on several tickets
+ *  (`Auto-Grill TENDR-1122 + TENDR-1123 · #3688 #3689`) – a grill space, even without the board link */
+export const GRILL_SESSION_RE = /^(Auto-)?Grill (?:[A-Z][A-Z0-9]+-\d+|#\d+)(?![\w-])/;
 
 // ── labels and prompts ─────────────────────────────────────────────────────────────────────────────
 

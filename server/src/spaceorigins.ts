@@ -5,7 +5,7 @@
 // a record (labelOrigin).
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { GRILL_LABEL_RE } from "./grills";
+import { GRILL_SESSION_RE } from "./grills";
 import { stateDir } from "./hiddenspaces";
 
 export type SpaceOrigin = "sandcastle" | "grill" | "chat";
@@ -154,10 +154,10 @@ export function pruneOrigins(existing: string[]): SpaceState {
   return s;
 }
 
-/** A space named like a grill session (`Auto-Grill TENDR-1 · #3`) or a board run (`Sandcastle tendr …`) is one,
- *  also when its record is gone (opened by an older Hollr, or herdr gave it a new id). */
+/** A space named like a grill session (`Auto-Grill TENDR-1 · #3`, also several tickets) or a board run
+ *  (`Sandcastle tendr …`) is one, also when its record is gone (opened by an older Hollr, or herdr gave it a new id). */
 export function labelOrigin(label: string): SpaceOrigin | undefined {
-  if (GRILL_LABEL_RE.test(label)) return "grill";
+  if (GRILL_SESSION_RE.test(label.trim())) return "grill";
   if (/^Sandcastle \S/.test(label)) return "sandcastle";
   return undefined;
 }

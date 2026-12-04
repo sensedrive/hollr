@@ -16,6 +16,7 @@ import {
   validateGrillRequest,
 } from "../src/grills";
 import type { Agent } from "../src/herdr";
+import { labelOrigin } from "../src/spaceorigins";
 
 const root = mkdtempSync(join(tmpdir(), "hollr-grills-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -146,6 +147,25 @@ describe("labels, prompts, requests", () => {
     });
     for (const no of ["Grill", "Grill TENDR-1 #3", "TENDR-1069-zeitraumkalender", "grill #3"])
       expect(parseGrillLabel(no)).toBeNull();
+  });
+
+  test("a grill space is one by its name, also after its agent took on several tickets", () => {
+    for (const yes of [
+      "Auto-Grill TENDR-1145 · #3776",
+      "Grill #12",
+      "Auto-Grill TENDR-9",
+      "Auto-Grill TENDR-1122 + TENDR-1123 · #3688 #3689",
+      "Grill #3688 #3689",
+    ])
+      expect(labelOrigin(yes)).toBe("grill");
+    for (const no of [
+      "Grill",
+      "Grillfest",
+      "Grill TENDR-1069-zeitraumkalender",
+      "grill #3",
+      "TENDR-1122 Grill",
+    ])
+      expect(labelOrigin(no)).toBeUndefined();
   });
 
   test("prompts", () => {
