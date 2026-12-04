@@ -1,6 +1,936 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "%lld Worktrees in %lld Repos · von %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld worktrees in %lld repos · by %@"
+          }
+        }
+      }
+    },
+    "+ %lld weitere": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ %lld more"
+          }
+        }
+      }
+    },
+    "1 Commit nicht gepusht": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 commit not pushed"
+          }
+        }
+      }
+    },
+    "1 Commit": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 commit"
+          }
+        }
+      }
+    },
+    "1 aufräumbaren Worktree entfernen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove 1 worktree that can go?"
+          }
+        }
+      }
+    },
+    "1 ungespeicherte Datei": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 unsaved file"
+          }
+        }
+      }
+    },
+    "Alle sind gemergt oder ihr PR ist geschlossen, nichts ist ungespeichert oder ungepusht, keiner ist in einem Space offen. Hollr prüft das vor jedem einzelnen noch einmal.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All are merged or their PR is closed, nothing is unsaved or unpushed, none is open in a space. Hollr checks this again before each one."
+          }
+        }
+      }
+    },
+    "Arbeit endgültig verwerfen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard the work for good?"
+          }
+        }
+      }
+    },
+    "Aufräumbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can go"
+          }
+        }
+      }
+    },
+    "Aufräumen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean up"
+          }
+        }
+      }
+    },
+    "Branch %@ auch löschen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also delete branch %@"
+          }
+        }
+      }
+    },
+    "Branches mitlöschen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete their branches too"
+          }
+        }
+      }
+    },
+    "Build-Ordner": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build folders"
+          }
+        }
+      }
+    },
+    "Build-Ordner, kommen wieder: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build folders, they come back: %@"
+          }
+        }
+      }
+    },
+    "Der Branch hat 1 Commit, der nur hier ist": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The branch has 1 commit that exists only here"
+          }
+        }
+      }
+    },
+    "Der Branch hat %lld Commits, die nur hier sind": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The branch has %lld commits that exist only here"
+          }
+        }
+      }
+    },
+    "Der Space ist nicht mehr da.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The space is gone."
+          }
+        }
+      }
+    },
+    "Endgültig entfernen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove for good"
+          }
+        }
+      }
+    },
+    "Entfernen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove …"
+          }
+        }
+      }
+    },
+    "Größen werden berechnet … %lld von %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Measuring sizes … %lld of %lld"
+          }
+        }
+      }
+    },
+    "Hauptordner": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Main folder"
+          }
+        }
+      }
+    },
+    "Hier liegt Arbeit, die es nirgends sonst gibt. Nach dem Entfernen ist sie weg – git kann sie nicht zurückholen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is work here that exists nowhere else. Once removed it is gone – git can't bring it back."
+          }
+        }
+      }
+    },
+    "Hollr aktualisieren …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Hollr …"
+          }
+        }
+      }
+    },
+    "Hollr auf diesem Rechner ist zu alt für die Worktree-Übersicht. Aktualisiere Hollr auf %@, dann erscheinen seine Worktrees hier.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr on this machine is too old for the worktree overview. Update Hollr on %@, then its worktrees show up here."
+          }
+        }
+      }
+    },
+    "Hollr ist dort zu alt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr is too old there"
+          }
+        }
+      }
+    },
+    "Ihre Commits sind gepusht oder gemergt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Their commits are pushed or merged"
+          }
+        }
+      }
+    },
+    "Im Finder zeigen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Finder"
+          }
+        }
+      }
+    },
+    "Keine Worktrees auf diesem Rechner.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No worktrees on this machine."
+          }
+        }
+      }
+    },
+    "Keine Worktrees dieser Art.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No worktrees of this kind."
+          }
+        }
+      }
+    },
+    "Keine Worktrees.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No worktrees."
+          }
+        }
+      }
+    },
+    "Keine passenden Worktrees.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching worktrees."
+          }
+        }
+      }
+    },
+    "Mit Verlust entfernen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove with losses …"
+          }
+        }
+      }
+    },
+    "Nach Alter": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By age"
+          }
+        }
+      }
+    },
+    "Nach Größe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By size"
+          }
+        }
+      }
+    },
+    "Neu prüfen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check again"
+          }
+        }
+      }
+    },
+    "Nichts aufräumbar – alles ist in Arbeit, ungespeichert oder nicht gemergt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing can go – everything is in use, unsaved or not merged."
+          }
+        }
+      }
+    },
+    "Nichts geht verloren: keine ungespeicherten Dateien, jeder Commit ist gepusht oder gemergt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing is lost: no unsaved files, every commit is pushed or merged."
+          }
+        }
+      }
+    },
+    "Ohne Repo": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No repo"
+          }
+        }
+      }
+    },
+    "Ordner fehlt – nur git-Eintrag": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Folder gone – git entry only"
+          }
+        }
+      }
+    },
+    "PR #%lld geschlossen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR #%lld closed"
+          }
+        }
+      }
+    },
+    "PR #%lld offen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR #%lld open"
+          }
+        }
+      }
+    },
+    "PR geschlossen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR closed"
+          }
+        }
+      }
+    },
+    "Pfad kopieren": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy path"
+          }
+        }
+      }
+    },
+    "Prüft …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking …"
+          }
+        }
+      }
+    },
+    "Rest": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rest"
+          }
+        }
+      }
+    },
+    "Space öffnen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open space"
+          }
+        }
+      }
+    },
+    "Space „%@“": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Space “%@”"
+          }
+        }
+      }
+    },
+    "Suche Worktrees …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Looking for worktrees …"
+          }
+        }
+      }
+    },
+    "Wird frei:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frees up:"
+          }
+        }
+      }
+    },
+    "Worktree entfernen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove worktree?"
+          }
+        }
+      }
+    },
+    "Worktree entfernt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktree removed"
+          }
+        }
+      }
+    },
+    "Worktrees belegen %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktrees take %@"
+          }
+        }
+      }
+    },
+    "Worktrees belegen bisher %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktrees take %@ so far"
+          }
+        }
+      }
+    },
+    "Worktrees werden geprüft … %lld von %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking worktrees … %lld of %lld"
+          }
+        }
+      }
+    },
+    "Worktrees & Speicher": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worktrees & Storage"
+          }
+        }
+      }
+    },
+    "Xcode baut neu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode rebuilds"
+          }
+        }
+      }
+    },
+    "%@ frei": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ free"
+          }
+        }
+      }
+    },
+    "%@ in %lld Worktrees": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ in %lld worktrees"
+          }
+        }
+      }
+    },
+    "%lld Worktrees in %lld Repos": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld worktrees in %lld repos"
+          }
+        }
+      }
+    },
+    "%lld aufräumbar · gemergt oder PR geschlossen, nichts ungespeichert, alles gepusht, in keinem Space offen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld can go · merged or PR closed, nothing unsaved, all pushed, open in no space"
+          }
+        }
+      }
+    },
+    "%lld blieben stehen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld stayed"
+          }
+        }
+      }
+    },
+    "%@ und %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ and %@"
+          }
+        }
+      }
+    },
+    "%lld Worktrees": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld worktrees"
+          }
+        }
+      }
+    },
+    "%lld aufräumbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld can go"
+          }
+        }
+      }
+    },
+    "%lld ungespeicherte Dateien": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld unsaved files"
+          }
+        }
+      }
+    },
+    "%lld Commits nicht gepusht": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld commits not pushed"
+          }
+        }
+      }
+    },
+    "%lld Commits": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld commits"
+          }
+        }
+      }
+    },
+    "%lld aufräumbare Worktrees entfernen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %lld worktrees that can go?"
+          }
+        }
+      }
+    },
+    "%lld entfernen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %lld"
+          }
+        }
+      }
+    },
+    "%lld weitere Worktrees": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld more worktrees"
+          }
+        }
+      }
+    },
+    "%lld weitere aufräumbare": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld more that can go"
+          }
+        }
+      }
+    },
+    "%lld Rechner": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld machines"
+          }
+        }
+      }
+    },
+    "%lld aufräumbar (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld can go (%@)"
+          }
+        }
+      }
+    },
+    "%lld ungespeichert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld unsaved"
+          }
+        }
+      }
+    },
+    "%lld nicht gepusht": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld not pushed"
+          }
+        }
+      }
+    },
+    "%@, die es nur hier gibt, gehen verloren. git kann sie nicht zurückholen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ that exist only here will be lost. git can't bring them back."
+          }
+        }
+      }
+    },
+    "aufräumbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "can go"
+          }
+        }
+      }
+    },
+    "bisher": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "so far"
+          }
+        }
+      }
+    },
+    "cargo clean / neu bauen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cargo clean / rebuild"
+          }
+        }
+      }
+    },
+    "die Liste steht, die Größen folgen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the list is ready, sizes follow"
+          }
+        }
+      }
+    },
+    "frei": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "free"
+          }
+        }
+      }
+    },
+    "gesperrt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "locked"
+          }
+        }
+      }
+    },
+    "in Benutzung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "in use"
+          }
+        }
+      }
+    },
+    "keine Worktrees": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no worktrees"
+          }
+        }
+      }
+    },
+    "losgelöst %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "detached %@"
+          }
+        }
+      }
+    },
+    "neu bauen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rebuild"
+          }
+        }
+      }
+    },
+    "nichts aufräumbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nothing can go"
+          }
+        }
+      }
+    },
+    "prüft …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "checking …"
+          }
+        }
+      }
+    },
+    "verwaist": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "orphaned"
+          }
+        }
+      }
+    },
+    "von Hand": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "by hand"
+          }
+        }
+      }
+    },
+    "von %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "of %@"
+          }
+        }
+      }
+    },
+    "von git vergessen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "forgotten by git"
+          }
+        }
+      }
+    },
+    "· davon %@ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "· of which %@ %@"
+          }
+        }
+      }
+    },
     "API-Token": {
       "localizations": {
         "en": {
@@ -1797,12 +2727,252 @@
         }
       }
     },
-    "Sandcastle & Grills": {
+    "Bauen": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sandcastle & grills"
+            "value": "Building"
+          }
+        }
+      }
+    },
+    "Prüfungen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checks"
+          }
+        }
+      }
+    },
+    "PR": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR"
+          }
+        }
+      }
+    },
+    "Testserver": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test server"
+          }
+        }
+      }
+    },
+    "Testplan": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test plan"
+          }
+        }
+      }
+    },
+    "offen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "open"
+          }
+        }
+      }
+    },
+    "geschlossen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "closed"
+          }
+        }
+      }
+    },
+    "gemergt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "merged"
+          }
+        }
+      }
+    },
+    "abgebrochen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "aborted"
+          }
+        }
+      }
+    },
+    "Schritt %lld · %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step %1$lld · %2$@"
+          }
+        }
+      }
+    },
+    "Schritt %lld von 7": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step %lld of 7"
+          }
+        }
+      }
+    },
+    "%lld von %lld gemergt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld merged"
+          }
+        }
+      }
+    },
+    "Runde %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Round %lld"
+          }
+        }
+      }
+    },
+    "Läufe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs"
+          }
+        }
+      }
+    },
+    "Grills": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grills"
+          }
+        }
+      }
+    },
+    "Ältere Sitzungen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Older sessions"
+          }
+        }
+      }
+    },
+    "Alle Maschinen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All machines"
+          }
+        }
+      }
+    },
+    "Pull Request #%lld öffnen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open pull request #%lld"
+          }
+        }
+      }
+    },
+    "Keine Läufe oder Grills": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No runs or grills"
+          }
+        }
+      }
+    },
+    "Auf %@ gibt es keine Sandcastle-Läufe oder Grills.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are no Sandcastle runs or grills on %@."
+          }
+        }
+      }
+    },
+    "Keine Sandcastle-Läufe oder Grills auf deinen Maschinen. Starte einen Lauf oder Grill im Sandcastle-Board.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Sandcastle runs or grills on your machines. Start a run or grill on the Sandcastle board."
+          }
+        }
+      }
+    },
+    "Grill": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grill"
+          }
+        }
+      }
+    },
+    "Sandcastle-Lauf": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sandcastle run"
+          }
+        }
+      }
+    },
+    "Läufe & Grills %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs & Grills %lld"
+          }
+        }
+      }
+    },
+    "Läufe & Grills": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs & Grills"
           }
         }
       }

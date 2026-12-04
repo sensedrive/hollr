@@ -147,7 +147,8 @@ final class PaletteContrastTests: XCTestCase {
             }
         }
         XCTAssertLessThan(Palette.contrast(Palette.latte.yellow, Palette.latte.bg), 3)
-        for palette in [Palette.hollr, .hollrLight, .githubLight] {
+        // Hollr Hell's green and yellow (the Next tokens) are signal colours under 4.5:1 – text gets the darker ink
+        for palette in [Palette.hollr, .githubLight] {
             for hue in [palette.purple, palette.green, palette.yellow] {
                 XCTAssertEqual(Palette.readable(hue, text: palette.fg, on: palette.bg), hue, palette.name)
             }

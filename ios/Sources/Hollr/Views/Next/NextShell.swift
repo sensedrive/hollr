@@ -58,7 +58,7 @@ struct NextShell: View {
 
     private var spacesStack: some View {
         NavigationStack(path: $spacesPath) {
-            SpacesView()
+            SpacesView(onChat: { spacesPath.append($0) })
                 .navigationDestination(for: String.self) { id in
                     // switching chats (chips) replaces the chat on the stack, closing pops it
                     AgentDetailView(agentId: id, path: replacingLast(of: $spacesPath, shown: id))

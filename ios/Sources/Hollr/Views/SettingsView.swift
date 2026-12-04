@@ -92,6 +92,9 @@ struct SettingsView: View {
                         Label("Server & Geräte", icon: .server)
                     }
                 }
+                NavigationLink { WorktreesView() } label: {
+                    Label("Worktrees & Speicher", systemImage: "internaldrive")
+                }
             }
             Section {
                 Button {

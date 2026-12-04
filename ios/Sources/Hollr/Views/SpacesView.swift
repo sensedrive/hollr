@@ -7,16 +7,20 @@ struct SpaceRoute: Hashable {
 
 /// The most urgent state among a space's agent panes as their dots show it (waits for you → new result → working →
 /// ready; a seen result is ready, one marked unread new); herdr's own space state when no agent runs there.
-@MainActor private func urgentStatus(of space: Space, in refs: [AgentRef], herdr: HerdrStore) -> String {
+@MainActor func urgentStatus(of space: Space, in refs: [AgentRef], herdr: HerdrStore) -> String {
     let rank: [String: Int] = ["blocked": 0, "done": 1, "working": 2, "idle": 3]
     let statuses: [String] = refs.filter { $0.pane.pane.hasPrefix(space.id + ":") && $0.pane.agent != nil }
         .map { herdr.shownStatus($0) }
     return statuses.min { (rank[$0] ?? 4) < (rank[$1] ?? 4) } ?? space.status
 }
 
-/// herdr's spaces per server (SpacesSidebar): repos with their worktrees nested below, standalone workspaces;
-/// spaces hidden with „Verstecken“ fold into „Versteckt“ at the end of their server.
+/// The Spaces tab: „Spaces · Chats · Läufe & Grills“. Spaces: herdr's spaces per server (SpacesSidebar) – repos with
+/// their worktrees nested below, standalone workspaces; spaces hidden with „Verstecken“ fold into „Versteckt“ at the
+/// end of their server. Chats (only with `onChat`, the Hollr Next shell): the omp chats without a project. Läufe &
+/// Grills: the spaces Hollr opened for Sandcastle runs and grills, by where they stand (LaeufeGrillsView).
 struct SpacesView: View {
+    /// opens a chat (its agent id) – the Chats segment shows only when set
+    var onChat: ((String) -> Void)? = nil
     @Environment(ServerStore.self) private var store
     @Environment(HerdrStore.self) private var herdr
     @State private var newSpace = UserDefaults.standard.string(forKey: "hollrSheet") == "newspace"
@@ -29,8 +33,80 @@ struct SpacesView: View {
     @AppStorage("spaces.hiddenOpen") private var hiddenOpen = false
     /// „Anordnen“: drag spaces and worktrees into the order every device shows
     @State private var arranging = false
+    /// the segment shown – this device only
+    @AppStorage("spaces.mode") private var storedMode = Mode.spaces
+
+    enum Mode: String {
+        case spaces, chats, laeufe
+    }
+
+    /// the Chats segment only where the shell has no Chats tab of its own
+    private var mode: Mode { storedMode == .chats && onChat == nil ? .spaces : storedMode }
 
     var body: some View {
+        VStack(spacing: 0) {
+            segments
+                .padding(.horizontal, Gap.l)
+                .padding(.bottom, Gap.s)
+            switch mode {
+            case .spaces: spacesList
+            case .chats:
+                if let onChat {
+                    ChatsView(onOpen: onChat, onStarted: { server, pane in
+                        Task { await herdr.started(server, pane: pane) }
+                        onChat("\(server.id.uuidString)|\(pane)")
+                    })
+                }
+            case .laeufe: LaeufeGrillsView()
+            }
+        }
+        .background(Theme.bg)
+        .navigationTitle("Spaces")
+        .toolbar {
+            if mode == .spaces {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(arranging ? String(localized: "Fertig") : String(localized: "Anordnen")) {
+                        withAnimation { arranging.toggle() }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { newSpace = true } label: { Image(.plus) }
+                        .buttonStyle(.icon())
+                        .accessibilityLabel("Neuer Space")
+                }
+            }
+        }
+        .sheet(isPresented: $newSpace) { NewSpaceView() }
+        .modifier(CloseSpaceModifier(server: closingServer ?? store.servers.first ?? Server.placeholder, space: $closing))
+        .navigationDestination(for: SpaceRoute.self) { SpaceDetailView(server: $0.server, space: $0.space) }
+        .navigationDestination(item: $opened) { SpaceDetailView(server: $0.server, space: $0.space) }
+        .alert("Fehler", isPresented: Binding(get: { hideError != nil }, set: { if !$0 { hideError = nil } })) {
+            Button("OK") { hideError = nil }
+        } message: { Text(hideError ?? "") }
+        .task {
+            while !Task.isCancelled {
+                await herdr.refreshSpaces(store.servers)
+                // the live feed refreshes spaces on every change – git state too (the server watches the
+                // spaces' repos); this is the safety net for a server without a live feed or a change it missed
+                let allLive = store.servers.allSatisfy { herdr.live.contains($0.id) }
+                try? await Task.sleep(for: .seconds(allLive ? 30 : 10))
+            }
+        }
+    }
+
+    /// „Spaces · Chats · Läufe & Grills 4“ – the count: runs and grills that wait or still go, on every machine
+    private var segments: some View {
+        let by = LaeufeStore.shared.sections(store.servers, herdr: herdr)
+        let going = [HollrSection.waiting, .active, .review].reduce(0) { $0 + (by[$1]?.count ?? 0) }
+        var options: [(value: Mode, title: String)] = [(.spaces, String(localized: "Spaces"))]
+        if onChat != nil { options.append((.chats, String(localized: "Chats"))) }
+        options.append((.laeufe, going > 0 ? String(localized: "Läufe & Grills \(going)") : String(localized: "Läufe & Grills")))
+        return Segmented(label: String(localized: "Ansicht"), options: options,
+                         selection: Binding(get: { mode }, set: { storedMode = $0; if $0 != .spaces { arranging = false } }))
+            .frame(maxWidth: .infinity)
+    }
+
+    private var spacesList: some View {
         List {
             ForEach(store.servers) { server in
                 if arranging {
@@ -47,36 +123,7 @@ struct SpacesView: View {
         // the drag handles only while arranging: swipe actions and links work as before otherwise
         .environment(\.editMode, .constant(arranging ? .active : .inactive))
         .themedList()
-        .navigationTitle("Spaces")
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button(arranging ? String(localized: "Fertig") : String(localized: "Anordnen")) {
-                    withAnimation { arranging.toggle() }
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { newSpace = true } label: { Image(.plus) }
-                    .buttonStyle(.icon())
-                    .accessibilityLabel("Neuer Space")
-            }
-        }
-        .sheet(isPresented: $newSpace) { NewSpaceView() }
-        .modifier(CloseSpaceModifier(server: closingServer ?? store.servers.first ?? Server.placeholder, space: $closing))
-        .navigationDestination(for: SpaceRoute.self) { SpaceDetailView(server: $0.server, space: $0.space) }
-        .navigationDestination(item: $opened) { SpaceDetailView(server: $0.server, space: $0.space) }
-        .alert("Fehler", isPresented: Binding(get: { hideError != nil }, set: { if !$0 { hideError = nil } })) {
-            Button("OK") { hideError = nil }
-        } message: { Text(hideError ?? "") }
         .refreshable { await herdr.refreshSpaces(store.servers) }
-        .task {
-            while !Task.isCancelled {
-                await herdr.refreshSpaces(store.servers)
-                // the live feed refreshes spaces on every change – git state too (the server watches the
-                // spaces' repos); this is the safety net for a server without a live feed or a change it missed
-                let allLive = store.servers.allSatisfy { herdr.live.contains($0.id) }
-                try? await Task.sleep(for: .seconds(allLive ? 30 : 10))
-            }
-        }
     }
 
     /// „Verstecken“ / „Zurückholen“ – the list changes right away and goes back on an error, which shows
@@ -133,7 +180,7 @@ struct SpacesView: View {
     }
 
     /// One server's section as rows: loading placeholders, the main rows (not hidden or waiting for you, in the
-    /// dragged order, worktrees nested), „Sandcastle & Grills“ (spaces Hollr opened for runs and grills), „Versteckt“
+    /// dragged order, worktrees nested; the spaces Hollr opened for runs and grills are in „Läufe & Grills“), „Versteckt“
     /// and – unfolded – the hidden ones. One flat list with ids unique in the whole List (`scope` = the server): a
     /// SwiftUI List whose diff sees an id twice, or rows that come and go through `if`s next to moving ones, crashes
     /// UICollectionView ("invalid number of items", bad moves/deletes).
@@ -154,13 +201,6 @@ struct SpacesView: View {
             }
         }
         if unique.isEmpty { out.append(SpaceListRow(id: "\(scope)|loading", kind: .loading)) }
-        let opened: [Space] = shown.filter { $0.origin != nil && !$0.isChats && !listed.contains($0.id) }
-        if !opened.isEmpty {
-            out.append(SpaceListRow(id: "\(scope)|hollr", kind: .hollrHeader(opened.count)))
-            for space in opened where listed.insert(space.id).inserted {
-                out.append(SpaceListRow(id: "\(scope)|\(space.id)", kind: .space(space, nested: false)))
-            }
-        }
         let hidden: [Space] = HiddenSpaces.hidden(unique).filter { !$0.isChats && !listed.contains($0.id) }
         if !hidden.isEmpty {
             out.append(SpaceListRow(id: "\(scope)|hidden", kind: .hiddenToggle(hidden.count)))
@@ -178,8 +218,6 @@ struct SpaceListRow: Identifiable, Equatable {
         case skeleton(Int)
         case space(Space, nested: Bool)
         case loading
-        /// „Sandcastle & Grills“ above the spaces Hollr opened for runs and grills; how many
-        case hollrHeader(Int)
         /// how many are hidden
         case hiddenToggle(Int)
         case hidden(Space)
@@ -221,14 +259,6 @@ private struct SpacesSection: View {
         case let .skeleton(i): skeleton(i)
         case .loading: Text("Lade …").foregroundStyle(Theme.muted)
         case let .hiddenToggle(count): HiddenToggle(count: count, open: $hiddenOpen)
-        case let .hollrHeader(count):
-            HStack(spacing: Gap.s) {
-                Text("Sandcastle & Grills")
-                Text(verbatim: "\(count)").font(Typo.monoXS)
-            }
-            .font(Typo.note)
-            .foregroundStyle(Theme.dim)
-            .accessibilityAddTraits(.isHeader)
         case let .space(space, nested): visibleRow(space, status: urgentStatus(of: space, in: refs, herdr: herdr), nested: nested)
         case let .hidden(space): hiddenRow(space, status: urgentStatus(of: space, in: refs, herdr: herdr))
         }
@@ -297,7 +327,7 @@ private struct SpacesArrangeSection: View {
     private var groups: [(key: String, spaces: [Space])] {
         let refs = herdr.agents(on: server)
         let shown = HiddenSpaces.shown(herdr.spaces[server.id] ?? []) { urgentStatus(of: $0, in: refs, herdr: herdr) }
-        return SharedOrder.groups(SpacesView.group(shown.filter { !$0.isChats }), in: herdr.shared[server.id])
+        return SharedOrder.groups(SpacesView.group(shown.filter { $0.origin == nil }), in: herdr.shared[server.id])
     }
 
     /// ids unique in the whole List: the same space id ("w1") exists on every server

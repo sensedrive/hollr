@@ -33,6 +33,28 @@ struct Space: Codable, Identifiable, Hashable {
     /// opened by Hollr: "sandcastle" / "grill" for a run or a grill (listed apart), "chat" for the Chats workspace (the
     /// Chats tab); older servers don't send it
     var origin: String? = nil
+    /// a Sandcastle space's pull request (its run's); `state` once GitHub answered
+    var pr: PR? = nil
+    /// the Sandcastle run it belongs to: a run's session and worktree share the id (LaeufeGrills); `outcome` once the
+    /// run's flow ended
+    var run: Run? = nil
+
+    struct PR: Codable, Hashable {
+        let n: Int
+        let url: String
+        /// open / merged / closed
+        var state: String? = nil
+        var title: String? = nil
+    }
+
+    struct Run: Codable, Hashable {
+        let id: String
+        let project: String
+        /// session / worktree
+        let kind: String
+        /// ok / failed / aborted
+        var outcome: String? = nil
+    }
 
     var folder: String { root.split(separator: "/").last.map(String.init) ?? root }
     var isHidden: Bool { hidden == true }

@@ -9,6 +9,7 @@ enum MoreRoute: Hashable {
     case dashboard
     case chats
     case sessions
+    case worktrees
     case settings
     case design
     case live
@@ -95,6 +96,9 @@ struct MoreView: View {
                 MoreRow(title: String(localized: "Alle Sitzungen"), icon: .list, tint: Theme.purple,
                         value: "\(herdr.allAgents(store.servers).count)")
             }
+            NavigationLink(value: MoreRoute.worktrees) {
+                MoreRow(title: String(localized: "Worktrees & Speicher"), symbol: "internaldrive", tint: Theme.orange)
+            }
             Button(action: onNewChat) {
                 MoreRow(title: String(localized: "Neuer Chat"), icon: .plus, tint: Theme.green)
             }
@@ -170,6 +174,7 @@ struct MoreView: View {
                 path.append("\(server.id.uuidString)|\(pane)")
             })
         case .sessions: AgentListView(onNewChat: onNewChat)
+        case .worktrees: WorktreesView()
         case .settings: SettingsView(onPair: onPair)
         case .design: DesignSettingsView()
         case .live: LiveSettingsView()
