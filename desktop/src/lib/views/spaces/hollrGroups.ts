@@ -194,10 +194,14 @@ const ISSUE = /^(?:·\s*)?#(\d+)[\s,]*/;
 export interface EntryTitle {
   pr?: number;
   keys: string[];
+  /** tickets the name had no room for („TENDR-1106 TENDR-1144 +2“ → 2) */
+  more?: number;
   /** GitHub issues: a grill's (#3278), a run's children when it has no ticket keys (#421 #422) */
   issues: number[];
   summary: string;
 }
+
+const MORE = /^\+(\d+)(?![\w.])[\s,]*/;
 
 /** „PR 3809 · TENDR-1106 TENDR-1144 Lieferscheine“ → its PR number, ticket keys, GitHub issues (#3278) and the rest
  *  (cleaned, cleanTitle). */
@@ -219,7 +223,10 @@ export function splitTitle(name: string): EntryTitle {
     issues.push(Number(i[1]));
     rest = rest.slice(i[0].length);
   }
-  return { ...(pr ? { pr } : {}), keys, issues, summary: rest.replace(/^[·:–-]\s*/, "").trim() };
+  // „+2“ after keys or issues counts the ones left out – never a title of its own
+  const m = keys.length || issues.length ? MORE.exec(rest) : null;
+  if (m) rest = rest.slice(m[0].length);
+  return { ...(pr ? { pr } : {}), keys, ...(m ? { more: Number(m[1]) } : {}), issues, summary: rest.replace(/^[·:–-]\s*/, "").trim() };
 }
 
 /** What the sidebar shows of an entry: chips (PR, ticket keys, GitHub issues) and one line of what it is about – the
@@ -237,5 +244,5 @@ export function entryTitle(e: HollrEntry, looked: { ticket?: string; issue?: str
     || own.summary
     || others.find(Boolean)
     || (keys.length || pr || issues.length ? "" : (e.project ?? e.primary.label));
-  return { ...(pr ? { pr } : {}), keys, issues, summary };
+  return { ...(pr ? { pr } : {}), keys, ...(own.more ? { more: own.more } : {}), issues, summary };
 }

@@ -6,15 +6,15 @@ const sp = (s: Partial<FullSpace> & { id: string }): FullSpace => ({ label: s.id
 
 describe("the sidebar mode that lists a jump's target", () => {
   test("chats workspace → Chats, Sandcastle and grill spaces → Läufe & Grills, the rest → Spaces", () => {
-    expect(revealMode(sp({ id: "w9", origin: "chat" }), false)).toBe("chats");
-    expect(revealMode(sp({ id: "w5", origin: "grill" }), false)).toBe("sandcastle");
-    expect(revealMode(sp({ id: "w6", origin: "sandcastle" }), false)).toBe("sandcastle");
-    expect(revealMode(sp({ id: "w1" }), false)).toBe("spaces");
-    expect(revealMode(undefined, false)).toBe("spaces");
+    expect(revealMode(sp({ id: "w9", origin: "chat" }))).toBe("chats");
+    expect(revealMode(sp({ id: "w5", origin: "grill" }))).toBe("sandcastle");
+    expect(revealMode(sp({ id: "w6", origin: "sandcastle" }))).toBe("sandcastle");
+    expect(revealMode(sp({ id: "w1" }))).toBe("spaces");
+    expect(revealMode(undefined)).toBe("spaces");
   });
 
-  test("a hidden Sandcastle space is only under „Versteckt“ in Spaces", () => {
-    expect(revealMode(sp({ id: "w5", origin: "grill", hidden: true }), true)).toBe("spaces");
+  test("a Sandcastle space flagged hidden still lists in Läufe & Grills – those can't be hidden", () => {
+    expect(revealMode(sp({ id: "w5", origin: "grill", hidden: true }))).toBe("sandcastle");
   });
 });
 

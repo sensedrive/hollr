@@ -32,7 +32,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import OpenWorktree from "./OpenWorktree.svelte";
   import LiveMark from "./LiveMark.svelte";
-  import { hiddenSpaces } from "$lib/hiddenSpaces.svelte";
+  import { hiddenSpaces, hideable } from "$lib/hiddenSpaces.svelte";
   import { sortable } from "$lib/sortable";
   import { dotStatus, markUnread } from "$lib/inbox.svelte";
   import { currentServer } from "$lib/currentServer.svelte";
@@ -210,7 +210,7 @@
         { sep: true, label: t("Umbenennen …"), icon: "✎", action: () => { ren = { x: e.clientX, y: e.clientY, server, ws: sp.id }; name = sp.label; renErr = ""; } },
         ...(trees.length && !sp.isWorktree ? [{ label: folded.has(fkey) ? t("Worktrees zeigen") : t("Worktrees einklappen"), icon: folded.has(fkey) ? "▸" : "▾", action: () => (folded = toggle(folded, FOLDED, fkey, !folded.has(fkey))) }] : []),
         ...(panesOf(server, sp.id).length ? [{ label: t("Als ungelesen markieren"), icon: "●", action: () => markUnread(server, panesOf(server, sp.id).map((r) => r.pane.pane)) }] : []),
-        { label: t("Space verstecken"), hint: t("läuft weiter, unten unter „Versteckt“"), icon: "◌", action: () => void hideSpace(server, sp.id) },
+        ...(hideable(sp) ? [{ label: t("Space verstecken"), hint: t("läuft weiter, unten unter „Versteckt“"), icon: "◌", action: () => void hideSpace(server, sp.id) }] : []),
         // end (red)
         ...(sp.missing ? [] : [{
           sep: true, danger: true, icon: "⏹",
@@ -415,8 +415,7 @@
 {#if addErr && mode === "spaces"}<div class="adderr">{addErr}</div>{/if}
 
 {#if mode === "sandcastle"}
-<SandcastleList {currentWs} onOpen={(e) => open(e.server, e.opens)} onMenu={entryMenu} onPr={openPr}
-  onHide={(e) => { for (const s of e.spaces) void hideSpace(e.server, s.id); }} />
+<SandcastleList {currentWs} onOpen={(e) => open(e.server, e.opens)} onMenu={entryMenu} onPr={openPr} />
 {:else}
 
 <div class="tree" data-drop="spaces" bind:this={treeEl}>

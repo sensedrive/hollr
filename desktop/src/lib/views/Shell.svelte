@@ -12,7 +12,7 @@
   } from "$lib/store.svelte";
   import SpacesSidebar from "$lib/components/SpacesSidebar.svelte";
   import ChatList from "$lib/components/ChatList.svelte";
-  import { sandcastleSections, spaceStatus } from "$lib/views/spaces/sandcastle.svelte";
+  import { sandcastleSections } from "$lib/views/spaces/sandcastle.svelte";
   import { revealMode } from "$lib/views/spaces/reveal";
   import { requestReveal } from "$lib/views/spaces/revealState.svelte";
   import type { FullSpace } from "$lib/views/spaces/spaces";
@@ -263,8 +263,7 @@
     revealed = key;
     if (r === bootRoute) return;
     untrack(() => {
-      const sp = spaces.find((s) => s.id === ws);
-      const mode = revealMode(sp, !!sp?.hidden && spaceStatus(server, sp) !== "blocked");
+      const mode = revealMode(spaces.find((s) => s.id === ws));
       if (mode !== sideMode) setSideMode(mode);
       requestReveal({ mode, server, ws, ...(pane ? { pane } : {}) });
     });

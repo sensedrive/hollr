@@ -14,16 +14,15 @@ export default {
   gemergt: "merged",
   abgebrochen: "aborted",
   "Neues Ergebnis": "New result",
-  "{n} bauen": "{n} building",
   "1 läuft": "1 running",
   "{n} laufen": "{n} running",
-  "Schritt {n} · {label}": "Step {n} · {label}",
   "Schritt {n} von 7": "Step {n} of 7",
   "{m} von {n} gemergt": "{m} of {n} merged",
   "Runde {r}": "Round {r}",
   Bauen: "Building",
   Testplan: "Test plan",
   PR: "PR",
+  "PR {n}": "PR {n}",
   // the Sandcastle plugin in the Plugins list: the board
   Board: "Board",
   // the machine switcher's scope

@@ -131,6 +131,9 @@ describe("titles", () => {
     expect(splitTitle("TENDR-1145 · #3776")).toEqual({ keys: ["TENDR-1145"], issues: [3776], summary: "" });
     expect(splitTitle("TENDR-1104: Abweichende Öffnungszeiten")).toEqual({ keys: ["TENDR-1104"], issues: [], summary: "Abweichende Öffnungszeiten" });
     expect(splitTitle("Touren Patrick 26.11.")).toEqual({ keys: [], issues: [], summary: "Touren Patrick 26.11." });
+    // „+2“ counts the keys left out of the name – never a summary of its own
+    expect(splitTitle("PR 3809 · TENDR-1106 TENDR-1144 TENDR-1130 TENDR-1112 +2")).toEqual({ pr: 3809, keys: ["TENDR-1106", "TENDR-1144", "TENDR-1130", "TENDR-1112"], more: 2, issues: [], summary: "" });
+    expect(splitTitle("Plan +2 Tage")).toEqual({ keys: [], issues: [], summary: "Plan +2 Tage" });
     // a run without ticket keys is named after its children
     expect(splitTitle("#421 #422 #425")).toEqual({ keys: [], issues: [421, 422, 425], summary: "" });
   });

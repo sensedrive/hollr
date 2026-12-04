@@ -43,12 +43,11 @@ export async function refreshSandcastle(spaces = false) {
   await Promise.all([...reachable.map(loadLive), spaces && refreshSpaces()]);
 }
 
-/** The entries of the machines in scope by section; hidden spaces only while they wait for you, like the Spaces list. */
+/** The entries of the machines in scope by section – a hidden flag is ignored: Sandcastle spaces can't be hidden. */
 export function sandcastleSections() {
   const only = machineFilter();
   const entries: HollrEntry[] = app.servers.filter((s) => !only || s.id === only).flatMap((s) => {
-    const spaces = ((app.spaces[s.id] ?? []) as FullSpace[])
-      .filter((sp) => sp.origin && sp.origin !== "chat" && (!sp.hidden || spaceStatus(s.id, sp) === "blocked"));
+    const spaces = ((app.spaces[s.id] ?? []) as FullSpace[]).filter((sp) => sp.origin === "sandcastle" || sp.origin === "grill");
     if (!spaces.length) return [];
     return hollrEntries(s.id, spaces, (sp) => spaceStatus(s.id, sp), live[s.id], (sp) => panesOf(s.id, sp.id).map((r) => r.pane.pane));
   });

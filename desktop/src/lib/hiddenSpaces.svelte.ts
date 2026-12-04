@@ -1,6 +1,7 @@
 // Spaces hidden with „Verstecken“: off the sidebar's main list and the dashboard, herdr keeps running. Kept on the
 // server (`space` hide/unhide, `hidden` in the spaces list), so the phone shows the same; its live feed reports a
-// change made on another device. Blocked sessions still show when hidden.
+// change made on another device. Blocked sessions still show when hidden. What Hollr opened for Sandcastle (runs,
+// grills, their PR sessions) can't be hidden: it always shows in „Läufe & Grills“ – a flag set earlier is ignored.
 import { gate } from "./api";
 import { hello } from "./serverapi";
 import { t } from "./i18n";
@@ -32,10 +33,20 @@ function mark(server: string, ids: Set<string>) {
   app.spaces[server] = (spaces as FullSpace[]).map((s) => (!!s.hidden === ids.has(s.id) ? s : { ...s, hidden: ids.has(s.id) }));
 }
 
+/** a space the user may hide: not one Hollr opened for a Sandcastle run or a grill */
+export const hideable = (sp: Pick<FullSpace, "origin">) => sp.origin !== "sandcastle" && sp.origin !== "grill";
+/** hidden by the user (and hideable at all) */
+export const isHiddenSpace = (sp: Pick<FullSpace, "origin" | "hidden">) => !!sp.hidden && hideable(sp);
+
 class HiddenSpaces {
-  has = (server: string, ws: string) => !!spacesOf(server).find((s) => s.id === ws)?.hidden;
+  has = (server: string, ws: string) => {
+    const sp = spacesOf(server).find((s) => s.id === ws);
+    return !!sp && isHiddenSpace(sp);
+  };
   /** the server's hidden spaces, in its order */
-  list = (server: string) => spacesOf(server).filter((s) => s.hidden);
+  list = (server: string) => spacesOf(server).filter(isHiddenSpace);
+  /** whether the space may be hidden at all (not a Sandcastle one) */
+  canHide = (server: string, ws: string) => hideable(spacesOf(server).find((s) => s.id === ws) ?? {});
 
   hide = (server: string, ws: string) => this.set(server, ws, true);
   unhide = (server: string, ws: string) => this.set(server, ws, false);

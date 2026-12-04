@@ -43,10 +43,11 @@ export function sessionMenu(r: PaneRef, first: MenuItem[] = []): MenuItem[] {
     })),
     // a plain shell shows in the Inbox only while it is one of „my sessions“
     ...(mine && !r.pane.agent ? [{ label: t("Aus der Inbox nehmen"), icon: "◌", action: () => mySessions.remove(r.id) }] : []),
-    {
+    // a Sandcastle run's or grill's space can't be hidden (hiddenSpaces.svelte.ts)
+    ...(hiddenSpaces.canHide(r.server.id, r.workspace.id) ? [{
       sep: true, label: t("Space verstecken"), icon: "◌",
       action: () => { leave(r); hiddenSpaces.hide(r.server.id, r.workspace.id).catch(fail); },
-    },
+    }] : []),
     { label: t("Space beenden"), hint: t("Tabs und Agenten enden, Dateien und Branch bleiben"), icon: "⏹", danger: true, action: () => void ejectWorkspace(r) },
     { label: t("Sitzung beenden"), icon: "✕", danger: true, action: () => (ending.ref = r) },
   ];

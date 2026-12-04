@@ -7,11 +7,10 @@ import type { FullSpace } from "./spaces";
 export type SidebarMode = "spaces" | "chats" | "sandcastle";
 
 /** The sidebar mode that lists a space: the chats workspace → Chats; a Sandcastle run, grill or leftover session →
- *  Läufe & Grills – unless it is hidden (`hiddenNow`: hidden and not waiting for you), then only „Versteckt“ under
- *  Spaces has it; everything else → Spaces. */
-export function revealMode(sp: Pick<FullSpace, "origin"> | undefined, hiddenNow: boolean): SidebarMode {
+ *  Läufe & Grills (those can't be hidden, hiddenSpaces.svelte.ts); everything else → Spaces. */
+export function revealMode(sp: Pick<FullSpace, "origin"> | undefined): SidebarMode {
   if (sp?.origin === "chat") return "chats";
-  if ((sp?.origin === "sandcastle" || sp?.origin === "grill") && !hiddenNow) return "sandcastle";
+  if (sp?.origin === "sandcastle" || sp?.origin === "grill") return "sandcastle";
   return "spaces";
 }
 
