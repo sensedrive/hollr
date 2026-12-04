@@ -133,6 +133,7 @@ import { usageHistory } from "./usagehistory";
 import { runWatch } from "./watch";
 import { type CachesRequest, cachesGate } from "./caches";
 import { type DockerRequest, dockerGate } from "./docker";
+import { type GitCleanRequest, gitclean } from "./gitclean";
 import { type ProcsRequest, procs } from "./procs";
 import { type WorktreesRequest, worktrees } from "./worktrees";
 
@@ -315,6 +316,8 @@ async function gate(): Promise<number> {
       "caches",
       // polled every few seconds by the open „Prozesse“ tab; ending a process logs itself (procs.ts)
       "procs",
+      // polled by the open „Git“ tab; every delete logs itself (gitclean.ts)
+      "gitclean",
     ].includes(cmd)
   )
     log("gate", original);
@@ -985,6 +988,17 @@ async function gate(): Promise<number> {
       const req = JSON.parse((await readStdinLine()) || "{}") as ProcsRequest;
       try {
         json(await procs(req, { cli: hollrCli() }));
+      } catch (err) {
+        json({ error: err instanceof Error ? err.message : String(err) });
+      }
+      return 0;
+    }
+    case "gitclean": {
+      // „Aufräumen · Git“: remote/local branches, stashes, .git, Actions storage, stale PRs per repo (gitclean.ts) –
+      // scanned in the background, every delete confirmed and run as a background job
+      const req = JSON.parse((await readStdinLine()) || "{}") as GitCleanRequest;
+      try {
+        json(await gitclean(req, { cli: hollrCli() }));
       } catch (err) {
         json({ error: err instanceof Error ? err.message : String(err) });
       }

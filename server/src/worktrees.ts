@@ -482,7 +482,7 @@ export function checkoutOf(
 }
 
 /** The branch the repo merges into, as a ref git can resolve: origin's HEAD, else origin/main|master, else main|master. */
-async function defaultRefOf(common: string): Promise<string | undefined> {
+export async function defaultRefOf(common: string): Promise<string | undefined> {
   const head = await gitDirCmd(common, "symbolic-ref", "--short", "refs/remotes/origin/HEAD");
   if (head.ok && head.out.trim()) return head.out.trim();
   for (const ref of ["origin/main", "origin/master", "main", "master"]) {
@@ -605,7 +605,7 @@ interface Found {
   forgotten: Map<string, string>;
 }
 
-function discover(spaceRoots: string[]): Found {
+export function discover(spaceRoots: string[]): Found {
   const h = home();
   const checkouts = new Set<string>(spaceRoots.filter(Boolean));
   // project folders: ~/projects/x, ~/projects/group/x; the home directory's own repos (~/dotfiles)
@@ -713,7 +713,7 @@ interface PrRow {
   url?: string;
 }
 
-async function pool<T>(items: T[], n: number, fn: (item: T) => Promise<void>): Promise<void> {
+export async function pool<T>(items: T[], n: number, fn: (item: T) => Promise<void>): Promise<void> {
   let i = 0;
   await Promise.all(
     Array.from({ length: Math.min(n, items.length) }, async () => {
