@@ -259,8 +259,9 @@
 <div class="bar">
   <div class="sub">
     {#if scans.length}
-      {#if !many && scans[0]?.server}{`Docker ${scans[0].server} · `}{/if}{t("{n} Images · {c} Container · {v} Volumes", { n: counts.images, c: counts.containers, v: counts.volumes })}
-      {#if tidyCount}{" · "}<span class="green">{t("{size} aufräumbar", { size: bytes(tidyBytes) })}</span>{/if}
+      <!-- each „51 Images“ stays on one line: a narrow window wraps between the parts, not inside one -->
+      {#if !many && scans[0]?.server}<span class="nw">{`Docker ${scans[0].server}`}</span>{" · "}{/if}{#each t("{n} Images · {c} Container · {v} Volumes", { n: counts.images, c: counts.containers, v: counts.volumes }).split(" · ") as part, i (i)}{#if i}{" · "}{/if}<span class="nw">{part}</span>{/each}
+      {#if tidyCount}{" · "}<span class="green nw">{t("{size} aufräumbar", { size: bytes(tidyBytes) })}</span>{/if}
     {:else}&nbsp;{/if}
   </div>
   <button class="btn ghost" onclick={rescan} disabled={scanning}><Icon name="reload" size={15} spin={scanning} />{t("Neu prüfen")}</button>
@@ -320,6 +321,7 @@
 <style>
   .bar { display: flex; align-items: center; gap: 8px; }
   .sub { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+  .nw { white-space: nowrap; }
   .green { color: var(--green); }
   .orange { color: var(--orange); }
   .grow { flex: 1; }

@@ -87,6 +87,8 @@
   .top { display: flex; align-items: center; gap: 7px; min-width: 0; }
   .name { font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
   .meta { display: flex; align-items: center; gap: 10px; font-size: 11.5px; color: var(--dim); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* a flex row doesn't ellipsize itself: its parts do, so a long path or note ends in „…“ instead of a hard cut */
+  .meta > :global(*) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .meta :global(.mono) { font-size: 11.5px; }
   .meta :global(b) { color: var(--muted); font-weight: 600; }
   .err { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--red); min-width: 0; }

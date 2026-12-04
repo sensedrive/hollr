@@ -1036,7 +1036,7 @@
         <div class="tabs">
           {#if ctxFacts}<button class:on={panel === "context"} title={t("Kontext")} onclick={() => (panel = "context")}><Icon name="castle" size={15} />{#if panel === "context"}{` ${t("Kontext")}`}{/if}</button>{/if}
           {#if !pane.fork}<button class:on={panel === "chats"} title={t("Nachfragen")} onclick={() => (panel = "chats")}><Icon name="message" size={15} />{#if !ctxFacts || panel === "chats"}{` ${t("Nachfragen")}`}{/if}</button>{/if}
-          <button class:on={panel === "git"} title="Git" onclick={() => (panel = "git")}><Icon name="⑂" size={15} /> Git</button>
+          <button class:on={panel === "git"} title="Git" onclick={() => (panel = "git")}><Icon name="⑂" size={15} />{#if !ctxFacts || panel === "git"} Git{/if}</button>
           <button class:on={panel === "browser"} title={t("Browser")} onclick={() => { browserOpen = true; panel = "browser"; }}><Icon name="◍" size={15} />{#if !ctxFacts || panel === "browser"}{` ${t("Browser")}`}{/if}</button>
           <button class:on={panel === "info"} title={t("Info")} onclick={() => (panel = "info")}><Icon name="ⓘ" size={15} />{#if !ctxFacts || panel === "info"}{` ${t("Info")}`}{/if}</button>
           <span class="grow"></span>
@@ -1285,7 +1285,7 @@
     background: color-mix(in srgb, var(--raised) 55%, transparent); border: 1px solid color-mix(in srgb, var(--border) 55%, transparent); }
   .hud .ic { text-align: center; }
   .hud .meta { color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; min-width: 0; max-width: 100%;
-    box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+    overflow: hidden; text-overflow: ellipsis; }
   .hud .job { color: var(--dim); }
   .hud .jid { color: var(--cyan); }
   .hud .htxt { color: var(--muted); }

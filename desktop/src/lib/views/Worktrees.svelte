@@ -233,7 +233,8 @@
         <div class="sub">
           {#if only}
             {#if !one}
-              {errors[only] ? errMsg(errors[only]) : t("Suche Worktrees …")}
+              <!-- an error shows once, in the card below -->
+              {errors[only] ? "" : t("Suche Worktrees …")}
             {:else if filter === "tidy"}
               <span class="green">{t("{n} aufräumbar", { n: counts.tidy })}</span> · {t("gemergt oder PR geschlossen, nichts ungespeichert, alles gepusht, in keinem Space offen")}
             {:else}
@@ -243,7 +244,7 @@
             {/if}
           {:else}
             {t("{n} Rechner", { n: shown.length })} · <b>{bytes(sum.size)}</b> {t("in {n} Worktrees", { n: counts.all })}
-            {#if sum.tidyCount} · <span class="green">{t("{n} aufräumbar ({size})", { n: sum.tidyCount, size: bytes(sum.tidy) })}</span>{/if}
+            {#if sum.tidyCount} · <span class="green nw">{t("{n} aufräumbar ({size})", { n: sum.tidyCount, size: bytes(sum.tidy) })}</span>{/if}
           {/if}
         </div>
         {#if embedded && only && one}
@@ -414,6 +415,7 @@
   .sub :global(b) { color: var(--fg); font-weight: 600; }
   .tools { display: flex; align-items: center; gap: 8px; flex: none; }
   .green { color: var(--green); }
+  .nw { white-space: nowrap; }
   .orange { color: var(--orange) !important; }
   .grow { flex: 1; }
   .warn { color: var(--orange); margin-top: 12px; display: flex; gap: 8px; align-items: center; }
@@ -463,12 +465,13 @@
   .repo { all: unset; cursor: pointer; display: flex; align-items: center; gap: 12px; height: 44px; padding: 0 14px; color: var(--dim); }
   .repo:hover { background: var(--raised); }
   .repo:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .repo .rname { width: 190px; flex: none; font-size: 13.5px; font-weight: 550; color: var(--fg); overflow: hidden; text-overflow: ellipsis; }
-  .rcount { width: 92px; flex: none; font-size: 12px; color: var(--muted); }
-  .rbar { display: block; width: 240px; height: 5px; border-radius: 4px; background: var(--wash); overflow: hidden; flex: none; }
+  .repo .rname { width: 190px; flex: 0 1 190px; min-width: 80px; font-size: 13.5px; font-weight: 550; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rcount { width: 92px; flex: none; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  /* the bar gives way first in a narrow window, so „n aufräumbar“ stays on one line inside the card */
+  .rbar { display: block; width: 240px; height: 5px; border-radius: 4px; background: var(--wash); overflow: hidden; flex: 0 1 240px; min-width: 40px; }
   .rbar i { display: block; height: 100%; background: var(--orange); }
   .rsize { width: 70px; flex: none; text-align: right; font-size: 12.5px; font-weight: 600; color: var(--fg); }
-  .rtidy { flex: 1; text-align: right; font-size: 12px; }
+  .rtidy { flex: 1 0 auto; text-align: right; font-size: 12px; white-space: nowrap; }
   .dim { color: var(--dim); }
   .running { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px; border-radius: var(--r-md); white-space: nowrap;
     background: color-mix(in srgb, var(--purple) 12%, transparent); color: var(--purple); font-size: 13px; font-weight: 550; }

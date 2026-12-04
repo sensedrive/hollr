@@ -68,6 +68,10 @@
   const offline = $derived(app.servers.length > 0 && !reachable.length && !pending.length);
   const scope = $derived(machineFilter());
   const scopeLabel = $derived(scope ? app.servers.find((s) => s.id === scope)?.label : undefined);
+  /** loaded machines in view that don't answer: what waits there is unknown, so the calm banner can't say „Alles erledigt“ */
+  const down = $derived(app.servers.filter((s) => (!scope || s.id === scope) && app.loaded[s.id] && !!app.errors[s.id]));
+  const upLabels = $derived(reachable.filter((s) => !scope || s.id === scope).map((s) => s.label).join(", "));
+  const downLabels = $derived(down.map((s) => s.label).join(", "));
   /** machine pills: several machines and the switcher on „Alle“ */
   const several = $derived(app.servers.length > 1 && !scope);
   const machineOf = (r: PaneRef) => (several ? r.server.label : undefined);
@@ -307,11 +311,16 @@
           {/each}
         </div>
       {:else if !fresh.length}
-        <div class="calm">
-          <span class="ok-halo"><Icon name="check" size={20} /></span>
+        <div class="calm" class:partial={down.length > 0}>
+          <span class="ok-halo"><Icon name={down.length ? "offline" : "check"} size={20} /></span>
           <div class="grow">
-            <b>{t("Alles erledigt")}</b>
-            <div class="muted">{t("Kein Agent wartet auf dich.")}{#if lastAnswered} {t("Zuletzt beantwortet:")} <b>{lastAnswered.title}</b> {relTime(lastAnswered.at)}.{/if}</div>
+            {#if down.length}
+              <b>{upLabels ? t("Nichts offen auf {machines}", { machines: upLabels }) : t("Keine Verbindung")}</b>
+              <div class="muted">{t(down.length === 1 ? "{machines} ist nicht erreichbar." : "{machines} sind nicht erreichbar.", { machines: downLabels })}</div>
+            {:else}
+              <b>{t("Alles erledigt")}</b>
+              <div class="muted">{t("Kein Agent wartet auf dich.")}{#if lastAnswered} {t("Zuletzt beantwortet:")} <b>{lastAnswered.title}</b> {relTime(lastAnswered.at)}.{/if}</div>
+            {/if}
           </div>
           {#if !app.servers.length}
             <button class="btn primary" onclick={() => (dialogs.pair = true)}>{t("Server koppeln")}</button>
@@ -406,6 +415,8 @@
   .calm .muted b { color: var(--fg); font-weight: 600; }
   .ok-halo { width: 40px; height: 40px; border-radius: 50%; display: inline-grid; place-items: center; flex: none; color: var(--green);
     background: color-mix(in srgb, var(--green) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 35%, transparent); }
+  .partial .ok-halo { color: var(--orange); background: color-mix(in srgb, var(--orange) 14%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orange) 35%, transparent); }
 
   /* loading */
   .connect { margin-top: 24px; padding: 14px 16px; border-radius: var(--r-lg, 16px); background: var(--card); box-shadow: var(--shadow-card); }

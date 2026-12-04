@@ -79,12 +79,12 @@
     </header>
 
     {#if one}
-      <DiskOverview disk={one.disk} parts={one.parts} at={one.at} label={shown[0]?.label ?? ""} busy={scanning(only ?? "")} />
+      <DiskOverview disk={one.disk} parts={one.parts} at={one.at} label={shown[0]?.label ?? ""} busy={scanning(only ?? "")} error={app.errors[only ?? ""]} />
     {:else}
       <div class="disks">
         {#each shown as s (s.id)}
           {@const d = diskOf(s.id)}
-          <DiskOverview disk={d.disk} parts={d.parts} at={d.at} label={s.label} compact busy={scanning(s.id)} />
+          <DiskOverview disk={d.disk} parts={d.parts} at={d.at} label={s.label} compact busy={scanning(s.id)} error={app.errors[s.id]} />
         {/each}
       </div>
     {/if}

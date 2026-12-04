@@ -2,6 +2,7 @@
 export default {
   Kontext: "Context",
   "Aktualisieren": "Refresh",
+  "gerade eben": "just now",
   "vor {n} s": "{n} s ago",
   "vor {n} Min.": "{n} min ago",
   "Sandcastle-Plugin nicht verknüpft": "Sandcastle plugin not linked",

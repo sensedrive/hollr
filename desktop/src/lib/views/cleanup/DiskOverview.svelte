@@ -7,7 +7,7 @@
   import { relTime } from "$lib/views/dashboard/util";
   import { diskBar, type Disk, type DiskPart } from "./cleanup";
 
-  let { disk, parts, at, label, compact = false, busy = false }: {
+  let { disk, parts, at, label, compact = false, busy = false, error }: {
     disk?: Disk;
     parts: DiskPart[];
     at: number | null;
@@ -16,6 +16,8 @@
     /** „Alle“: one card per machine, its name in front, no legend */
     compact?: boolean;
     busy?: boolean;
+    /** the machine doesn't answer: say so instead of a skeleton that never fills */
+    error?: string;
   } = $props();
 
   const bar = $derived(disk ? diskBar(disk, parts) : null);
@@ -49,6 +51,8 @@
         <span><i class="free"></i>{t("frei")} <b>{bytes(disk.free)}</b></span>
       </div>
     {/if}
+  {:else if error}
+    <div class="off" title={error}>{t("nicht erreichbar")}</div>
   {:else}
     <div class="skeleton" style="height: 10px; border-radius: 6px"></div>
   {/if}
@@ -64,6 +68,7 @@
   .vol b { color: var(--fg); font-weight: 600; }
   .vol b.orange { color: var(--orange); }
   .grow { flex: 1; }
+  .off { font-size: 12px; color: var(--orange); }
   .at { font-size: 12px; color: var(--dim); }
   .scan { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--purple); }
   .scan > i { width: 6px; height: 6px; border-radius: 50%; background: var(--purple); box-shadow: 0 0 0 3px color-mix(in srgb, var(--purple) 22%, transparent); }

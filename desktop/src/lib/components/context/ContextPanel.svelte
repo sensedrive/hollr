@@ -118,7 +118,7 @@
       {#if headLine}<span>·</span><span class="line">{headLine}</span>{/if}
       <span class="grow"></span>
       <button class="upd" title={t("Aktualisieren")} disabled={ctx.loading} onclick={reload}>
-        <Icon name="reload" size={12} spin={ctx.loading} />{#if updated !== null}{updated < 60 ? t("vor {n} s", { n: updated }) : t("vor {n} Min.", { n: Math.round(updated / 60) })}{/if}
+        <Icon name="reload" size={12} spin={ctx.loading} />{#if updated !== null}{updated < 5 ? t("gerade eben") : updated < 60 ? t("vor {n} s", { n: updated }) : t("vor {n} Min.", { n: Math.round(updated / 60) })}{/if}
       </button>
     </div>
 

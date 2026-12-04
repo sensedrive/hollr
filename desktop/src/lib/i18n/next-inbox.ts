@@ -14,6 +14,7 @@ export default {
   "{machines} ist nicht erreichbar.": "{machines} can't be reached.",
   "{machines} sind nicht erreichbar.": "{machines} can't be reached.",
   "Alles erledigt": "All done",
+  "Nichts offen auf {machines}": "Nothing open on {machines}",
   "Kein Agent wartet auf dich.": "No agent is waiting for you.",
   "Zuletzt beantwortet:": "Last answered:",
   antworten: "answer",
