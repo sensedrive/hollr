@@ -13258,6 +13258,3746 @@
           }
         }
       }
+    },
+    "%@ Caches": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ caches"
+          }
+        }
+      }
+    },
+    "%@ Container": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ containers"
+          }
+        }
+      }
+    },
+    "%@ Container, alle gestoppt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ containers, all stopped"
+          }
+        }
+      }
+    },
+    "%@ Einträge": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ entries"
+          }
+        }
+      }
+    },
+    "%@ Einträge entfernen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %@ entries?"
+          }
+        }
+      }
+    },
+    "%@ Images ohne Namen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ images without a name"
+          }
+        }
+      }
+    },
+    "%@ Images · %@ Container · %@ Volumes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ images · %@ containers · %@ volumes"
+          }
+        }
+      }
+    },
+    "%@ Projekt-Artefakte mit Mole entfernen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %@ project artifacts with Mole?"
+          }
+        }
+      }
+    },
+    "%@ RAM": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ RAM"
+          }
+        }
+      }
+    },
+    "%@ abgebaut": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ torn down"
+          }
+        }
+      }
+    },
+    "%@ anonyme Volumes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ anonymous volumes"
+          }
+        }
+      }
+    },
+    "%@ aufräumbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ to clean up"
+          }
+        }
+      }
+    },
+    "%@ endgültig entfernen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %@ for good"
+          }
+        }
+      }
+    },
+    "%@ entfernen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %@"
+          }
+        }
+      }
+    },
+    "%@ entfernen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %@?"
+          }
+        }
+      }
+    },
+    "%@ frei machbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ can be freed"
+          }
+        }
+      }
+    },
+    "%@ ist abgebaut": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ was taken down"
+          }
+        }
+      }
+    },
+    "%@ laufen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ running …"
+          }
+        }
+      }
+    },
+    "%@ leerbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ can be cleared"
+          }
+        }
+      }
+    },
+    "%@ mit geteilten Schichten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ with shared layers"
+          }
+        }
+      }
+    },
+    "%@ ohne Größe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ without a size"
+          }
+        }
+      }
+    },
+    "%@ ohne Stack": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ without a stack"
+          }
+        }
+      }
+    },
+    "%@ von %@ laufen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of %@ running"
+          }
+        }
+      }
+    },
+    "%@ weitere": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ more"
+          }
+        }
+      }
+    },
+    "%@-Cache leeren?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the %@ cache?"
+          }
+        }
+      }
+    },
+    "1 Container": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 container"
+          }
+        }
+      }
+    },
+    "1 läuft …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 running …"
+          }
+        }
+      }
+    },
+    "Abbauen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tear down …"
+          }
+        }
+      }
+    },
+    "Abhängigkeiten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dependencies"
+          }
+        }
+      }
+    },
+    "Abhängigkeiten %@ (Download)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dependencies %@ (a download)"
+          }
+        }
+      }
+    },
+    "Alle mit Mole entfernen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove all with Mole …"
+          }
+        }
+      }
+    },
+    "App-Caches, Logs, Browser-Caches": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App caches, logs, browser caches"
+          }
+        }
+      }
+    },
+    "Auf %@ gibt es keinen docker-Befehl – hier gibt es nichts aufzuräumen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is no docker command on %@ – nothing to clean up here."
+          }
+        }
+      }
+    },
+    "Auf %@ ist Docker installiert, aber nicht gestartet. Hollr startet es nicht selbst – starte Docker (Desktop) und prüfe dann neu.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docker is installed on %@ but not started. Hollr doesn't start it – start Docker (Desktop), then check again."
+          }
+        }
+      }
+    },
+    "Aufräumen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean up …"
+          }
+        }
+      }
+    },
+    "Benannte Volumes (%@): die Daten darin sind danach weg.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Named volumes (%@): their data is gone afterwards."
+          }
+        }
+      }
+    },
+    "Browser der Playwright-Versionen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "browsers of the Playwright versions"
+          }
+        }
+      }
+    },
+    "Build-Ausgabe": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build output"
+          }
+        }
+      }
+    },
+    "Build-Ausgabe %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "build output %@"
+          }
+        }
+      }
+    },
+    "Build-Cache": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build cache"
+          }
+        }
+      }
+    },
+    "Build-Cache leeren?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear the build cache?"
+          }
+        }
+      }
+    },
+    "Caches": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caches"
+          }
+        }
+      }
+    },
+    "Caches, Logs, Papierkorb": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caches, logs, Trash"
+          }
+        }
+      }
+    },
+    "Cloud – Mole lässt es aus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cloud – Mole skips it"
+          }
+        }
+      }
+    },
+    "Container": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Containers"
+          }
+        }
+      }
+    },
+    "Der Papierkorb wird geleert (%@ Einträge)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Trash is emptied (%@ items)"
+          }
+        }
+      }
+    },
+    "Der Papierkorb wird geleert (%@ Einträge) – außer du schützt ihn in „mo clean --whitelist“.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Trash is emptied (%@ items) – unless you protect it in “mo clean --whitelist”."
+          }
+        }
+      }
+    },
+    "Die Daten darin sind danach weg: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Their data is gone afterwards: %@"
+          }
+        }
+      }
+    },
+    "Docker": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docker"
+          }
+        }
+      }
+    },
+    "Docker ist nicht installiert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docker is not installed"
+          }
+        }
+      }
+    },
+    "Docker läuft nicht": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docker is not running"
+          }
+        }
+      }
+    },
+    "Endgültig – Mole löscht sie direkt, ohne Papierkorb und ohne Rückgängig.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For good – Mole deletes them directly, no Trash, no undo."
+          }
+        }
+      }
+    },
+    "Genau diese Liste aus Moles Vorschau. Findet Mole beim Lauf etwas Neues dazu, bricht Hollr ab und zeigt die neue Vorschau. Abhängigkeiten brauchen einen Download, Build-Ausgabe baut sich offline neu.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exactly this list from Mole's preview. If Mole finds anything more when it runs, Hollr stops and shows the new preview. Dependencies need a download, build output rebuilds offline."
+          }
+        }
+      }
+    },
+    "Git": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Git"
+          }
+        }
+      }
+    },
+    "Größen werden berechnet … %@ von %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Measuring sizes … %@ of %@"
+          }
+        }
+      }
+    },
+    "Hollr auf %@ ist zu alt für „Aufräumen“. Aktualisiere Hollr dort, dann erscheint es hier.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr on %@ is too old for “Clean up”. Update Hollr there, then it shows up here."
+          }
+        }
+      }
+    },
+    "Hollr ruft den eigenen Befehl des Werkzeugs auf, nichts sonst wird gelöscht – %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr runs the tool's own command, nothing else is deleted – %@."
+          }
+        }
+      }
+    },
+    "Homebrew installiert Mole (tw93/Mole, GPL) – nur die Kommandozeile „mo“. Danach zeigt Hollr Moles Vorschau; aufgeräumt wird nur auf deinen Klick.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Homebrew installs Mole (tw93/Mole, GPL) – only the “mo” command line. Then Hollr shows Mole's preview; nothing is cleaned up unless you click."
+          }
+        }
+      }
+    },
+    "Images": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Images"
+          }
+        }
+      }
+    },
+    "Keine bekannten Caches auf diesem Rechner.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No known caches on this machine."
+          }
+        }
+      }
+    },
+    "Leerbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clearable"
+          }
+        }
+      }
+    },
+    "Leeren": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear"
+          }
+        }
+      }
+    },
+    "Leeren fehlgeschlagen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clearing failed"
+          }
+        }
+      }
+    },
+    "Leeren …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear …"
+          }
+        }
+      }
+    },
+    "Mit Mole aufräumen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean up with Mole"
+          }
+        }
+      }
+    },
+    "Mit Mole aufräumen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean up with Mole …"
+          }
+        }
+      }
+    },
+    "Mit Mole aufräumen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clean up with Mole?"
+          }
+        }
+      }
+    },
+    "Mole (tw93/Mole, frei, GPL) räumt auf dem Mac auf, was Hollrs eigene Liste nicht abdeckt. Hollr zeigt immer erst Moles Vorschau und lässt es nur nach deiner Bestätigung laufen – nie mit sudo.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole (tw93/Mole, free, GPL) cleans up on the Mac what Hollr's own list doesn't cover. Hollr always shows Mole's preview first and runs it only after you confirm – never with sudo."
+          }
+        }
+      }
+    },
+    "Mole findet nichts zum Aufräumen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole finds nothing to clean up."
+          }
+        }
+      }
+    },
+    "Mole findet nichts, was 7 Tage unberührt ist.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole finds nothing untouched for 7 days."
+          }
+        }
+      }
+    },
+    "Mole installieren": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install Mole"
+          }
+        }
+      }
+    },
+    "Mole installieren?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install Mole?"
+          }
+        }
+      }
+    },
+    "Mole leert ihn mit – die Bestätigung sagt es jedes Mal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole empties it too – the confirmation says so every time"
+          }
+        }
+      }
+    },
+    "Mole räumt auf …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole is cleaning up …"
+          }
+        }
+      }
+    },
+    "Mole sucht beim Lauf neu – die Gruppen sind seine letzte Vorschau (die ganze Liste: ~/.config/mole/clean-list.txt). Was Mole entfernt, ist endgültig weg.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole scans again when it runs – the groups are its last preview (the whole list: ~/.config/mole/clean-list.txt). What Mole removes is gone for good."
+          }
+        }
+      }
+    },
+    "Nichts aufräumbar – Docker braucht gerade alles, was es hat.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing can go – Docker needs everything it has right now."
+          }
+        }
+      }
+    },
+    "Nichts davon auf diesem Rechner.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None of these on this machine."
+          }
+        }
+      }
+    },
+    "Nichts zu leeren.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to clear."
+          }
+        }
+      }
+    },
+    "Noch keine Vorschau – „Vorschau neu“.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No preview yet – “New preview”."
+          }
+        }
+      }
+    },
+    "Nur mit Dockers eigenen Befehlen, nichts mit Gewalt: was ein Container inzwischen braucht, lehnt Hollr ab. Läuft im Hintergrund, die Zeilen zeigen den Stand.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only with Docker's own commands, nothing forced: what a container needs by now, Hollr refuses. Runs in the background, the rows show how it goes."
+          }
+        }
+      }
+    },
+    "Ohne Homebrew: Mole selbst installieren (github.com/tw93/Mole)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Without Homebrew: install Mole yourself (github.com/tw93/Mole)"
+          }
+        }
+      }
+    },
+    "PR #%@ gemergt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR #%@ merged"
+          }
+        }
+      }
+    },
+    "PR #%@ geschlossen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR #%@ closed"
+          }
+        }
+      }
+    },
+    "PR #%@ offen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR #%@ open"
+          }
+        }
+      }
+    },
+    "Playwright räumt alte Browser beim nächsten „playwright install“ selbst ab": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playwright removes old browsers itself on the next “playwright install”"
+          }
+        }
+      }
+    },
+    "Projekt-Artefakte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project artifacts"
+          }
+        }
+      }
+    },
+    "Projekt-Artefakte in allen Projektordnern": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project artifacts in every project folder"
+          }
+        }
+      }
+    },
+    "Projekt-Image von %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "project image of %@"
+          }
+        }
+      }
+    },
+    "Prozesse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Processes"
+          }
+        }
+      }
+    },
+    "Reste deinstallierter Apps und der Papierkorb": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leftovers of uninstalled apps and the Trash"
+          }
+        }
+      }
+    },
+    "Sandcastle-Lauf, gestoppt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sandcastle run, stopped"
+          }
+        }
+      }
+    },
+    "Stack %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "stack %@"
+          }
+        }
+      }
+    },
+    "Stack %@ abbauen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tear down stack %@?"
+          }
+        }
+      }
+    },
+    "Stack abbauen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tear down stack"
+          }
+        }
+      }
+    },
+    "Stacks": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stacks"
+          }
+        }
+      }
+    },
+    "Systemweite Caches lässt Mole aus – sie bräuchten Administrator-Rechte, Hollr ruft Mole nie mit sudo auf.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole leaves out system-wide caches – they'd need administrator rights, and Hollr never runs Mole with sudo."
+          }
+        }
+      }
+    },
+    "Systemweite Caches lässt Mole aus: sie bräuchten Administrator-Rechte, und Hollr ruft Mole nie mit sudo auf.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mole leaves out system-wide caches: they'd need administrator rights, and Hollr never runs Mole with sudo."
+          }
+        }
+      }
+    },
+    "Testserver von lul-workr": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lul-workr test server"
+          }
+        }
+      }
+    },
+    "Trotzdem abbauen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tear down anyway"
+          }
+        }
+      }
+    },
+    "Volumes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volumes"
+          }
+        }
+      }
+    },
+    "Volumes auch löschen (%@, %@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete the volumes too (%@, %@)"
+          }
+        }
+      }
+    },
+    "Vorschau %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "preview %@"
+          }
+        }
+      }
+    },
+    "Vorschau neu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New preview"
+          }
+        }
+      }
+    },
+    "Wird frei: bis": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frees up to"
+          }
+        }
+      }
+    },
+    "Wird frei: etwa": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frees about"
+          }
+        }
+      }
+    },
+    "Xcode baut es beim nächsten Build neu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode rebuilds it on the next build"
+          }
+        }
+      }
+    },
+    "Xcode hat keinen Befehl dafür – in Xcode: Product › Clean Build Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode has no command for it – in Xcode: Product › Clean Build Folder"
+          }
+        }
+      }
+    },
+    "alt: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "old: %@"
+          }
+        }
+      }
+    },
+    "alte Downloads und Versionen; Installiertes bleibt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "old downloads and versions; what is installed stays"
+          }
+        }
+      }
+    },
+    "alte Schichten ohne Tag, kein Container nutzt sie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "old layers without a tag, no container uses them"
+          }
+        }
+      }
+    },
+    "alte Version": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "old version"
+          }
+        }
+      }
+    },
+    "an %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "on %@"
+          }
+        }
+      }
+    },
+    "an keinem Container": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "on no container"
+          }
+        }
+      }
+    },
+    "an keinem Container – von gelöschten Containern übrig": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "on no container – left over from removed containers"
+          }
+        }
+      }
+    },
+    "anonym, an keinem Container": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "anonymous, on no container"
+          }
+        }
+      }
+    },
+    "baut beim nächsten Mal neu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rebuilds next time"
+          }
+        }
+      }
+    },
+    "benannt – die Daten gehen beim Entfernen verloren": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "named – its data is lost when removed"
+          }
+        }
+      }
+    },
+    "compose-Projekt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "compose project"
+          }
+        }
+      }
+    },
+    "docker compose down stoppt und entfernt die Container des Projekts und sein Netz. Die Volumes bleiben, außer du hakst sie unten an.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "docker compose down stops and removes the project's containers and its network. The volumes stay unless you tick them below."
+          }
+        }
+      }
+    },
+    "geleert nur mit dem eigenen Befehl des Werkzeugs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cleared only with the tool's own command"
+          }
+        }
+      }
+    },
+    "gestoppt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "stopped"
+          }
+        }
+      }
+    },
+    "lul-workr räumt den ganzen Stack mit seinem eigenen Abbau ab: alle Apps, die Datenbank, Redis, Postfach und Dateispeicher. Die Testdaten sind danach weg; ein neuer Deploy baut alles frisch.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lul-workr tears the whole stack down with its own teardown: every app, the database, Redis, mailbox and file storage. The test data is gone afterwards; a new deploy builds everything fresh."
+          }
+        }
+      }
+    },
+    "lul-workr-Sandbox %@ · node%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lul-workr sandbox %@ · node%@"
+          }
+        }
+      }
+    },
+    "lädt beim nächsten Build neu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "downloads again on the next build"
+          }
+        }
+      }
+    },
+    "lädt beim nächsten Install neu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "downloads again on the next install"
+          }
+        }
+      }
+    },
+    "läuft im Hintergrund, die Zeile zeigt den Stand": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "runs in the background, the row shows how it goes"
+          }
+        }
+      }
+    },
+    "mo clean leert den Papierkorb, wenn er nicht in „mo clean --whitelist“ geschützt ist – in dieser Vorschau ist er nicht dabei.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mo clean empties the Trash unless it is protected in “mo clean --whitelist” – it isn't in this preview."
+          }
+        }
+      }
+    },
+    "nicht erreichbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unreachable"
+          }
+        }
+      }
+    },
+    "nicht in Benutzung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not in use"
+          }
+        }
+      }
+    },
+    "nie gestartet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "never started"
+          }
+        }
+      }
+    },
+    "node_modules, target, dist … mit Moles eigener Regel: nichts, was in 7 Tagen angefasst wurde": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "node_modules, target, dist … by Mole's own rule: nothing touched in the last 7 days"
+          }
+        }
+      }
+    },
+    "nur Geräte, die kein installiertes Xcode mehr kennt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "only devices no installed Xcode knows any more"
+          }
+        }
+      }
+    },
+    "nur Pakete, die kein Projekt mehr nutzt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "only packages no project uses any more"
+          }
+        }
+      }
+    },
+    "nur anzeigen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "shown only"
+          }
+        }
+      }
+    },
+    "nur was 7 Tage unberührt ist": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "only what is untouched for 7 days"
+          }
+        }
+      }
+    },
+    "ohne Namen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "without a name"
+          }
+        }
+      }
+    },
+    "ohne Systemteile": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "without system parts"
+          }
+        }
+      }
+    },
+    "seit einer Woche gestoppt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "stopped for a week"
+          }
+        }
+      }
+    },
+    "ungenutzt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "unused"
+          }
+        }
+      }
+    },
+    "was Hollrs Liste oben nicht kennt – in Gruppen, mit Vorschau": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "what Hollr's list above doesn't know – in groups, with a preview"
+          }
+        }
+      }
+    },
+    "wird abgebaut …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tearing down …"
+          }
+        }
+      }
+    },
+    "wird aufgeräumt …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cleaning up …"
+          }
+        }
+      }
+    },
+    "wird geleert …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "clearing …"
+          }
+        }
+      }
+    },
+    "… %@ weitere": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "… %@ more"
+          }
+        }
+      }
+    },
+    "%@ Actions-Artifacts löschen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@ Actions artifacts?"
+          }
+        }
+      }
+    },
+    "%@ Actions-Caches löschen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@ Actions caches?"
+          }
+        }
+      }
+    },
+    "%@ Ordner": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ folders"
+          }
+        }
+      }
+    },
+    "%@ Ordner entfernen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %@ folders"
+          }
+        }
+      }
+    },
+    "%@ Packs, %@ lose Objekte": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ packs, %@ loose objects"
+          }
+        }
+      }
+    },
+    "%@ Packs, %@ lose Objekte (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ packs, %@ loose objects (%@)"
+          }
+        }
+      }
+    },
+    "%@ Prozesse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ processes"
+          }
+        }
+      }
+    },
+    "%@ Prozesse enden mit ihm.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ processes end with it."
+          }
+        }
+      }
+    },
+    "%@ Prozesse laufen nach SIGTERM weiter": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ processes still run after SIGTERM"
+          }
+        }
+      }
+    },
+    "%@ Remote-Branches": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ remote branches"
+          }
+        }
+      }
+    },
+    "%@ Remote-Branches auf GitHub löschen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@ remote branches on GitHub?"
+          }
+        }
+      }
+    },
+    "%@ Repos": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ repos"
+          }
+        }
+      }
+    },
+    "%@ Stück": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ items"
+          }
+        }
+      }
+    },
+    "%@ T %@ h": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ d %@ h"
+          }
+        }
+      }
+    },
+    "%@ Worktrees entschlacken": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slim down %@ worktrees"
+          }
+        }
+      }
+    },
+    "%@ abgelaufen (schon frei)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ expired (already freed)"
+          }
+        }
+      }
+    },
+    "%@ alte löschen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@ old …"
+          }
+        }
+      }
+    },
+    "%@ auf GitHub löschen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@ on GitHub …"
+          }
+        }
+      }
+    },
+    "%@ auf GitHub löschen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@ on GitHub?"
+          }
+        }
+      }
+    },
+    "%@ auf origin": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ on origin"
+          }
+        }
+      }
+    },
+    "%@ belegt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ in use"
+          }
+        }
+      }
+    },
+    "%@ daneben": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ beside it"
+          }
+        }
+      }
+    },
+    "%@ geschützt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ protected"
+          }
+        }
+      }
+    },
+    "%@ h %@ min": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ h %@ min"
+          }
+        }
+      }
+    },
+    "%@ hier ausgecheckt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ checked out here"
+          }
+        }
+      }
+    },
+    "%@ lokale Branches löschen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@ local branches?"
+          }
+        }
+      }
+    },
+    "%@ löschen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@ …"
+          }
+        }
+      }
+    },
+    "%@ min": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ min"
+          }
+        }
+      }
+    },
+    "%@ mit Commits von heute": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ with commits from today"
+          }
+        }
+      }
+    },
+    "%@ mit neuen Commits nach dem PR": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ with new commits after the PR"
+          }
+        }
+      }
+    },
+    "%@ mit offenem PR": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ with an open PR"
+          }
+        }
+      }
+    },
+    "%@ nicht gemergt ohne PR": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ not merged without a PR"
+          }
+        }
+      }
+    },
+    "%@ nicht in main – mit „git branch -D“ löschen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ not in main – delete with “git branch -D”?"
+          }
+        }
+      }
+    },
+    "%@ trotzdem löschen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@ anyway?"
+          }
+        }
+      }
+    },
+    "%@ unbenutzt oder von geschlossenen PRs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ unused or from closed PRs"
+          }
+        }
+      }
+    },
+    "%@ verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ available"
+          }
+        }
+      }
+    },
+    "%@ verwaist": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ left over"
+          }
+        }
+      }
+    },
+    "%@ verwaist (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ left over (%@)"
+          }
+        }
+      }
+    },
+    "%@ von %@ gelöscht …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of %@ deleted …"
+          }
+        }
+      }
+    },
+    "%@ älter als 30 Tage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ older than 30 days"
+          }
+        }
+      }
+    },
+    "%@ älter als 7 Tage oder erledigt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ older than 7 days or done"
+          }
+        }
+      }
+    },
+    "(leer)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(empty)"
+          }
+        }
+      }
+    },
+    "+ %@ Repos ohne Auffälliges": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ %@ repos with nothing to note"
+          }
+        }
+      }
+    },
+    "+ %@ weitere": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ %@ more"
+          }
+        }
+      }
+    },
+    "+ %@ weitere aufräumbare": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ %@ more that can go"
+          }
+        }
+      }
+    },
+    "+ %@, die bleiben": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ %@ that stay"
+          }
+        }
+      }
+    },
+    "+%@ Unterproz.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%@ child proc."
+          }
+        }
+      }
+    },
+    ".git von %@ komprimieren?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact the .git of %@?"
+          }
+        }
+      }
+    },
+    "1 Ordner entfernen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove 1 folder"
+          }
+        }
+      }
+    },
+    "1 Prozess": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 process"
+          }
+        }
+      }
+    },
+    "Actions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actions"
+          }
+        }
+      }
+    },
+    "Agent beenden?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End agent?"
+          }
+        }
+      }
+    },
+    "Agent einer offenen Sitzung beenden?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End the agent of an open session?"
+          }
+        }
+      }
+    },
+    "Agent trotzdem beenden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End agent anyway"
+          }
+        }
+      }
+    },
+    "Agenten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents"
+          }
+        }
+      }
+    },
+    "Aktualisiere Hollr auf %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Hollr on %@."
+          }
+        }
+      }
+    },
+    "Alle mit -D": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All with -D"
+          }
+        }
+      }
+    },
+    "Alte PRs": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Old PRs"
+          }
+        }
+      }
+    },
+    "Alte löschen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete old"
+          }
+        }
+      }
+    },
+    "Arbeitsspeicher %@ belegt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memory: %@ in use"
+          }
+        }
+      }
+    },
+    "Artifacts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artifacts"
+          }
+        }
+      }
+    },
+    "Auf GitHub ist er danach weg; die PR-Seite #%@ kann ihn wiederherstellen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It is then gone from GitHub; the page of PR #%@ can restore it."
+          }
+        }
+      }
+    },
+    "Auf GitHub löschen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete on GitHub"
+          }
+        }
+      }
+    },
+    "Auf GitHub öffnen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open on GitHub"
+          }
+        }
+      }
+    },
+    "Beenden fehlgeschlagen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ending failed"
+          }
+        }
+      }
+    },
+    "Beenden …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit …"
+          }
+        }
+      }
+    },
+    "Beendet PID %@ %@ (%@), %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ends PID %@ %@ (%@), %@"
+          }
+        }
+      }
+    },
+    "Beendet PID %@ %@, %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ends PID %@ %@, %@"
+          }
+        }
+      }
+    },
+    "Beendet · %@ frei": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ended · %@ freed"
+          }
+        }
+      }
+    },
+    "Bleiben: %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Staying: %@."
+          }
+        }
+      }
+    },
+    "Branches, Stashes, .git und Actions-Speicher je Repo": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Branches, stashes, .git and Actions storage per repo"
+          }
+        }
+      }
+    },
+    "Browser für Tests": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test browsers"
+          }
+        }
+      }
+    },
+    "Build-Ordner entfernen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove build folders"
+          }
+        }
+      }
+    },
+    "Build-Ordner ruhiger Worktrees": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build folders of quiet worktrees"
+          }
+        }
+      }
+    },
+    "Build-Ordner von %@ entfernen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove the build folders of %@?"
+          }
+        }
+      }
+    },
+    "Build-Ordner von %@ ruhigen Worktrees entfernen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove the build folders of %@ quiet worktrees?"
+          }
+        }
+      }
+    },
+    "Build-Ordner warten …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "build folders waiting …"
+          }
+        }
+      }
+    },
+    "Build-Ordner werden entfernt …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "removing build folders …"
+          }
+        }
+      }
+    },
+    "Build-Ordner …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build folders …"
+          }
+        }
+      }
+    },
+    "Build-Ordner: fehlgeschlagen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "build folders: failed"
+          }
+        }
+      }
+    },
+    "Cache von %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache of %@"
+          }
+        }
+      }
+    },
+    "Caches von PRs, die nicht mehr offen sind, oder seit Tagen unbenutzt. Der nächste Lauf baut sie bei Bedarf neu.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caches of PRs that are no longer open, or unused for days. The next run rebuilds them when needed."
+          }
+        }
+      }
+    },
+    "Darunter sind Ordner, die sich in den letzten 24 Stunden geändert haben. Läuft gerade ein Install oder Build, bricht er ab.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some of these folders changed in the last 24 hours. An install or build running right now would break."
+          }
+        }
+      }
+    },
+    "Das ist der Agent hinter einer offenen Sitzung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is the agent behind an open session"
+          }
+        }
+      }
+    },
+    "Der ganze Stack endet: %@ Prozesse.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The whole stack ends: %@ processes."
+          }
+        }
+      }
+    },
+    "Dev-Server": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dev servers"
+          }
+        }
+      }
+    },
+    "Dev-Server beenden?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End dev server?"
+          }
+        }
+      }
+    },
+    "Diese Commits gibt es dann womöglich nirgends mehr: kein PR, über den sich der Branch wiederherstellen ließe.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These commits may then exist nowhere: there is no PR to restore the branch from."
+          }
+        }
+      }
+    },
+    "Diese Änderungen liegen nur im Stash:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These changes exist only in the stash:"
+          }
+        }
+      }
+    },
+    "Dieser Branch ist nicht aufräumbar: %@. Auf GitHub löschen geht nur mit einer zweiten Bestätigung.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This branch can't simply go: %@. Deleting it on GitHub needs a second confirmation."
+          }
+        }
+      }
+    },
+    "Docker-VM belegt %@ auf diesem Rechner": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Docker's VM takes %@ on this machine"
+          }
+        }
+      }
+    },
+    "Downloads aus CI-Läufen, älter als 7 Tage oder von Branches, deren Arbeit erledigt ist. Die Läufe selbst und ihre Logs bleiben.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloads from CI runs, older than 7 days or from branches whose work is done. The runs and their logs stay."
+          }
+        }
+      }
+    },
+    "Druck erhöht": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressure elevated"
+          }
+        }
+      }
+    },
+    "Druck kritisch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressure critical"
+          }
+        }
+      }
+    },
+    "Druck normal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressure normal"
+          }
+        }
+      }
+    },
+    "Ein Zombie – nur sein Elternprozess (PID %@) kann ihn abräumen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A zombie – only its parent (PID %@) can reap it"
+          }
+        }
+      }
+    },
+    "Ein gelöschter PR-Branch lässt sich auf der PR-Seite wiederherstellen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A deleted PR branch can be restored on the PR's page."
+          }
+        }
+      }
+    },
+    "Elternprozess beendet": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "parent gone"
+          }
+        }
+      }
+    },
+    "Entwurf": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Draft"
+          }
+        }
+      }
+    },
+    "Erst freundlich (SIGTERM) – was nach 10 s noch läuft, zeigt Hollr dir an.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Politely first (SIGTERM) – Hollr shows you whatever still runs after 10 s."
+          }
+        }
+      }
+    },
+    "Geschützt: Docker – im Docker-Tab aufräumen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protected: Docker – clean up in the Docker tab"
+          }
+        }
+      }
+    },
+    "Geschützt: Hollr": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protected: Hollr"
+          }
+        }
+      }
+    },
+    "Geschützt: Hollr selbst": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protected: Hollr itself"
+          }
+        }
+      }
+    },
+    "Geschützt: der SSH-Dienst": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protected: the SSH service"
+          }
+        }
+      }
+    },
+    "Geschützt: gehört einem anderen Benutzer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protected: belongs to another user"
+          }
+        }
+      }
+    },
+    "Geschützt: gehört zum System": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protected: part of the system"
+          }
+        }
+      }
+    },
+    "Geschützt: herdr trägt alle Spaces": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protected: herdr carries every space"
+          }
+        }
+      }
+    },
+    "Geschützter Branch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protected branch"
+          }
+        }
+      }
+    },
+    "Gestartet als omp-Dienst %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Started as omp service %@."
+          }
+        }
+      }
+    },
+    "GitHub": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub"
+          }
+        }
+      }
+    },
+    "GitHub Actions": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub Actions"
+          }
+        }
+      }
+    },
+    "GitHub schließt damit den offenen PR #%@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub closes the open PR #%@ with it."
+          }
+        }
+      }
+    },
+    "GitHub verdrängt selbst ab 10 GB": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GitHub evicts on its own above 10 GB"
+          }
+        }
+      }
+    },
+    "Hart beenden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Force quit"
+          }
+        }
+      }
+    },
+    "Hart beenden …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Force quit …"
+          }
+        }
+      }
+    },
+    "Hart beenden?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Force quit?"
+          }
+        }
+      }
+    },
+    "Hier in einem Worktree ausgecheckt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checked out in a worktree here"
+          }
+        }
+      }
+    },
+    "Hintergrunddienste": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background services"
+          }
+        }
+      }
+    },
+    "Hollr auf diesem Rechner ist zu alt für die Prozess-Übersicht.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr on this machine is too old for the process overview."
+          }
+        }
+      }
+    },
+    "Hollr auf diesem Rechner ist zu alt für „Aufräumen“.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr on this machine is too old for “Clean up”."
+          }
+        }
+      }
+    },
+    "Hollr löscht nichts, worin gerade gebaut oder installiert werden könnte. Beenden geht unter „Prozesse“.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr deletes nothing where a build or install might be running. End it under “Processes”."
+          }
+        }
+      }
+    },
+    "Ihre Arbeit ist in main: der PR ist gemergt oder geschlossen, oder main enthält sie schon. Keiner hat einen offenen PR, keiner ist hier ausgecheckt, alle sind älter als ein Tag. Hollr prüft vor jedem noch einmal, ob er auf GitHub noch so aussieht.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Their work is in main: the PR is merged or closed, or main already contains it. None has an open PR, none is checked out here, all are older than a day. Hollr checks each once more that it still looks like this on GitHub."
+          }
+        }
+      }
+    },
+    "Ihre Commits sind nicht in main": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Their commits are not in main"
+          }
+        }
+      }
+    },
+    "Jetzt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now"
+          }
+        }
+      }
+    },
+    "Keine Build-Ordner gemessen – neu prüfen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No build folders measured – check again."
+          }
+        }
+      }
+    },
+    "Keine Container.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No containers."
+          }
+        }
+      }
+    },
+    "Keine Git-Repos auf diesem Rechner gefunden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No git repos found on this machine."
+          }
+        }
+      }
+    },
+    "Kernel & Cache": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kernel & cache"
+          }
+        }
+      }
+    },
+    "Komprimieren": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact"
+          }
+        }
+      }
+    },
+    "Komprimieren …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compact …"
+          }
+        }
+      }
+    },
+    "Letzter Commit %@ von %@: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last commit %@ by %@: %@"
+          }
+        }
+      }
+    },
+    "Letzter Commit vor weniger als einem Tag": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last commit less than a day ago"
+          }
+        }
+      }
+    },
+    "Lieber im Space selbst beenden?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rather end it in the space itself?"
+          }
+        }
+      }
+    },
+    "Lokale Branches": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local branches"
+          }
+        }
+      }
+    },
+    "Lokalen Branch %@ löschen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete local branch %@?"
+          }
+        }
+      }
+    },
+    "Löschen fehlgeschlagen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete failed"
+          }
+        }
+      }
+    },
+    "Löschen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete …"
+          }
+        }
+      }
+    },
+    "Meist ein Squash-Merge: der PR ist gemergt, seine Commits aber unter anderem Namen. Ohne Upstream gibt es sie danach nur noch im PR auf GitHub.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usually a squash merge: the PR is merged, its commits under other names. Without an upstream they then exist only in the PR on GitHub."
+          }
+        }
+      }
+    },
+    "Mit -D löschen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete with -D"
+          }
+        }
+      }
+    },
+    "Namen kopieren": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy name"
+          }
+        }
+      }
+    },
+    "Neue Commits nach PR #%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New commits after PR #%@"
+          }
+        }
+      }
+    },
+    "Nicht gemergt, kein PR": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not merged, no PR"
+          }
+        }
+      }
+    },
+    "Nichts aufzuräumen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing to clean up."
+          }
+        }
+      }
+    },
+    "Nichts in dieser Auswahl.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing in this selection."
+          }
+        }
+      }
+    },
+    "Nichts in dieser Gruppe.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing in this group."
+          }
+        }
+      }
+    },
+    "Nichts verwaist – jeder Prozess gehört zu einem offenen Space, einem Terminal oder einer App.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing left over – every process belongs to an open space, a terminal or an app."
+          }
+        }
+      }
+    },
+    "Nochmal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Again"
+          }
+        }
+      }
+    },
+    "Nur Ordner, die git ignoriert und die ihr Projekt neu erzeugt. Abhängigkeiten kommen mit dem nächsten Install wieder (Download), Build-Ausgabe mit dem nächsten Build.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only folders git ignores and their project recreates. Dependencies come back with the next install (a download), build output with the next build."
+          }
+        }
+      }
+    },
+    "Nur der Branch hier auf diesem Rechner geht; GitHub und die Worktrees bleiben unberührt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the branch on this machine goes; GitHub and the worktrees stay untouched."
+          }
+        }
+      }
+    },
+    "Nur gemergte (%@)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only merged (%@)"
+          }
+        }
+      }
+    },
+    "Offen: %@ – stört nicht, sie bauen nichts in diesen Ordnern.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open: %@ – no problem, they don't build into these folders."
+          }
+        }
+      }
+    },
+    "Offene Dateien, Sperren und temporäre Profile bleiben liegen. Für einen verwaisten Test-Browser ist das in Ordnung – für eine Datenbank nicht.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open files, locks and temporary profiles stay behind. Fine for a left-over test browser – not for a database."
+          }
+        }
+      }
+    },
+    "Offene PRs ohne Aktivität seit 14 Tagen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open PRs without activity for 14 days"
+          }
+        }
+      }
+    },
+    "Ordner gelöscht": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "folder deleted"
+          }
+        }
+      }
+    },
+    "PR #%@ ist offen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR #%@ is open"
+          }
+        }
+      }
+    },
+    "PR auf GitHub öffnen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open PR on GitHub"
+          }
+        }
+      }
+    },
+    "PR gemergt oder geschlossen, oder in main enthalten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PR merged or closed, or contained in main"
+          }
+        }
+      }
+    },
+    "Pause": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        }
+      }
+    },
+    "Port %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "port %@"
+          }
+        }
+      }
+    },
+    "Ports %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ports %@"
+          }
+        }
+      }
+    },
+    "Prozess beenden?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End process?"
+          }
+        }
+      }
+    },
+    "Remote-Branches": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote branches"
+          }
+        }
+      }
+    },
+    "Remote-Branches auf origin": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote branches on origin"
+          }
+        }
+      }
+    },
+    "SIGKILL lässt keine Zeit zum Aufräumen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SIGKILL leaves no time to clean up"
+          }
+        }
+      }
+    },
+    "Seit 14 Tagen unberührt, in keinem Space offen, aber nicht aufräumbar. Die Worktrees bleiben – nur node_modules & Co. gehen und kommen beim nächsten Install oder Build wieder. Hollr prüft jeden Ordner vorher noch einmal (git-ignoriert, Manifest daneben, kein Prozess darin).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untouched for 14 days, open in no space, but not ready to go. The worktrees stay – only node_modules & co. go and come back with the next install or build. Hollr checks every folder again first (git-ignored, manifest beside it, no process in it)."
+          }
+        }
+      }
+    },
+    "Sitzung „%@“": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "session “%@”"
+          }
+        }
+      }
+    },
+    "Sonstige": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other"
+          }
+        }
+      }
+    },
+    "Sonstige große": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other big ones"
+          }
+        }
+      }
+    },
+    "Speicher und Prozesse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memory and processes"
+          }
+        }
+      }
+    },
+    "Stash verwerfen?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard stash?"
+          }
+        }
+      }
+    },
+    "Stashes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stashes"
+          }
+        }
+      }
+    },
+    "Swap": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swap"
+          }
+        }
+      }
+    },
+    "Swap aus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No swap"
+          }
+        }
+      }
+    },
+    "System & komprimiert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System & compressed"
+          }
+        }
+      }
+    },
+    "Test-Browser beenden?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End test browser?"
+          }
+        }
+      }
+    },
+    "Trotzdem entfernen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove anyway"
+          }
+        }
+      }
+    },
+    "Trotzdem löschen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete anyway"
+          }
+        }
+      }
+    },
+    "Trotzdem löschen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete anyway …"
+          }
+        }
+      }
+    },
+    "Trotzdem …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anyway …"
+          }
+        }
+      }
+    },
+    "Upstream weg": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "upstream gone"
+          }
+        }
+      }
+    },
+    "Upstream weg, nicht in main": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "upstream gone, not in main"
+          }
+        }
+      }
+    },
+    "Verwaist": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left over"
+          }
+        }
+      }
+    },
+    "Verwerfen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard …"
+          }
+        }
+      }
+    },
+    "Was er gerade tut, bricht ab. Der Space %@ bleibt offen, das Pane zeigt danach nur noch die Shell.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whatever it is doing stops. The space %@ stays open; the pane shows just the shell afterwards."
+          }
+        }
+      }
+    },
+    "Worktree gelöscht": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "worktree deleted"
+          }
+        }
+      }
+    },
+    "Zombie": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zombie"
+          }
+        }
+      }
+    },
+    "aktualisiert %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "updated %@"
+          }
+        }
+      }
+    },
+    "alle in Benutzung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "all in use"
+          }
+        }
+      }
+    },
+    "ausgecheckt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "checked out"
+          }
+        }
+      }
+    },
+    "danach misst Hollr neu": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr measures again afterwards"
+          }
+        }
+      }
+    },
+    "davon Abhängigkeiten %@ (Download)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "of which dependencies %@ (a download)"
+          }
+        }
+      }
+    },
+    "die Ports %@ werden frei": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ports %@ become free"
+          }
+        }
+      }
+    },
+    "endgültig gelöscht, nicht im Papierkorb": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "deleted for good, not to the Trash"
+          }
+        }
+      }
+    },
+    "endgültig, nicht im Papierkorb": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "for good, not to the Trash"
+          }
+        }
+      }
+    },
+    "geholt %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fetched %@"
+          }
+        }
+      }
+    },
+    "geschützt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "protected"
+          }
+        }
+      }
+    },
+    "geändert %@ – läuft gerade ein Install oder Build?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "changed %@ – is an install or build running?"
+          }
+        }
+      }
+    },
+    "git fetch ging nicht – die Remote-Branches sind vom letzten Mal:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git fetch failed – the remote branches are from last time:"
+          }
+        }
+      }
+    },
+    "git packt die losen Objekte und wirft weg, was kein Branch, kein Tag und kein Reflog mehr braucht und älter als zwei Wochen ist. Arbeit geht dabei nicht verloren.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git packs the loose objects and drops what no branch, tag or reflog needs any more and is older than two weeks. No work is lost."
+          }
+        }
+      }
+    },
+    "git-ignoriert": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "git-ignored"
+          }
+        }
+      }
+    },
+    "in main enthalten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "contained in main"
+          }
+        }
+      }
+    },
+    "kein Pane": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no pane"
+          }
+        }
+      }
+    },
+    "kein Space offen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no space open"
+          }
+        }
+      }
+    },
+    "kein Upstream": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no upstream"
+          }
+        }
+      }
+    },
+    "keine": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "none"
+          }
+        }
+      }
+    },
+    "kommt mit %@ wieder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "comes back with %@"
+          }
+        }
+      }
+    },
+    "kommt mit %@ wieder – Download": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "comes back with %@ – a download"
+          }
+        }
+      }
+    },
+    "lohnt sich": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "worth it"
+          }
+        }
+      }
+    },
+    "lädt …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "loading …"
+          }
+        }
+      }
+    },
+    "nicht gemergt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not merged"
+          }
+        }
+      }
+    },
+    "nichts endet von selbst": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nothing ends by itself"
+          }
+        }
+      }
+    },
+    "nichts geht von selbst – jede Löschung läuft nach Bestätigung im Hintergrund": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nothing goes by itself – every delete runs in the background once confirmed"
+          }
+        }
+      }
+    },
+    "nichts verwaist": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nothing left over"
+          }
+        }
+      }
+    },
+    "nichts zu holen – git hält es schon klein": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "nothing to gain – git already keeps it small"
+          }
+        }
+      }
+    },
+    "node_modules & Co. von Worktrees, die seit 14 Tagen niemand angefasst hat – die Worktrees bleiben": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "node_modules & co. of worktrees nobody touched for 14 days – the worktrees stay"
+          }
+        }
+      }
+    },
+    "nur zur Info": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "for information only"
+          }
+        }
+      }
+    },
+    "offene Sitzung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "open session"
+          }
+        }
+      }
+    },
+    "ohne Terminal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no terminal"
+          }
+        }
+      }
+    },
+    "omp-Dienst %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "omp service %@"
+          }
+        }
+      }
+    },
+    "prüft %@ … %@ von %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "checking %@ … %@ of %@"
+          }
+        }
+      }
+    },
+    "seit %@ still": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "quiet since %@"
+          }
+        }
+      }
+    },
+    "verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "available"
+          }
+        }
+      }
+    },
+    "vom Speicherkontingent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "of the storage quota"
+          }
+        }
+      }
+    },
+    "vom Speicherkontingent auf GitHub · läuft im Hintergrund": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "of the storage quota on GitHub · runs in the background"
+          }
+        }
+      }
+    },
+    "wird beendet … %@ s": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "quitting … %@ s"
+          }
+        }
+      }
+    },
+    "wird gelöscht …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "deleting …"
+          }
+        }
+      }
+    },
+    "wird komprimiert …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "compacting …"
+          }
+        }
+      }
+    },
+    "wird verworfen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "discarding …"
+          }
+        }
+      }
+    },
+    "zuletzt komprimiert: %@ → %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "last compacted: %@ → %@"
+          }
+        }
+      }
+    },
+    "… und %@ weitere": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "… and %@ more"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

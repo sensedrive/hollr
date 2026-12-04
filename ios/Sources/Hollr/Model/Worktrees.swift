@@ -60,6 +60,11 @@ struct Worktree: Codable, Identifiable, Hashable {
     /// its removal running on the server in the background, or failed (a missing one: its repo's prune)
     var job: WorktreeJobState? = nil
 
+    /// each build/dependency folder on its own, relative, the biggest first („Build-Ordner …“)
+    var dirs: [HeavyDir]? = nil
+    /// its build folders being removed in the background, or that failed
+    var artifacts: ArtifactJob? = nil
+
     var id: String { path }
     var isOrphan: Bool { orphan == true }
     var isLocked: Bool { locked != nil }
@@ -117,6 +122,10 @@ struct WorktreeRepo: Codable, Hashable {
     var size: Double? = nil
     /// its biggest build/dependency folders (`desktop/src-tauri/target`)
     var heavy: [HeavyDir]? = nil
+    /// all its build folders, the worktrees' kept inside it left out
+    var dirs: [HeavyDir]? = nil
+    /// their removal in the background, or that failed
+    var artifacts: ArtifactJob? = nil
 }
 
 struct WorktreeDisk: Codable, Hashable {
@@ -303,6 +312,9 @@ struct WorktreeRepoGroup: Identifiable {
     let name: String
     var mainSize: Double?
     var mainHeavy: [HeavyDir]?
+    var mainDirs: [HeavyDir]? = nil
+    /// the main checkout's build folders being removed, or that failed
+    var mainArtifacts: ArtifactJob? = nil
     /// every worktree of the repo, the biggest first
     var all: [Worktree] = []
     /// those the filter lets through
@@ -361,7 +373,8 @@ enum Worktrees {
         var groups: [String: WorktreeRepoGroup] = [:]
         var order: [String] = []
         for r in scan.repos where groups[r.root] == nil {
-            groups[r.root] = WorktreeRepoGroup(root: r.root, name: r.name, mainSize: r.size, mainHeavy: r.heavy)
+            groups[r.root] = WorktreeRepoGroup(root: r.root, name: r.name, mainSize: r.size, mainHeavy: r.heavy,
+                                               mainDirs: r.dirs, mainArtifacts: r.artifacts)
             order.append(r.root)
         }
         for w in scan.worktrees {
@@ -512,5 +525,55 @@ final class WorktreesStore {
         await load(server)
         for path in paths { pending[Self.key(server, path)] = nil }
         return refusal
+    }
+
+    /// `server|root` → ms: build-folder removals just confirmed, shown as „Build-Ordner warten …“ until the server
+    /// lists their job
+    private(set) var artifactsPending: [String: Double] = [:]
+
+    /// a checkout's build-folder removal (`root`: a worktree's path or a main checkout): the server's, or one just
+    /// confirmed
+    func artifactJob(_ server: Server, _ root: String, _ own: ArtifactJob?) -> ArtifactJob? {
+        if let own { return own }
+        return artifactsPending[Self.key(server, root)].map { ArtifactJob(phase: "queued", startedAt: $0) }
+    }
+
+    /// build folders being removed on these machines (worktrees and main checkouts)
+    func artifactsGoing(_ servers: [Server]) -> Bool {
+        servers.contains { server in
+            guard let scan = scans[server.id] else { return false }
+            return scan.worktrees.contains { $0.artifacts?.going == true } || scan.repos.contains { $0.artifacts?.going == true }
+        } || !artifactsPending.isEmpty
+    }
+
+    /// a scan, a removal or a build-folder removal runs on one of these machines: the page asks every 2 s
+    func working(_ servers: [Server]) -> Bool {
+        servers.contains { scans[$0.id]?.scanning != nil } || active(servers).count > 0 || artifactsGoing(servers)
+    }
+
+    /// Build folders to the server: the rows say „Build-Ordner warten …“ at once, the list then shows the jobs.
+    /// Returns the refusal, if any.
+    func queueArtifacts(_ server: Server, _ roots: [String], _ send: () async throws -> Void) async -> String? {
+        let now = Date().timeIntervalSince1970 * 1000
+        for root in roots { artifactsPending[Self.key(server, root)] = now }
+        var refusal: String?
+        do { try await send() } catch { refusal = Self.message(error) }
+        await load(server)
+        for root in roots { artifactsPending[Self.key(server, root)] = nil }
+        return refusal
+    }
+
+    /// a failed build-folder removal again (the server checks again first) or off its row
+    func settleArtifacts(_ server: Server, _ root: String, retry: Bool) async -> String? {
+        setBusy(server, root, true)
+        defer { setBusy(server, root, false) }
+        var failure: String?
+        do {
+            if retry { try await HollrClient.retryArtifacts(server, root: root) } else { try await HollrClient.dismissArtifacts(server, root: root) }
+        } catch {
+            failure = Self.message(error)
+        }
+        await load(server)
+        return failure
     }
 }

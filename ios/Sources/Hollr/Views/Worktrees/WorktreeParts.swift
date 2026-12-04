@@ -269,12 +269,17 @@ struct WorktreeRepoHeader: View {
 }
 
 /// The quiet first row of a repo: its main checkout – how big, which build/dependency folders make it big and how each
-/// comes back. Only information: Hollr deletes no plain folders.
+/// comes back. „Build-Ordner …“ (its swipe and context menu) removes only recreatable, git-ignored folders, checked by
+/// the server; their removal shows here (running dimmed, a failure in red with „Erneut versuchen“ and „Verwerfen“).
 struct WorktreeMainRow: View {
     let root: String
     let size: Double
     let heavy: [HeavyDir]
     let max: Double
+    var job: ArtifactJob? = nil
+    var busy = false
+    var onRetry: () -> Void = {}
+    var onDismiss: () -> Void = {}
 
     private var top: [HeavyDir] { Array(heavy.prefix(3)) }
     private var hints: String {
@@ -288,6 +293,7 @@ struct WorktreeMainRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: Gap.s) {
                 Text("Hauptordner").font(Typo.md.weight(.semibold)).foregroundStyle(Theme.fg)
+                if let job { ArtifactJobPill(job: job) }
                 Spacer(minLength: Gap.s)
                 Text(Worktrees.bytes(size)).font(Typo.mono.weight(.semibold)).foregroundStyle(Theme.fg)
             }
@@ -296,6 +302,17 @@ struct WorktreeMainRow: View {
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: Gap.s)
                 WorktreeSizeBar(size: size, heavy: heavy.reduce(0) { $0 + $1.size }, max: max, rest: Theme.blue)
+            }
+            if let job, job.failed {
+                ArtifactFailure(job: job, busy: busy, onRetry: onRetry, onDismiss: onDismiss)
+            } else if let job, job.going {
+                HStack(spacing: Gap.s) {
+                    if job.phase == "running" { WorktreeIndeterminateBar().frame(width: 120) }
+                    Spacer(minLength: 0)
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        Text(Worktrees.since(job.startedAt, now: context.date)).font(Typo.sm).foregroundStyle(Theme.dim).lineLimit(1)
+                    }
+                }
             }
             if !top.isEmpty {
                 InboxChipFlow(spacing: 4) {
@@ -314,7 +331,9 @@ struct WorktreeMainRow: View {
             }
         }
         .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
+        .opacity(busy ? 0.55 : 1)
+        .overlay { if busy { Spinner(color: Theme.accent, size: 18) } }
+        .accessibilityElement(children: job?.failed == true ? .contain : .combine)
     }
 
     /// its row's tint: a touch of blue on the card
@@ -343,7 +362,8 @@ struct WorktreeToolPill: View {
 
 /// One worktree: branch and size, the tool and status pills with the size bar, the folder (or its space) and age.
 /// Its removal runs on the server: „wartet …“ / „wird entfernt …“ dimmed (no actions meanwhile); a failure stays in
-/// red with git's message, „Erneut versuchen“ and „Verwerfen“.
+/// red with git's message, „Erneut versuchen“ and „Verwerfen“. Its build folders' removal („Build-Ordner …“) shows the
+/// same way – a removal of the whole worktree comes first.
 struct WorktreeListRow: View {
     let worktree: Worktree
     let max: Double
@@ -351,8 +371,13 @@ struct WorktreeListRow: View {
     var job: WorktreeJobState? = nil
     var onRetry: () -> Void = {}
     var onDismiss: () -> Void = {}
+    /// its build folders' removal (server's or just confirmed)
+    var artifacts: ArtifactJob? = nil
+    var onArtifactsRetry: () -> Void = {}
+    var onArtifactsDismiss: () -> Void = {}
 
-    private var running: Bool { job?.running ?? false }
+    private var aj: ArtifactJob? { job == nil ? artifacts : nil }
+    private var running: Bool { (job?.running ?? false) || (aj?.going ?? false) }
 
     var body: some View {
         HStack(alignment: .top, spacing: Gap.m) {
@@ -381,9 +406,11 @@ struct WorktreeListRow: View {
                     }
                     .disabled(busy)
                     .padding(.top, 2)
+                } else if let aj, aj.failed {
+                    ArtifactFailure(job: aj, busy: busy, onRetry: onArtifactsRetry, onDismiss: onArtifactsDismiss)
                 } else {
                     detail.font(Typo.sm).lineLimit(1).truncationMode(.middle)
-                    if job?.phase == "removing" { WorktreeIndeterminateBar().frame(width: 120) }
+                    if job?.phase == "removing" || aj?.phase == "running" { WorktreeIndeterminateBar().frame(width: 120) }
                 }
             }
             Spacer(minLength: 0)
@@ -397,6 +424,10 @@ struct WorktreeListRow: View {
                     TimelineView(.periodic(from: .now, by: 30)) { context in
                         Text(Worktrees.since(job.startedAt, now: context.date)).font(Typo.sm).foregroundStyle(Theme.dim).lineLimit(1)
                     }
+                } else if let aj, aj.going {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        Text(Worktrees.since(aj.startedAt, now: context.date)).font(Typo.sm).foregroundStyle(Theme.dim).lineLimit(1)
+                    }
                 } else if job == nil, let at = worktree.lastChange {
                     Text(RelativeTime.string(at)).font(Typo.sm).foregroundStyle(Theme.dim).lineLimit(1)
                 }
@@ -406,7 +437,7 @@ struct WorktreeListRow: View {
         .padding(.vertical, 2)
         .opacity(busy ? 0.55 : 1)
         .overlay { if busy { Spinner(color: Theme.accent, size: 18) } }
-        .accessibilityElement(children: job?.failed == true ? .contain : .combine)
+        .accessibilityElement(children: job?.failed == true || aj?.failed == true ? .contain : .combine)
     }
 
     /// the row's card: red tint with a bar on the left while its removal failed
@@ -450,6 +481,7 @@ struct WorktreeListRow: View {
                 Pill(text: String(localized: "fehlgeschlagen"), tint: Theme.red)
             }
         } else {
+            if let aj { ArtifactJobPill(job: aj) }
             if let pr = w.pr, pr.state == "open" {
                 Pill(text: String(localized: "PR #\(pr.n) offen"), tint: Theme.accent)
             } else if let pr = w.pr, pr.state == "closed" {

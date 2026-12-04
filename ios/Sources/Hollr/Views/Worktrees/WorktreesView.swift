@@ -5,11 +5,27 @@ import SwiftUI
 /// first. The pills on top pick the machine; „Alle“ shows one section per machine with its repos folded. Filter: Alle ·
 /// Aufräumbar (nothing would be lost) · one tool. The server scans in the background (sizes come last); while it does,
 /// the page asks every 2 s, else every minute. Nothing goes by itself: „Entfernen“ and „Aufräumbare entfernen“ confirm
-/// first and list what goes (and what is lost). Mehr › „Worktrees & Speicher“ on the iPhone, Einstellungen on iPad/Mac.
+/// first and list what goes (and what is lost). „Build-Ordner …“ on a row (swipe or hold) and „Build-Ordner ruhiger
+/// Worktrees …“ remove only node_modules & Co. – the worktrees stay. Mehr › „Worktrees & Speicher“ on the iPhone,
+/// Einstellungen on iPad/Mac; `embedded`: the Worktrees tab of „Aufräumen“, whose shell shows the machine chips and the
+/// volume and polls the model it hands in.
 struct WorktreesView: View {
     @Environment(ServerStore.self) private var store
     @Environment(HerdrStore.self) private var herdr
-    @State private var model = WorktreesStore()
+    @State private var ownModel = WorktreesStore()
+    /// inside „Aufräumen“: no pills, no volume card, no title, no polling of its own
+    private let embedded: Bool
+    /// the machines to show (the shell's choice); nil = the page's own pills decide
+    private let servers: [Server]?
+    private let injected: WorktreesStore?
+
+    init(embedded: Bool = false, servers: [Server]? = nil, model: WorktreesStore? = nil) {
+        self.embedded = embedded
+        self.servers = servers
+        self.injected = model
+    }
+
+    private var model: WorktreesStore { injected ?? ownModel }
     /// the machine shown: a server id, "all" for every machine; "" (never picked) = the first
     @AppStorage("worktrees.machine") private var machine = ""
     /// inside a repo: the oldest change first instead of the biggest
@@ -22,6 +38,8 @@ struct WorktreesView: View {
     @State private var opened: SpaceRoute?
     @State private var toolsFor: Server?
     @State private var notice: Notice?
+    @State private var cleaning: ArtifactTarget?
+    @State private var quiet: QuietRequest?
 
     /// a repo shows this many worktrees, the rest behind „N weitere“
     private static let fold = 8
@@ -42,16 +60,30 @@ struct WorktreesView: View {
         let message: String
     }
 
+    /// „Build-Ordner …“ of a worktree or main checkout
+    struct ArtifactTarget: Identifiable {
+        let server: Server
+        let root: String
+        let title: String
+        var id: String { WorktreesStore.key(server, root) }
+    }
+
+    struct QuietRequest: Identifiable {
+        let id = UUID()
+        let items: [ArtifactQuietItem]
+    }
+
     // MARK: scope and numbers
 
     /// the one machine shown, nil under „Alle“
     private var only: Server? {
+        if let servers { return servers.count == 1 ? servers.first : nil }
         guard store.servers.count > 1 else { return store.servers.first }
         if machine == "all" { return nil }
         return store.servers.first { $0.id.uuidString == machine } ?? store.servers.first
     }
 
-    private var shown: [Server] { only.map { [$0] } ?? store.servers }
+    private var shown: [Server] { servers ?? (only.map { [$0] } ?? store.servers) }
     private var lists: [[Worktree]] { shown.map { model.scans[$0.id]?.worktrees ?? [] } }
     private var counts: WorktreeCounts { Worktrees.counts(lists) }
     private var scanning: Bool { shown.contains { model.scans[$0.id]?.scanning != nil } }
@@ -68,11 +100,58 @@ struct WorktreesView: View {
         }
     }
 
+    /// „Build-Ordner ruhiger Worktrees“: untouched for 14 days, in no space, not aufräumbar
+    private var quietItems: [ArtifactQuietItem] {
+        let now = Date().timeIntervalSince1970 * 1000
+        return shown.flatMap { server in
+            Artifacts.quiet(model.scans[server.id]?.worktrees ?? [], now: now)
+                .filter { model.artifactJob(server, $0.worktree.path, nil) == nil }
+                .map { item in
+                    var item = item
+                    item.server = server
+                    item.machine = only == nil ? server.label : nil
+                    return item
+                }
+        }
+    }
+
     // MARK: page
 
     var body: some View {
+        page
+        // closing reloads: a check may have found the list older than git (the server updated its cache)
+        .sheet(item: $removing, onDismiss: { Task { await model.load(shown) } }) { target in
+            RemoveWorktreeSheet(server: target.server, worktree: target.worktree) { deleteBranch, force in
+                confirmRemove(target, deleteBranch: deleteBranch, force: force)
+            }
+        }
+        .sheet(item: $bulk) { request in
+            BulkRemoveSheet(items: request.items) { deleteBranches in confirmBulk(request.items, deleteBranches: deleteBranches) }
+        }
+        .sheet(item: $cleaning) { target in
+            ArtifactsSheet(server: target.server, root: target.root, title: target.title) { dirs, force in
+                confirmArtifacts(target, dirs: dirs, force: force)
+            }
+        }
+        .sheet(item: $quiet) { request in
+            QuietArtifactsSheet(items: request.items) { confirmQuiet(request.items) }
+        }
+    }
+
+    @ViewBuilder private var page: some View {
+        if embedded {
+            list
+        } else {
+            list
+                .navigationTitle("Worktrees")
+                .navigationBarTitleDisplayMode(.large)
+                .toolbar { toolbar }
+        }
+    }
+
+    private var list: some View {
         List {
-            if store.servers.count > 1 {
+            if !embedded && servers == nil && store.servers.count > 1 {
                 WorktreeMachinePills(servers: store.servers, selection: $machine, current: only)
                     .plainRow(top: 0, bottom: 4, edge: 0)
             }
@@ -85,20 +164,8 @@ struct WorktreesView: View {
         .listStyle(.insetGrouped)
         .listSectionSpacing(.compact)
         .themedList()
-        .navigationTitle("Worktrees")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbar { toolbar }
         .refreshable { await model.load(shown, rescan: true) }
-        .task(id: shown.map(\.id)) { await poll() }
-        // closing reloads: a check may have found the list older than git (the server updated its cache)
-        .sheet(item: $removing, onDismiss: { Task { await model.load(shown) } }) { target in
-            RemoveWorktreeSheet(server: target.server, worktree: target.worktree) { deleteBranch, force in
-                confirmRemove(target, deleteBranch: deleteBranch, force: force)
-            }
-        }
-        .sheet(item: $bulk) { request in
-            BulkRemoveSheet(items: request.items) { deleteBranches in confirmBulk(request.items, deleteBranches: deleteBranches) }
-        }
+        .task(id: shown.map(\.id)) { if !embedded { await poll() } }
         .navigationDestination(item: $opened) { SpaceDetailView(server: $0.server, space: $0.space) }
         .navigationDestination(item: $toolsFor) { ToolsView(server: $0) }
         .alert(notice?.title ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
@@ -137,10 +204,13 @@ struct WorktreesView: View {
             Section {
                 Text(summary(scan)).font(Typo.note).foregroundStyle(Theme.muted)
                     .plainRow(top: 0, bottom: 2)
-                WorktreeDiskCard(scan: scan, totals: Worktrees.totals(scan.worktrees))
-                    .plainRow(top: 6, bottom: 4)
+                if !embedded {
+                    WorktreeDiskCard(scan: scan, totals: Worktrees.totals(scan.worktrees))
+                        .plainRow(top: 6, bottom: 4)
+                }
                 if active.count > 0 { activeBanner.plainRow(top: 6, bottom: 4) }
                 if !tidyItems.isEmpty && !scanning { bulkButton.plainRow(top: 6, bottom: 4) }
+                if !quietItems.isEmpty && !scanning { quietButton.plainRow(top: 6, bottom: 4) }
                 if counts.all > 0 {
                     WorktreeFilterChips(counts: counts, filter: $filter).plainRow(top: 8, bottom: 2, edge: 0)
                 }
@@ -207,11 +277,12 @@ struct WorktreesView: View {
             Text(allSummary).font(Typo.note).foregroundStyle(Theme.muted).plainRow(top: 0, bottom: 2)
             if active.count > 0 { activeBanner.plainRow(top: 6, bottom: 4) }
             if !tidyItems.isEmpty && !scanning { bulkButton.plainRow(top: 6, bottom: 4) }
+            if !quietItems.isEmpty && !scanning { quietButton.plainRow(top: 6, bottom: 4) }
             if counts.all > 0 {
                 WorktreeFilterChips(counts: counts, filter: $filter).plainRow(top: 8, bottom: 2, edge: 0)
             }
         }
-        ForEach(store.servers) { server in machineSection(server) }
+        ForEach(shown) { server in machineSection(server) }
     }
 
     private func machineSection(_ server: Server) -> some View {
@@ -275,9 +346,22 @@ struct WorktreesView: View {
     // MARK: rows and their actions
 
     private func mainRow(_ server: Server, _ scan: WorktreeScan, _ group: WorktreeRepoGroup, _ size: Double) -> some View {
-        WorktreeMainRow(root: group.root, size: size, heavy: group.mainHeavy ?? [], max: maxSize)
+        let job = model.artifactJob(server, group.root, group.mainArtifacts)
+        let busy = model.isBusy(server, group.root)
+        let cleanable = (group.mainHeavy ?? []).reduce(0) { $0 + $1.size } > 0 && job == nil
+        return WorktreeMainRow(root: group.root, size: size, heavy: group.mainHeavy ?? [], max: maxSize, job: job, busy: busy,
+                               onRetry: { settleArtifacts(server, group.root, retry: true) },
+                               onDismiss: { settleArtifacts(server, group.root, retry: false) })
             .listRowInsets(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
-            .listRowBackground(WorktreeMainRow.background)
+            .listRowBackground(job?.failed == true ? AnyView(WorktreeListRow.background(failed: true)) : AnyView(WorktreeMainRow.background))
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if cleanable && !busy {
+                    Button { cleaning = ArtifactTarget(server: server, root: group.root, title: group.name) } label: {
+                        Label("Build-Ordner", icon: .folder)
+                    }
+                    .tint(Theme.accent)
+                }
+            }
             .contextMenu {
                 Button { UIPasteboard.general.string = group.root } label: { Label("Pfad kopieren", icon: .copy) }
                 #if targetEnvironment(macCatalyst)
@@ -285,25 +369,42 @@ struct WorktreesView: View {
                     Button { reveal(server, group.root) } label: { Label("Im Finder zeigen", icon: .folder) }
                 }
                 #endif
+                if cleanable {
+                    Divider()
+                    Button { cleaning = ArtifactTarget(server: server, root: group.root, title: group.name) } label: {
+                        Label("Build-Ordner …", icon: .folder)
+                    }
+                }
             }
     }
 
     private func row(_ server: Server, _ scan: WorktreeScan, _ w: Worktree) -> some View {
         let busy = model.isBusy(server, w.path)
         let job = model.job(server, w)
+        let aj = job == nil ? model.artifactJob(server, w.path, w.artifacts) : nil
+        let cleanable = !w.isOrphan && w.heavySize > 0
+        let target = ArtifactTarget(server: server, root: w.path, title: w.branch ?? w.folderName)
         return WorktreeListRow(worktree: w, max: maxSize, busy: busy, job: job,
                                onRetry: { Task { await settle(server, w, retry: true) } },
-                               onDismiss: { Task { await settle(server, w, retry: false) } })
+                               onDismiss: { Task { await settle(server, w, retry: false) } },
+                               artifacts: aj,
+                               onArtifactsRetry: { settleArtifacts(server, w.path, retry: true) },
+                               onArtifactsDismiss: { settleArtifacts(server, w.path, retry: false) })
             .listRowInsets(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14))
-            .listRowBackground(WorktreeListRow.background(failed: job?.failed == true))
+            .listRowBackground(WorktreeListRow.background(failed: job?.failed == true || aj?.failed == true))
             .contentShape(Rectangle())
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if busy || job?.running == true {
+                if busy || job?.running == true || aj?.going == true {
                     // nothing to do while the server removes it
                 } else if job?.failed == true {
                     Button { Task { await settle(server, w, retry: false) } } label: { Label("Verwerfen", icon: .x) }
                         .tint(Theme.dim)
                     Button { Task { await settle(server, w, retry: true) } } label: { Label("Erneut versuchen", icon: .refresh) }
+                        .tint(Theme.accent)
+                } else if aj?.failed == true {
+                    Button { settleArtifacts(server, w.path, retry: false) } label: { Label("Verwerfen", icon: .x) }
+                        .tint(Theme.dim)
+                    Button { settleArtifacts(server, w.path, retry: true) } label: { Label("Erneut versuchen", icon: .refresh) }
                         .tint(Theme.accent)
                 } else if w.missing {
                     Button { prune(server, w) } label: { Label("Aufräumen", systemImage: "sparkles") }
@@ -313,16 +414,23 @@ struct WorktreesView: View {
                         Button { removing = RemoveTarget(server: server, worktree: w) } label: { Label("Entfernen", icon: .trash) }
                             .tint(Theme.red)
                     }
+                    if cleanable {
+                        Button { cleaning = target } label: { Label("Build-Ordner", icon: .folder) }
+                            .tint(Theme.orange)
+                    }
                     Button { Task { await openSpace(server, w) } } label: { Label("Space", systemImage: "square.stack.3d.up") }
                         .tint(Theme.accent)
                 }
             }
             .contextMenu {
-                if job?.running == true {
+                if job?.running == true || aj?.going == true {
                     // nothing to do while the server removes it
                 } else if job?.failed == true {
                     Button { Task { await settle(server, w, retry: true) } } label: { Label("Erneut versuchen", icon: .refresh) }
                     Button { Task { await settle(server, w, retry: false) } } label: { Label("Verwerfen", icon: .x) }
+                } else if aj?.failed == true {
+                    Button { settleArtifacts(server, w.path, retry: true) } label: { Label("Erneut versuchen", icon: .refresh) }
+                    Button { settleArtifacts(server, w.path, retry: false) } label: { Label("Verwerfen", icon: .x) }
                 } else if w.missing {
                     Button { prune(server, w) } label: { Label("Aufräumen", systemImage: "sparkles") }
                 } else {
@@ -333,6 +441,10 @@ struct WorktreesView: View {
                         Button { reveal(server, w.path) } label: { Label("Im Finder zeigen", icon: .folder) }
                     }
                     #endif
+                    if cleanable {
+                        Divider()
+                        Button { cleaning = target } label: { Label("Build-Ordner …", icon: .folder) }
+                    }
                     if !w.isOrphan {
                         Divider()
                         Button(role: .destructive) { removing = RemoveTarget(server: server, worktree: w) } label: {
@@ -389,6 +501,31 @@ struct WorktreesView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    /// „Build-Ordner ruhiger Worktrees …“: node_modules & Co. of worktrees untouched for 14 days – the worktrees stay
+    private var quietButton: some View {
+        let items = quietItems
+        let size = items.reduce(0) { $0 + $1.size }
+        return Button { quiet = QuietRequest(items: items) } label: {
+            HStack(spacing: 10) {
+                IconView(.folder, size: 16).foregroundStyle(Theme.orange)
+                (Text("Build-Ordner ruhiger Worktrees").fontWeight(.semibold).foregroundStyle(Theme.fg)
+                    + Text(verbatim: " · ")
+                    + Text("\(Worktrees.bytes(size)) frei").foregroundStyle(Theme.muted))
+                    .font(Typo.md)
+                    .lineLimit(1)
+                Spacer(minLength: Gap.s)
+                Text("Entfernen …").font(Typo.md.weight(.semibold)).foregroundStyle(Theme.accent)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 46)
+            .background(Theme.raised, in: RoundedRectangle(cornerRadius: Radius.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.lg, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text("node_modules & Co. von Worktrees, die seit 14 Tagen niemand angefasst hat – die Worktrees bleiben"))
     }
 
     private func errorCard(_ server: Server, _ error: String) -> some View {
@@ -479,7 +616,7 @@ struct WorktreesView: View {
             try? await Task.sleep(for: .seconds(2))
             if Task.isCancelled { return }
             waited += 2
-            if scanning || active.count > 0 || waited >= 60 {
+            if model.working(shown) || waited >= 60 {
                 waited = 0
                 await model.load(shown)
             }
@@ -494,6 +631,41 @@ struct WorktreesView: View {
                                                          deleteBranch: deleteBranch, force: force)
             }
             if let refusal { notice = Notice(title: String(localized: "Entfernen fehlgeschlagen"), message: refusal) }
+        }
+    }
+
+    /// „Build-Ordner …“ confirmed: the server checks once more and queues it; the row shows the job
+    private func confirmArtifacts(_ target: ArtifactTarget, dirs: [String], force: Bool) {
+        Task {
+            let refusal = await model.queueArtifacts(target.server, [target.root]) {
+                try await HollrClient.removeArtifacts(target.server, root: target.root, dirs: dirs, force: force)
+            }
+            if let refusal { notice = Notice(title: String(localized: "Build-Ordner entfernen"), message: refusal) }
+        }
+    }
+
+    /// „Build-Ordner ruhiger Worktrees“ confirmed: one `bulk` per machine, never forced; a refused one fails on its row
+    private func confirmQuiet(_ items: [ArtifactQuietItem]) {
+        var byServer: [UUID: (server: Server, items: [(root: String, dirs: [String])])] = [:]
+        for item in items {
+            guard let server = item.server else { continue }
+            byServer[server.id, default: (server, [])].items.append((root: item.worktree.path, dirs: item.dirs.map { $0.path ?? $0.name }))
+        }
+        for (server, list) in byServer.values {
+            Task {
+                let refusal = await model.queueArtifacts(server, list.map { $0.root }) {
+                    try await HollrClient.removeArtifacts(server, items: list)
+                }
+                if let refusal { notice = Notice(title: String(localized: "Build-Ordner entfernen"), message: refusal) }
+            }
+        }
+    }
+
+    private func settleArtifacts(_ server: Server, _ root: String, retry: Bool) {
+        Task {
+            if let failure = await model.settleArtifacts(server, root, retry: retry) {
+                notice = Notice(title: String(localized: "Build-Ordner entfernen"), message: failure)
+            }
         }
     }
 

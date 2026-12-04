@@ -92,8 +92,8 @@ struct SettingsView: View {
                         Label("Server & Geräte", icon: .server)
                     }
                 }
-                NavigationLink { WorktreesView() } label: {
-                    Label("Worktrees & Speicher", systemImage: "internaldrive")
+                NavigationLink { CleanupView() } label: {
+                    Label("Aufräumen", systemImage: "sparkles")
                 }
             }
             Section {
