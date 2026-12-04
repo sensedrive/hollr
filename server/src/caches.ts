@@ -15,6 +15,7 @@ import { type CleanJob, JobQueue, readJson, type Spawn, tail, writeJson } from "
 import { disk } from "./docker";
 import { stateDir as hollrStateDir } from "./hiddenspaces";
 import { log } from "./log";
+import { type MoleState, preview as molePreview, runMole } from "./mole";
 import { claim, run, spawnDetached } from "./sandcastle";
 import { jobEnv } from "./sandcastlesetup";
 
@@ -240,6 +241,8 @@ interface ScanFile {
   host: string;
   at: number;
   caches: CacheEntry[];
+  /** macOS: Mole's previews, or that it is missing */
+  mole?: MoleState;
 }
 
 const VERSION = 1;
@@ -310,6 +313,8 @@ export async function refresh(now = Date.now()): Promise<ScanFile> {
       const before = last.get(c.id);
       return { ...c, ...(before?.size !== undefined ? { size: before.size } : {}) };
     }),
+    // Mole's last preview stays while the new one runs
+    ...(readScan()?.mole ? { mole: readScan()?.mole } : {}),
   };
   writeJson(scanFile(), scan);
   for (const [i, c] of scan.caches.entries()) {
@@ -321,6 +326,14 @@ export async function refresh(now = Date.now()): Promise<ScanFile> {
       for (const o of c.old) oldSize += (await du(join(c.path, o))) ?? 0;
       c.oldSize = oldSize;
     }
+    writeJson(scanFile(), scan);
+  }
+  if (platform() === "darwin") {
+    const mo = bin("mo");
+    const brew = !!bin("brew");
+    scan.mole = mo
+      ? { ...(await molePreview(mo, home(), env())), brew }
+      : { installed: false, brew };
     writeJson(scanFile(), scan);
   }
   rmSync(claimFile(), { force: true });
@@ -345,6 +358,13 @@ function kick(cli: string[], force: boolean, now: number): void {
 /** Clears one cache with its tool's own command – looked up again, the tool may be gone meanwhile. */
 async function runJob(job: CleanJob): Promise<void> {
   const id = job.key.replace(/^cache:/, "");
+  if (id.startsWith("mole-"))
+    return runMole(id, job.paths ?? [], {
+      mo: bin("mo"),
+      brew: bin("brew"),
+      home: home(),
+      env: env(),
+    });
   const def = CACHES.find((d) => d.id === id);
   const c = readScan()?.caches.find((x) => x.id === id);
   if (!def || !c) throw new Error("Nicht mehr in der Liste – neu prüfen.");
@@ -363,9 +383,52 @@ async function runJob(job: CleanJob): Promise<void> {
 const jobs = new JobQueue("caches", runJob);
 
 export interface CachesRequest {
-  op?: "scan" | "rescan" | "refresh" | "clean" | "retry" | "dismiss" | "work";
-  /** clean, retry, dismiss: the cache's id (`bun`, `brew` …) */
+  op?: "scan" | "rescan" | "refresh" | "clean" | "mole" | "retry" | "dismiss" | "work";
+  /** clean, retry, dismiss: the cache's id (`bun`, `brew` …); mole: `mole-install` · `mole-purge` · `mole-clean` */
   id?: string;
+  /** mole-purge: the preview's paths the confirmation listed – nothing beyond them goes */
+  paths?: string[];
+}
+
+export const MOLE_JOBS = ["mole-install", "mole-purge", "mole-clean"] as const;
+
+/** Why a Mole job can't start, or null (pure, tested). */
+export function moleRefusal(
+  id: string,
+  mole: MoleState | undefined,
+  paths: string[],
+  mac: boolean,
+): string | null {
+  if (!mac) return "Mole gibt es hier nur für macOS.";
+  if (!(MOLE_JOBS as readonly string[]).includes(id)) return "Unbekannter Mole-Auftrag.";
+  if (id === "mole-install") {
+    if (mole?.installed) return "Mole ist schon installiert.";
+    return mole?.brew ? null : "Homebrew fehlt – Mole bitte selbst installieren.";
+  }
+  if (!mole?.installed) return "Mole ist nicht installiert.";
+  if (id === "mole-purge") {
+    const known = new Set((mole.purge?.items ?? []).filter((i) => !i.cloud).map((i) => i.path));
+    if (!paths.length) return "Nichts bestätigt.";
+    if (paths.some((p) => !known.has(p)))
+      return "Die Liste passt nicht mehr zu Moles Vorschau – neu prüfen.";
+    if (paths.length !== known.size)
+      return "Mole entfernt alle Kandidaten der Vorschau – die Bestätigung muss alle nennen.";
+    return null;
+  }
+  return mole.clean ? null : "Noch keine Vorschau von mo clean – neu prüfen.";
+}
+
+function queueMole(id: string, paths: string[], now: number): CleanJob {
+  const why = moleRefusal(id, readScan()?.mole, paths, platform() === "darwin");
+  if (why) throw new Error(why);
+  const label =
+    {
+      "mole-install": "brew install mole",
+      "mole-purge": "mo purge --yes",
+      "mole-clean": "mo clean",
+    }[id] ?? id;
+  log("caches", `Mole eingereiht: ${label}${paths.length ? ` (${paths.length} bestätigt)` : ""}`);
+  return jobs.queue(`cache:${id}`, label, now, undefined, id === "mole-purge" ? paths : undefined);
 }
 
 function queueClean(id: string, now: number): CleanJob {
@@ -404,6 +467,25 @@ function view(now: number, list: CleanJob[]) {
           : {}),
       };
     }),
+    ...(scan?.mole
+      ? {
+          mole: {
+            ...scan.mole,
+            jobs: Object.fromEntries(
+              list
+                .filter((j) => j.key.startsWith("cache:mole-"))
+                .map((j) => [
+                  j.key.slice(6),
+                  {
+                    phase: j.phase,
+                    startedAt: j.startedAt,
+                    ...(j.error ? { error: j.error } : {}),
+                  },
+                ]),
+            ),
+          },
+        }
+      : {}),
     jobs: list,
   };
 }
@@ -429,11 +511,20 @@ export async function cachesGate(
       jobs.kick(deps.cli, spawn);
       return { ok: true, job };
     }
+    case "mole": {
+      const job = queueMole(req.id ?? "", req.paths ?? [], now);
+      jobs.kick(deps.cli, spawn);
+      return { ok: true, job };
+    }
     case "retry": {
       const key = `cache:${req.id ?? ""}`;
-      if (jobs.get(key)?.phase !== "failed") throw new Error("Kein fehlgeschlagener Auftrag.");
+      const old = jobs.get(key);
+      if (old?.phase !== "failed") throw new Error("Kein fehlgeschlagener Auftrag.");
       jobs.dismiss(key);
-      const job = queueClean(req.id ?? "", now);
+      const id = req.id ?? "";
+      const job = id.startsWith("mole-")
+        ? queueMole(id, old.paths ?? [], now)
+        : queueClean(id, now);
       jobs.kick(deps.cli, spawn);
       return { ok: true, job };
     }

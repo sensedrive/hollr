@@ -59,6 +59,7 @@
     { id: "c:worktrees", label: t("Aufräumen › Worktrees"), sub: t("Alle Worktrees mit Größe, Aufräumbare entfernen"), icon: "drive", run: () => go({ view: "cleanup", tab: "worktrees" }) },
     { id: "c:docker", label: t("Aufräumen › Docker"), sub: t("Images, Container, Volumes, Build-Cache und Testserver-Stacks"), icon: "drive", run: () => go({ view: "cleanup", tab: "docker" }) },
     { id: "c:caches", label: t("Aufräumen › Caches"), sub: t("Caches von bun, npm, Homebrew, Xcode & Co. mit ihrem eigenen Befehl leeren"), icon: "drive", run: () => go({ view: "cleanup", tab: "caches" }) },
+    { id: "c:git", label: t("Aufräumen › Git"), sub: t("Remote- und lokale Branches, Stashes, .git und GitHub-Actions-Speicher aufräumen"), icon: "branch", run: () => go({ view: "cleanup", tab: "git" }) },
     { id: "c:newspace", label: t("Neuer Space"), icon: "plus", run: () => (dialogs.newSpace = {}) },
     { id: "c:pair", label: t("Server koppeln"), icon: "plus", run: () => (dialogs.pair = true) },
     { id: "c:settings", label: t("Einstellungen"), icon: "sliders", kbd: `${mod},`, run: () => go({ view: "settings" }) },

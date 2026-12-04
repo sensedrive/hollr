@@ -5,6 +5,8 @@
   // one section per machine with its repos folded. Filter: Alle · Aufräumbar (nothing would be lost) · one tool.
   // The server scans in the background (sizes come last); while it does, the page asks every 2 s, else every minute.
   // Nothing goes by itself: „Entfernen“ and „Aufräumbare entfernen“ confirm first and list what goes (and what is lost).
+  // „Build-Ordner …“ on a row and „Build-Ordner ruhiger Worktrees …“ remove only node_modules & Co. (artifacts.ts): the
+  // checkouts stay. Every removal is a background job its row shows.
   import { onDestroy, untrack } from "svelte";
   import Icon from "$lib/components/git/Icon.svelte";
   import { t } from "$lib/i18n";
@@ -16,14 +18,17 @@
   import { ordered } from "$lib/tabOrder";
   import { serverOrder } from "$lib/tabOrders.svelte";
   import { space } from "$lib/views/spaces/spaces";
+  import ArtifactsDialog from "./worktrees/ArtifactsDialog.svelte";
   import BulkDialog from "./worktrees/BulkDialog.svelte";
   import DiskCard from "./worktrees/DiskCard.svelte";
   import MainRow from "./worktrees/MainRow.svelte";
+  import QuietDialog from "./worktrees/QuietDialog.svelte";
   import RemoveDialog from "./worktrees/RemoveDialog.svelte";
   import WorktreeRow from "./worktrees/WorktreeRow.svelte";
   import {
-    type BulkItem, dismissRemoval, filterCounts, groupByRepo, pruneRepo, removeMany, removeWorktree, type RepoGroup, retryRemoval,
-    revealWorktree, scanWorktrees, TOOL_LABEL, totals, type Worktree, type WorktreeFilter, type WorktreeScan,
+    type BulkItem, dismissArtifacts, dismissRemoval, filterCounts, groupByRepo, pruneRepo, type QuietItem, quietWorktrees, removeArtifacts,
+    removeArtifactsMany, removeMany, removeWorktree, type RepoGroup, retryArtifacts, retryRemoval, revealWorktree, scanWorktrees, TOOL_LABEL,
+    totals, type Worktree, type WorktreeFilter, type WorktreeScan,
   } from "./worktrees/worktrees";
 
   /** inside the „Aufräumen“ page (Cleanup.svelte): no page of its own (padding, scrolling) and no title – the host has
@@ -47,6 +52,9 @@
   let busy = $state<Record<string, boolean>>({});
   let removing = $state<{ server: string; w: Worktree } | null>(null);
   let bulk = $state<BulkItem[] | null>(null);
+  /** „Build-Ordner …“ of one checkout */
+  let cleaning = $state<{ server: string; root: string; title: string } | null>(null);
+  let quiet = $state<(QuietItem & { server: string; machine?: string })[] | null>(null);
   /** `${server}|${path}` → when it was confirmed: removals the server is being asked to queue, shown as „wartet …“
    *  until its list has the job (the dialog closed at once) */
   let pending = $state<Record<string, number>>({});
@@ -72,6 +80,12 @@
     }
     return { n: keys.size, size: [...keys.values()].reduce((a, b) => a + b, 0) };
   });
+  /** build folders being removed (worktrees and main checkouts): the page asks every 2 s meanwhile */
+  const artifactsGoing = $derived(shown.some((s) => {
+    const sc = scans[s.id];
+    const going = (j?: { phase: string }) => !!j && j.phase !== "failed";
+    return !!sc && (sc.worktrees.some((w) => going(w.artifacts)) || sc.repos.some((r) => going(r.artifacts)));
+  }));
   const jobOf = (server: string, w: Worktree): Worktree["job"] => {
     const at = pending[`${server}|${w.path}`];
     return w.job ?? (at ? { phase: "queued", startedAt: at } : undefined);
@@ -84,7 +98,7 @@
     timer = setTimeout(async () => {
       await Promise.all(untrack(() => shown).map((s) => load(s.id)));
       if (g === gen) schedule();
-    }, untrack(() => scanning || active.n > 0) ? 2000 : 60_000);
+    }, untrack(() => scanning || active.n > 0 || artifactsGoing) ? 2000 : 60_000);
   }
   $effect(() => {
     const ids = shown.map((s) => s.id);
@@ -191,6 +205,35 @@
     schedule();
   }
 
+  const quietItems = $derived(shown.flatMap((s) => quietWorktrees(scans[s.id]?.worktrees ?? [], Date.now())
+    .map((q) => ({ ...q, server: s.id, ...(only ? {} : { machine: s.label }) }))));
+
+  /** the dialog closes at once (AGENTS.md); the server checks again and queues, the row shows the job */
+  async function sendArtifacts(server: string, send: () => Promise<unknown>) {
+    try {
+      await send();
+    } catch (e) {
+      showError(e);
+    }
+    await load(server);
+    schedule();
+  }
+
+  function confirmArtifacts(dirs: string[], force: boolean) {
+    const c = cleaning;
+    cleaning = null;
+    if (c) void sendArtifacts(c.server, () => removeArtifacts(c.server, c.root, dirs, force));
+  }
+
+  function confirmQuiet() {
+    const items = quiet ?? [];
+    quiet = null;
+    for (const server of new Set(items.map((i) => i.server))) {
+      const mine = items.filter((i) => i.server === server).map((i) => ({ root: i.w.path, dirs: i.dirs.map((d) => d.path) }));
+      void sendArtifacts(server, () => removeArtifactsMany(server, mine));
+    }
+  }
+
   const filters = $derived<[WorktreeFilter, string, number][]>([
     ["all", t("Alle"), counts.all],
     ["tidy", t("Aufräumbar"), counts.tidy],
@@ -201,11 +244,16 @@
 {#snippet row(server: string, w: Worktree, finder: boolean)}
   <WorktreeRow {w} {max} {finder} busy={!!busy[w.path]} job={jobOf(server, w)} onOpen={() => openSpace(server, w)}
     onReveal={() => revealWorktree(server, w.path).catch(showError)} onRemove={() => (removing = { server, w })} onPrune={() => prune(server, w)}
-    onRetry={() => settle(server, w, retryRemoval)} onDismiss={() => settle(server, w, dismissRemoval)} />
+    onRetry={() => settle(server, w, retryRemoval)} onDismiss={() => settle(server, w, dismissRemoval)}
+    onArtifacts={() => (cleaning = { server, root: w.path, title: w.branch ?? w.path.split("/").pop() ?? w.path })}
+    onArtifactsRetry={() => sendArtifacts(server, () => retryArtifacts(server, w.path))}
+    onArtifactsDismiss={() => sendArtifacts(server, () => dismissArtifacts(server, w.path))} />
 {/snippet}
 
 {#snippet main(server: string, g: RepoGroup, finder: boolean)}
-  <MainRow root={g.root} size={g.mainSize ?? 0} heavy={g.mainHeavy} {max} {finder} onReveal={() => revealWorktree(server, g.root).catch(showError)} />
+  <MainRow root={g.root} size={g.mainSize ?? 0} heavy={g.mainHeavy} {max} {finder} onReveal={() => revealWorktree(server, g.root).catch(showError)}
+    job={g.mainArtifacts} onArtifacts={() => (cleaning = { server, root: g.root, title: g.name })}
+    onRetry={() => sendArtifacts(server, () => retryArtifacts(server, g.root))} onDismiss={() => sendArtifacts(server, () => dismissArtifacts(server, g.root))} />
 {/snippet}
 
 {#snippet skeletonRows(n: number)}
@@ -271,6 +319,10 @@
             <i class="spin"></i>{active.n === 1 ? t("1 wird entfernt …") : t("{n} werden entfernt …", { n: active.n })}
             {#if active.size}<span class="dim">· {t("{size} werden frei", { size: bytes(active.size) })}</span>{/if}
           </span>
+        {/if}
+        {#if quietItems.length && !scanning}
+          <button class="btn secondary" title={t("node_modules & Co. von Worktrees, die seit 14 Tagen niemand angefasst hat – die Worktrees bleiben")}
+            onclick={() => (quiet = quietItems)}><Icon name="drive" size={15} />{t("Build-Ordner ruhiger Worktrees …")}</button>
         {/if}
         {#if tidyItems.length && !scanning}
           <button class="btn secondary" onclick={() => (bulk = tidyItems)}><Icon name="trash" size={15} />{t("{n} Aufräumbare entfernen …", { n: tidyItems.length })}</button>
@@ -400,6 +452,13 @@
   {@const r = removing}
   <!-- closing reloads: a check may have found the list older than git (the server updated its cache) -->
   <RemoveDialog server={r.server} w={r.w} onClose={() => { removing = null; load(r.server); }} onConfirm={confirmRemove} />
+{/if}
+{#if cleaning}
+  {@const c = cleaning}
+  <ArtifactsDialog server={c.server} root={c.root} title={c.title} onClose={() => (cleaning = null)} onConfirm={confirmArtifacts} />
+{/if}
+{#if quiet}
+  <QuietDialog items={quiet} onClose={() => (quiet = null)} onConfirm={confirmQuiet} />
 {/if}
 {#if bulk}
   <BulkDialog items={bulk} onClose={() => (bulk = null)} onConfirm={confirmBulk} />

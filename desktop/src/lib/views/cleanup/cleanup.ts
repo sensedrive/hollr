@@ -97,6 +97,24 @@ export interface Cache extends Entry {
   size?: number;
 }
 
+/** Mole (tw93/Mole, macOS): its previews and jobs (server/src/mole.ts) */
+export interface MolePurgeItem { path: string; name: string; kind: "deps" | "build"; size: number | null; cloud: boolean }
+export interface MoleCleanSection { name: string; items: number; size: number; unknown: number }
+export type MoleJobId = "mole-install" | "mole-purge" | "mole-clean";
+export interface MoleState {
+  installed: boolean;
+  version?: string;
+  brew: boolean;
+  purge?: { at: number; items: MolePurgeItem[]; error?: string };
+  clean?: {
+    at: number;
+    preview: { sections: MoleCleanSection[]; total: number; items: number; trash: { size: number | null; items: number } | null };
+    systemSkipped: boolean;
+    error?: string;
+  };
+  jobs?: Partial<Record<MoleJobId, Job>>;
+}
+
 export interface CachesScan {
   host: string;
   at: number | null;
@@ -104,6 +122,7 @@ export interface CachesScan {
   disk?: Disk;
   caches: Cache[];
   jobs?: Job[];
+  mole?: MoleState;
 }
 
 export const scanDocker = (server: string, rescan = false) => gate<DockerScan>(server, "docker", { op: rescan ? "rescan" : "scan" });
@@ -117,6 +136,12 @@ export const scanCaches = (server: string, rescan = false) => gate<CachesScan>(s
 export const cleanCache = (server: string, id: string) => gate(server, "caches", { op: "clean", id }, true);
 export const retryCache = (server: string, id: string) => gate(server, "caches", { op: "retry", id }, true);
 export const dismissCache = (server: string, id: string) => gate(server, "caches", { op: "dismiss", id });
+/** `mole-purge` carries exactly the preview's candidates the confirmation listed */
+export const runMole = (server: string, id: MoleJobId, paths?: string[]) =>
+  gate(server, "caches", { op: "mole", id, ...(paths ? { paths } : {}) }, true);
+
+/** what `mo purge --yes` takes: every candidate of the preview but those in cloud-synced folders */
+export const purgeTargets = (m: MoleState | undefined) => (m?.purge?.items ?? []).filter((i) => !i.cloud);
 
 // ── Docker: keys, sections, counts ─────────────────────────────────────────────────────────────────
 

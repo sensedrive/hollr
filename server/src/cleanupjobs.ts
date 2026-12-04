@@ -25,6 +25,8 @@ export interface CleanJob {
   error?: string;
   /** what the confirmation said yes to (`force`, `volumes`) – kept for a retry */
   opts?: Record<string, boolean>;
+  /** the exact entries the confirmation listed (build folders, Mole's candidates) – nothing beyond them goes */
+  paths?: string[];
 }
 
 export type Spawn = typeof spawnDetached;
@@ -100,7 +102,13 @@ export class JobQueue {
   }
 
   /** queued for the worker; a job of the same entry that runs is left alone */
-  queue(key: string, label: string, now: number, opts?: Record<string, boolean>): CleanJob {
+  queue(
+    key: string,
+    label: string,
+    now: number,
+    opts?: Record<string, boolean>,
+    paths?: string[],
+  ): CleanJob {
     const old = this.get(key);
     if (old && old.phase !== "failed") return old;
     return this.write({
@@ -110,6 +118,7 @@ export class JobQueue {
       startedAt: now,
       at: now,
       ...(opts ? { opts } : {}),
+      ...(paths ? { paths } : {}),
     });
   }
 

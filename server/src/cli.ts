@@ -131,6 +131,7 @@ import {
 } from "./plugins";
 import { usageHistory } from "./usagehistory";
 import { runWatch } from "./watch";
+import { type ArtifactsRequest, artifacts } from "./artifacts";
 import { type CachesRequest, cachesGate } from "./caches";
 import { type DockerRequest, dockerGate } from "./docker";
 import { type GitCleanRequest, gitclean } from "./gitclean";
@@ -314,6 +315,8 @@ async function gate(): Promise<number> {
       // polled by the open „Aufräumen“ tabs; removals and clearing log themselves (docker.ts, caches.ts)
       "docker",
       "caches",
+      // asked by the Build-Ordner dialog; removals log themselves (artifacts.ts)
+      "artifacts",
       // polled every few seconds by the open „Prozesse“ tab; ending a process logs itself (procs.ts)
       "procs",
       // polled by the open „Git“ tab; every delete logs itself (gitclean.ts)
@@ -967,6 +970,16 @@ async function gate(): Promise<number> {
       }
       return 0;
     }
+    case "artifacts": {
+      // build/dependency folders of a checkout the Worktrees scan knows (artifacts.ts): checked, removed as a job
+      const req = JSON.parse((await readStdinLine()) || "{}") as ArtifactsRequest;
+      try {
+        json(await artifacts(req, { cli: hollrCli() }));
+      } catch (err) {
+        json({ error: err instanceof Error ? err.message : String(err) });
+      }
+      return 0;
+    }
     case "docker":
     case "caches": {
       // „Aufräumen“: Docker's images/containers/volumes/stacks and the tools' caches – scanned in the background,
@@ -1012,7 +1025,10 @@ async function gate(): Promise<number> {
       return 0;
     case "prompt": {
       // voice: a request spoken in the conversation – omp learns that its answer is read aloud (like /live)
-      const { text, voice } = JSON.parse((await readStdinLine()) || "{}") as { text?: string; voice?: boolean };
+      const { text, voice } = JSON.parse((await readStdinLine()) || "{}") as {
+        text?: string;
+        voice?: boolean;
+      };
       if (!text) return 2;
       try {
         await herdr.prompt(pane, voice === true ? wrapVoiceRequest(text) : text);

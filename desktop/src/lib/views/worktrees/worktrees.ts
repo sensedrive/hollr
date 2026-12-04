@@ -36,7 +36,14 @@ export interface Worktree {
   tidy: boolean;
   /** its removal in the background (a missing one: its repo's prune); gone once done */
   job?: { phase: JobPhase; startedAt: number; error?: string };
+  /** each build/dependency folder on its own, relative, the biggest first */
+  dirs?: Required<HeavyDir>[];
+  /** its build folders being removed in the background, or that failed */
+  artifacts?: ArtifactsJob;
 }
+
+/** a removal of build folders (server/src/artifacts.ts), on a worktree's or main checkout's row */
+export interface ArtifactsJob { phase: "queued" | "running" | "failed"; startedAt: number; error?: string }
 
 /** queued: waits for the server's worker (one removal at a time) */
 export type JobPhase = "queued" | "removing" | "failed";
@@ -64,6 +71,9 @@ export interface RepoInfo {
   size?: number;
   /** its biggest build/dependency folders (`desktop/src-tauri/target`) */
   heavy?: HeavyDir[];
+  /** all of them, the worktrees' kept inside it left out */
+  dirs?: Required<HeavyDir>[];
+  artifacts?: ArtifactsJob;
 }
 
 export interface ScanProgress { phase: "repos" | "git" | "sizes"; done: number; total: number; startedAt: number }
@@ -150,6 +160,9 @@ export interface RepoGroup {
   mainSize?: number;
   /** the main checkout's biggest build/dependency folders */
   mainHeavy?: HeavyDir[];
+  /** all of them, and their removal job */
+  mainDirs?: Required<HeavyDir>[];
+  mainArtifacts?: ArtifactsJob;
   /** every worktree of the repo, the biggest first */
   all: Worktree[];
   /** those the filter lets through */
@@ -167,7 +180,9 @@ const bySize = (a: Worktree, b: Worktree) =>
 export function groupByRepo(scan: Pick<WorktreeScan, "repos" | "worktrees">, filter: WorktreeFilter): RepoGroup[] {
   const groups = new Map<string, RepoGroup>();
   for (const r of scan.repos)
-    groups.set(r.root, { root: r.root, name: r.name, mainSize: r.size, mainHeavy: r.heavy, all: [], shown: [], size: 0, tidy: 0 });
+    groups.set(r.root, {
+      root: r.root, name: r.name, mainSize: r.size, mainHeavy: r.heavy, mainDirs: r.dirs, mainArtifacts: r.artifacts, all: [], shown: [], size: 0, tidy: 0,
+    });
   for (const w of scan.worktrees) {
     let g = groups.get(w.repo);
     if (!g) groups.set(w.repo, (g = { root: w.repo, name: w.repo ? w.repo.split("/").pop()! : "", all: [], shown: [], size: 0, tidy: 0 }));
@@ -206,4 +221,70 @@ export function totals(list: Worktree[]): { size: number; tidy: number; tidyCoun
     }
   }
   return { size, tidy, tidyCount, measured };
+}
+
+// ── build folders (server/src/artifacts.ts) ──────────────────────────────────────────────────────────
+
+export type ArtifactKind = "deps" | "build";
+
+/** one folder as the server checked it right now */
+export interface FolderCheck {
+  path: string; name: string; kind: ArtifactKind;
+  /** how it comes back („bun/npm install“, „cargo build“) */
+  back: string;
+  size: number; manifest: string | null; ignored: boolean; changedAt: number;
+  refusal: string | null;
+  /** only „trotzdem“ (a second confirmation) lets it go: changed in the last 24 h */
+  soft: boolean;
+}
+
+export interface ArtifactsCheck {
+  root: string; kind: "main" | "worktree"; folders: FolderCheck[];
+  /** processes that block it (building, installing …), by name */
+  procs: { name: string; count: number }[];
+  /** shells, multiplexers and agent CLIs open in it – they don't block: „2 Shells, omp“ */
+  open: string | null;
+  /** why nothing can go now */
+  blocked: string | null;
+}
+
+export const checkArtifacts = (server: string, root: string) => gate<ArtifactsCheck>(server, "artifacts", { op: "check", root }, true);
+/** `force` only after the dialog's second confirmation (folders changed in the last 24 h) */
+export const removeArtifacts = (server: string, root: string, dirs: string[], force = false) =>
+  gate<{ ok: boolean }>(server, "artifacts", { op: "remove", root, dirs, ...(force ? { force } : {}) }, true);
+export const removeArtifactsMany = (server: string, items: { root: string; dirs: string[] }[]) =>
+  gate<{ ok: boolean; queued: number; failed: number }>(server, "artifacts", { op: "bulk", items }, true);
+export const retryArtifacts = (server: string, root: string) => gate(server, "artifacts", { op: "retry", root }, true);
+export const dismissArtifacts = (server: string, root: string) => gate(server, "artifacts", { op: "dismiss", root });
+
+/** the names the server removes, and what kind each is */
+export const ARTIFACT_KIND: Record<string, ArtifactKind> = {
+  node_modules: "deps", ".venv": "deps", venv: "deps", vendor: "deps", Pods: "deps",
+  target: "build", ".next": "build", dist: "build", build: "build", DerivedData: "build",
+};
+
+/** a worktree untouched this long, in no space and not aufräumbar, is „ruhig“: its build folders may go in bulk */
+export const QUIET_MS = 14 * 86_400_000;
+
+/** One quiet worktree of „Build-Ordner ruhiger Worktrees“ with the folders that would go. */
+export interface QuietItem { w: Worktree; dirs: Required<HeavyDir>[]; size: number; deps: number; build: number }
+
+/** Worktrees whose build folders can go in bulk: untouched for 14 days, in no space, not aufräumbar (those go whole),
+ *  folder there and known to git, nothing running for it; only the known folder names. The biggest first. */
+export function quietWorktrees(list: Worktree[], now: number): QuietItem[] {
+  const out: QuietItem[] = [];
+  for (const w of list) {
+    if (w.tidy || w.space || w.missing || w.orphan || w.job || w.artifacts) continue;
+    if (w.lastChange === null || now - w.lastChange < QUIET_MS) continue;
+    const dirs = (w.dirs ?? []).filter((d) => ARTIFACT_KIND[d.name]);
+    if (!dirs.length) continue;
+    let deps = 0;
+    let build = 0;
+    for (const d of dirs) {
+      if (ARTIFACT_KIND[d.name] === "deps") deps += d.size;
+      else build += d.size;
+    }
+    out.push({ w, dirs, size: deps + build, deps, build });
+  }
+  return out.sort((a, b) => b.size - a.size);
 }

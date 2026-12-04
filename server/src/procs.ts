@@ -942,7 +942,8 @@ function readListen(): Map<number, number[]> {
     : parseLsofListen(sh(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"]));
 }
 
-function readCwds(pids: number[]): Map<number, string> {
+/** the working folder of each process (`lsof` on macOS, `/proc/<pid>/cwd` on Linux) */
+export function readCwds(pids: number[]): Map<number, string> {
   if (!pids.length) return new Map();
   if (mac()) return parseLsofCwd(sh(["lsof", "-a", "-d", "cwd", "-p", pids.join(","), "-Fn"]));
   const out = new Map<number, string>();

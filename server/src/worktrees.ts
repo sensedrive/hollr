@@ -31,6 +31,8 @@ import {
 } from "node:fs";
 import { homedir, hostname, platform } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { artifactsLive } from "./artifacts";
+import type { CleanJob } from "./cleanupjobs";
 import { PLACES } from "./dirs";
 import { type Exec, execHerdr } from "./herdr";
 import { stateDir as hollrStateDir } from "./hiddenspaces";
@@ -111,7 +113,12 @@ export interface ScannedWorktree {
   /** bytes; absent until measured */
   size?: number;
   heavy?: HeavyDir[];
+  /** each build/dependency folder on its own, relative, the biggest first („Build-Ordner entfernen“) */
+  dirs?: Required<HeavyDir>[];
 }
+
+/** a removal of build folders (artifacts.ts) on a worktree's or main checkout's row */
+export type ArtifactsJob = Pick<CleanJob, "phase" | "startedAt" | "error">;
 
 export interface Worktree extends ScannedWorktree {
   /** an open herdr space works in it */
@@ -122,6 +129,8 @@ export interface Worktree extends ScannedWorktree {
   tidy: boolean;
   /** its removal running in the background, or failed (a missing one: its repo's prune) */
   job?: Pick<WorktreeJob, "phase" | "startedAt" | "error">;
+  /** its build folders being removed, or that failed */
+  artifacts?: ArtifactsJob;
 }
 
 /**
@@ -160,8 +169,12 @@ export interface RepoInfo {
   defaultRef?: string;
   /** bytes of the main checkout, its own worktrees inside it left out; absent until measured */
   size?: number;
-  /** its biggest build/dependency folders, one by one (`desktop/src-tauri/target`) – informational only */
+  /** its biggest build/dependency folders, one by one (`desktop/src-tauri/target`) */
   heavy?: HeavyDir[];
+  /** all of them (its worktrees' inside it left out): what „Build-Ordner entfernen“ offers */
+  dirs?: Required<HeavyDir>[];
+  /** its build folders being removed, or that failed (view only) */
+  artifacts?: ArtifactsJob;
 }
 
 export interface Disk {
@@ -329,6 +342,8 @@ export const HEAVY_NAMES: Record<string, true> = {
   build: true,
   DerivedData: true,
   ".venv": true,
+  venv: true,
+  Pods: true,
 };
 
 /** a folder's size from `du`: total, heavy folders by name, each heavy folder on its own */
@@ -713,7 +728,11 @@ interface PrRow {
   url?: string;
 }
 
-export async function pool<T>(items: T[], n: number, fn: (item: T) => Promise<void>): Promise<void> {
+export async function pool<T>(
+  items: T[],
+  n: number,
+  fn: (item: T) => Promise<void>,
+): Promise<void> {
   let i = 0;
   await Promise.all(
     Array.from({ length: Math.min(n, items.length) }, async () => {
@@ -747,6 +766,34 @@ async function measure(path: string): Promise<DuSizes | null> {
   // du exits 1 on unreadable files and still prints what it could
   const parsed = parseDu(r.out, path);
   return parsed.size ? parsed : null;
+}
+
+/** The measured sizes onto the list: each worktree's size and folders; a main checkout's without the worktrees kept
+ *  inside it (.sandcastle/worktrees, …) – those count with them – and only its own build folders. */
+function applySizes(
+  repos: RepoInfo[],
+  worktrees: ScannedWorktree[],
+  sizes: Record<string, SizeEntry>,
+): void {
+  for (const w of worktrees) {
+    const s = sizes[w.path];
+    if (s && !w.missing) {
+      w.size = s.size;
+      w.heavy = s.heavy;
+      w.dirs = s.dirs ?? [];
+    }
+  }
+  for (const r of repos) {
+    const s = sizes[r.root];
+    if (!s) continue;
+    const inside = worktrees.filter((w) => w.path.startsWith(`${r.root}/`));
+    r.size = Math.max(0, s.size - inside.reduce((n, w) => n + (w.size ?? 0), 0));
+    const own = (s.dirs ?? []).filter(
+      (d) => !inside.some((w) => `${r.root}/${d.path}`.startsWith(`${w.path}/`)),
+    );
+    r.heavy = own.slice(0, 5);
+    r.dirs = own;
+  }
 }
 
 // ── the scan (detached) ────────────────────────────────────────────────────────────────────────────
@@ -861,29 +908,7 @@ export async function refresh(exec: Exec = execHerdr, now = Date.now()): Promise
       ...(slug ? { slug } : {}),
       ...(defaultRef ? { defaultRef } : {}),
     }));
-    const apply = () => {
-      for (const w of worktrees) {
-        const s = sizes[w.path];
-        if (s && !w.missing) {
-          w.size = s.size;
-          w.heavy = s.heavy;
-        }
-      }
-      for (const r of repoList) {
-        const s = sizes[r.root];
-        if (!s) continue;
-        // its own worktrees inside it (.sandcastle/worktrees, …) are counted with them
-        const inside = worktrees
-          .filter((w) => w.path.startsWith(`${r.root}/`))
-          .reduce((n, w) => n + (w.size ?? 0), 0);
-        r.size = Math.max(0, s.size - inside);
-        // the checkout's own build/dependency folders (not those of a worktree kept inside it)
-        const own = (s.dirs ?? []).filter(
-          (d) => !worktrees.some((w) => `${r.root}/${d.path}`.startsWith(`${w.path}/`)),
-        );
-        if (own.length) r.heavy = own.slice(0, 5);
-      }
-    };
+    const apply = () => applySizes(repoList, worktrees, sizes);
     const save = () => {
       apply();
       writeJson(scanFile(), {
@@ -960,7 +985,12 @@ function disk(): Disk | undefined {
 
 /** The cached scan with the live parts: which space works in a worktree (and the tool that follows from it),
  *  aufräumbar, the disk, the progress of a running scan, the removal jobs (`jobs`, and each worktree's own). */
-async function view(exec: Exec, now: number, jobs: WorktreeJob[]) {
+async function view(
+  exec: Exec,
+  now: number,
+  jobs: WorktreeJob[],
+  artifacts: Map<string, ArtifactsJob>,
+) {
   const scan = readScan();
   const spaces = await herdrSpaces(exec).catch(() => [] as Space[]);
   const origins = loadSpaceState().origins;
@@ -1002,6 +1032,8 @@ async function view(exec: Exec, now: number, jobs: WorktreeJob[]) {
         : {}),
     };
     out.tidy = isTidy(out, now);
+    const a = artifacts.get(w.path);
+    if (a) out.artifacts = a;
     return out;
   });
   return {
@@ -1009,11 +1041,53 @@ async function view(exec: Exec, now: number, jobs: WorktreeJob[]) {
     at: scan?.at ?? null,
     scanning: scanning(now),
     disk: disk(),
-    repos: scan?.repos ?? [],
+    repos: (scan?.repos ?? []).map((r) => {
+      const a = artifacts.get(r.root);
+      return a ? { ...r, artifacts: a } : r;
+    }),
     worktrees,
     jobs,
     finder: platform() === "darwin",
   };
+}
+
+// ── build folders (artifacts.ts) ──────────────────────────────────────────────────────────────────
+
+/** A checkout the scan knows (a main checkout, or a worktree whose folder is there and that git still lists) and its
+ *  build/dependency folders as last measured; null for any other folder. */
+export function knownArtifacts(
+  root: string,
+): { kind: "main" | "worktree"; dirs: Required<HeavyDir>[] } | null {
+  const scan = readScan();
+  if (!scan) return null;
+  const repo = scan.repos.find((r) => r.root === root);
+  const wt = scan.worktrees.find((w) => w.path === root && !w.missing && !w.orphan);
+  if (!repo && !wt) return null;
+  let dirs = repo ? repo.dirs : wt?.dirs;
+  if (!dirs) {
+    // a list from before the scan kept each folder: the measured sizes have them
+    const sizes = readJson<Record<string, SizeEntry>>(sizesFile()) ?? {};
+    const copy = {
+      repos: repo ? [{ ...repo }] : [],
+      worktrees: scan.worktrees.map((w) => ({ ...w })),
+    };
+    applySizes(copy.repos, copy.worktrees, sizes);
+    dirs = repo ? copy.repos[0]?.dirs : copy.worktrees.find((w) => w.path === root)?.dirs;
+  }
+  return { kind: repo ? "main" : "worktree", dirs: dirs ?? [] };
+}
+
+/** Measures one checkout again (after its build folders went) and puts the new sizes into the cached list. */
+export async function remeasure(root: string): Promise<void> {
+  const sizes = readJson<Record<string, SizeEntry>>(sizesFile()) ?? {};
+  const m = await measure(root);
+  if (m) sizes[root] = { key: sizeKey(root), at: Date.now(), ...m };
+  else delete sizes[root];
+  writeJson(sizesFile(), sizes);
+  const scan = readScan();
+  if (!scan) return;
+  applySizes(scan.repos, scan.worktrees, sizes);
+  writeJson(scanFile(), scan);
 }
 
 // ── one worktree: check, remove, prune, reveal ─────────────────────────────────────────────────────
@@ -1395,7 +1469,7 @@ export async function worktrees(
     case "scan":
     case "rescan":
       kick(deps.cli, req.op === "rescan", now, spawn);
-      return view(exec, now, liveJobs(now, deps.cli, spawn));
+      return view(exec, now, liveJobs(now, deps.cli, spawn), artifactsLive(now, deps.cli, spawn));
     case "refresh":
       await refresh(exec, now);
       return { ok: true };

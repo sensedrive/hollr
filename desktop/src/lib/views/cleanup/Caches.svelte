@@ -2,7 +2,7 @@
   // „Aufräumen“ › Caches: per machine the developer tools' caches that exist there (bun, npm, pnpm, yarn, Homebrew,
   // Xcode, cargo, pip, uv, Go, Playwright), biggest first, each with the command that clears it. „Leeren …“ shows that
   // command before it runs; it then runs as a job on the server and the row says „wird geleert …“. A cache without
-  // its own command is only shown, with why (Hollr deletes no folders).
+  // its own command is only shown, with why (Hollr deletes no folders). On a Mac, Mole's section follows (Mole.svelte).
   import Icon from "$lib/components/git/Icon.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import { t } from "$lib/i18n";
@@ -11,6 +11,7 @@
   import { go } from "$lib/store.svelte";
   import { type Cache, cachesTidyBytes, cachesTotal, cleanCache, dismissCache, retryCache, runningJobs } from "./cleanup";
   import { cleanup, load, tooOld } from "./data.svelte";
+  import Mole from "./Mole.svelte";
   import Row from "./Row.svelte";
 
   let { machines }: { machines: { id: string; label: string }[] } = $props();
@@ -109,6 +110,10 @@
         </Row>
       {/each}
     </div>
+  {/if}
+  {#if scan?.mole && filter === "all"}
+    <!-- macOS: Mole, what it would clear beyond this list (Mole.svelte) -->
+    <Mole server={m.id} mole={scan.mole} scanning={!!scan.scanning} />
   {/if}
 {/each}
 

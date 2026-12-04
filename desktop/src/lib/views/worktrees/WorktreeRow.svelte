@@ -4,14 +4,15 @@
   // actions: Space öffnen, im Finder zeigen, Entfernen. A worktree whose folder is gone offers „Aufräumen“ (git forgets
   // it); a folder git forgot only Space öffnen / Finder – Hollr deletes no folders. Its removal runs on the server in
   // the background: „wartet …“ / „wird entfernt …“ (no actions meanwhile), a failure stays here in red with git's
-  // message, „Erneut versuchen“ and „Verwerfen“.
+  // message, „Erneut versuchen“ and „Verwerfen“. „Build-Ordner …“ (node_modules & Co.) opens ArtifactsDialog; their
+  // removal is a job on this row too („Build-Ordner werden entfernt …“, a failure in red with retry/discard).
   import Icon from "$lib/components/git/Icon.svelte";
   import { t } from "$lib/i18n";
   import { bytes } from "$lib/serverapi";
   import { elapsed, relTime } from "$lib/views/dashboard/util";
   import { heavySize, TOOL_LABEL, type Worktree } from "./worktrees";
 
-  let { w, max, finder, busy = false, job, onOpen, onReveal, onRemove, onPrune, onRetry, onDismiss }: {
+  let { w, max, finder, busy = false, job, onOpen, onReveal, onRemove, onPrune, onRetry, onDismiss, onArtifacts, onArtifactsRetry, onArtifactsDismiss }: {
     w: Worktree;
     /** bytes of the biggest worktree on the page: the bars' 100 % */
     max: number;
@@ -25,7 +26,14 @@
     onPrune: () => void;
     onRetry: () => void;
     onDismiss: () => void;
+    onArtifacts: () => void;
+    onArtifactsRetry: () => void;
+    onArtifactsDismiss: () => void;
   } = $props();
+
+  /** its build folders' removal – a removal of the whole worktree comes first */
+  const aj = $derived(job ? undefined : w.artifacts);
+  const ajGoing = $derived(aj?.phase === "queued" || aj?.phase === "running");
 
   const running = $derived(job?.phase === "queued" || job?.phase === "removing");
 
@@ -36,7 +44,7 @@
   const name = $derived(w.branch ?? (w.orphan ? (w.path.split("/").pop() ?? w.path) : `${t("losgelöst")} ${w.head.slice(0, 7)}`));
 </script>
 
-<div class="row" class:busy class:running class:failed={job?.phase === "failed"}>
+<div class="row" class:busy class:running={running || ajGoing} class:failed={job?.phase === "failed" || aj?.phase === "failed"}>
   <div class="size">
     {#if w.missing}<span class="num dim">—</span>
     {:else if w.size !== undefined}<span class="num">{bytes(w.size)}</span>
@@ -52,6 +60,9 @@
       {#if job?.phase === "removing"}<span class="pill working"><i class="spin"></i>{t("wird entfernt …")}</span>
       {:else if job?.phase === "queued"}<span class="pill quiet"><Icon name="clock" size={11} />{t("wartet …")}</span>
       {:else if job?.phase === "failed"}<span class="pill red">{t("fehlgeschlagen")}</span>{/if}
+      {#if aj?.phase === "running"}<span class="pill working"><i class="spin"></i>{t("Build-Ordner werden entfernt …")}</span>
+      {:else if aj?.phase === "queued"}<span class="pill quiet"><Icon name="clock" size={11} />{t("Build-Ordner warten …")}</span>
+      {:else if aj?.phase === "failed"}<span class="pill red">{t("Build-Ordner: fehlgeschlagen")}</span>{/if}
       {#if !job}
       {#if w.pr?.state === "open"}<span class="pill accent">{t("PR #{n} offen", { n: w.pr.n })}</span>
       {:else if w.pr?.state === "closed"}<span class="pill quiet">{t("PR #{n} geschlossen", { n: w.pr.n })}</span>
@@ -66,11 +77,13 @@
     </div>
     {#if job?.phase === "failed"}
       <div class="error mono"><Icon name="alert" size={13} /><span>{job.error ?? t("Entfernen fehlgeschlagen")}</span></div>
+    {:else if aj?.phase === "failed"}
+      <div class="error mono"><Icon name="alert" size={13} /><span>{aj.error ?? t("Entfernen fehlgeschlagen")}</span></div>
     {:else}
     <div class="meta">
       <span class="path" title={w.path}>{path}</span>
-      {#if running}
-        {#if job?.phase === "removing"}<span class="progress" role="progressbar" aria-label={t("wird entfernt …")}><i></i></span>{/if}
+      {#if running || ajGoing}
+        {#if job?.phase === "removing" || aj?.phase === "running"}<span class="progress" role="progressbar" aria-label={t("wird entfernt …")}><i></i></span>{/if}
       {:else}
       {#if top && !w.missing}<span class="sep">·</span><span class="keep"><i class="dot"></i>{top.name} {bytes(top.size)}</span>{/if}
       {#if w.missing}<span class="sep">·</span><span class="keep red">{t("Ordner fehlt")}</span>{/if}
@@ -82,10 +95,15 @@
   </div>
   {#if running && job}
     <span class="age">{elapsed(job.startedAt)}</span>
+  {:else if ajGoing && aj}
+    <span class="age">{elapsed(aj.startedAt)}</span>
   {:else if !job && w.lastChange}<span class="age" title={new Date(w.lastChange).toLocaleString()}>{relTime(w.lastChange)}</span>{/if}
   <div class="acts">
-    {#if running}
+    {#if running || ajGoing}
       <!-- nothing to do while the server removes it -->
+    {:else if aj?.phase === "failed"}
+      <button class="btn secondary small" disabled={busy} onclick={onArtifactsRetry}><Icon name="reload" size={14} />{t("Erneut versuchen")}</button>
+      <button class="btn ghost small" disabled={busy} onclick={onArtifactsDismiss}>{t("Verwerfen")}</button>
     {:else if job?.phase === "failed"}
       <button class="btn secondary small" disabled={busy} onclick={onRetry}><Icon name="reload" size={14} />{t("Erneut versuchen")}</button>
       <button class="btn ghost small" disabled={busy} onclick={onDismiss}>{t("Verwerfen")}</button>
@@ -96,6 +114,7 @@
       <span class="hover">
         <button class="btn ghost small" disabled={busy} onclick={onOpen}><Icon name="layers" size={14} />{t("Space öffnen")}</button>
         {#if finder}<button class="btn ghost small icon" title={t("Im Finder zeigen")} aria-label={t("Im Finder zeigen")} onclick={onReveal}><Icon name="folder" size={14} /></button>{/if}
+        {#if !w.orphan && heavy > 0}<button class="btn secondary small" disabled={busy} title={t("node_modules & Co. entfernen – der Worktree bleibt")} onclick={onArtifacts}><Icon name="drive" size={14} />{t("Build-Ordner …")}</button>{/if}
         {#if !w.orphan}<button class="btn small rm" disabled={busy} onclick={onRemove}><Icon name="trash" size={14} />{t("Entfernen")}</button>{/if}
       </span>
     {/if}
