@@ -415,7 +415,7 @@
 {#if addErr && mode === "spaces"}<div class="adderr">{addErr}</div>{/if}
 
 {#if mode === "sandcastle"}
-<SandcastleList {currentWs} onOpen={(e) => open(e.server, e.primary)} onMenu={entryMenu} onPr={openPr}
+<SandcastleList {currentWs} onOpen={(e) => open(e.server, e.opens)} onMenu={entryMenu} onPr={openPr}
   onHide={(e) => { for (const s of e.spaces) void hideSpace(e.server, s.id); }} />
 {:else}
 

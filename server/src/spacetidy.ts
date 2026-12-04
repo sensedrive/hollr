@@ -138,6 +138,14 @@ export function ticketTitle(prTitle: string | undefined): string | null {
   return m ? `${m[1]} ${m[2]}` : null;
 }
 
+/** Text within `max` characters: cut after a whole word with „…“, never mid-word. */
+export function cutAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const room = text.slice(0, max - 1);
+  const at = room.lastIndexOf(" ");
+  return `${at > 0 ? room.slice(0, at + 1) : room}…`;
+}
+
 /** A run worktree's name, the PR in front: a one-ticket PR's title, else herdr's (the branch) when it names a
  *  ticket, else the tickets. */
 export function runWorktreeLabel(
@@ -152,7 +160,7 @@ export function runWorktreeLabel(
     (/[A-Z][A-Z0-9]+-\d+/.test(branchName) || !tickets.length
       ? branchName
       : fitList(tickets, LABEL_MAX - head.length));
-  return `${head}${body}`.slice(0, LABEL_MAX);
+  return cutAtWord(`${head}${body}`, LABEL_MAX);
 }
 
 const runId = (f: Flow) => f.id || f.file;

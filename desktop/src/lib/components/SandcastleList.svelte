@@ -118,9 +118,10 @@
     }
     return stage ? { text: t(STAGE[stage] ?? stage) } : null;
   }
+  /** kind, what it is about, its PR, machine and the folder a click opens (a finished run: its worktree) */
   const tip = (e: HollrEntry, summary: string) =>
-    [e.kind === "grill" ? t("Grill") : t("Sandcastle-Lauf"), summary, e.name, e.pr ? `PR #${e.pr.n}${e.pr.title ? ` – ${e.pr.title}` : ""}` : "",
-      machineName(e.server), e.primary.root].filter(Boolean).join(" · ");
+    [e.kind === "grill" ? t("Grill") : t("Sandcastle-Lauf"), summary || e.name, e.pr ? `PR #${e.pr.n}${e.pr.title ? ` – ${e.pr.title}` : ""}` : "",
+      machineName(e.server), e.opens.root].filter(Boolean).join(" · ");
 </script>
 
 {#snippet head(key: string, label: string, n: number, lead: "waiting" | "run" | "grill" | "older", right = "")}

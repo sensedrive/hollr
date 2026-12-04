@@ -86,6 +86,16 @@ describe("Sandcastle entries", () => {
     expect(names(by.active)).toEqual(["TENDR-1150"]);
     expect(names(by.waiting)).toEqual(["PR 3900"]);
   });
+
+  test("a finished run opens at its worktree (the PR's branch), not at the session in the repo's main folder", () => {
+    const ended = (kind: "session" | "worktree") => ({ ...run("r1", kind), outcome: "ok" as const });
+    const session = sp({ id: "w1", label: "Sandcastle tendr · PR 3990 · TENDR-1153", origin: "sandcastle", run: ended("session"), pr: pr(3990, "open"), root: "/p/tendr" });
+    const tree = sp({ id: "w2", label: "PR 3990 · TENDR-1153 Schnellerfassung", origin: "sandcastle", isWorktree: true, run: ended("worktree"), pr: pr(3990, "open"), root: "/wt/tendr-1153" });
+    expect(hollrEntries("wk", [session, tree], status)[0]!.opens.id).toBe("w2");
+    // still going: the session, where it works; through but asking you something: the session too
+    expect(hollrEntries("wk", [{ ...session, run: run("r1", "session") }, { ...tree, run: run("r1", "worktree") }], status)[0]!.opens.id).toBe("w1");
+    expect(hollrEntries("wk", [{ ...session, status: "blocked" }, tree], status)[0]!.opens.id).toBe("w1");
+  });
 });
 
 describe("what the gate adds", () => {
@@ -134,6 +144,14 @@ describe("titles", () => {
     expect(entryTitle(withPr!).summary).toBe("Allergene im Bestellformular");
     expect(entryTitle(withIssue!).summary).toBe("Touren-Übersicht für Fahrer");
     expect(entryTitle(grill!, { issue: "TENDR-979 Abholzeiten je Standort" })).toEqual({ keys: ["TENDR-979"], issues: [3278], summary: "Abholzeiten je Standort" });
+  });
+
+  test("a name cut with „…“ takes the PR's whole title when that is how it goes on", () => {
+    const [e] = hollrEntries("wk", [
+      sp({ id: "w1", label: "PR 3990 · TENDR-1153 Schnellerfassung – Bestellungen …", origin: "sandcastle", isWorktree: true, run: run("r1", "worktree"),
+        pr: pr(3990, "open", "✨ TENDR-1153: Schnellerfassung – Bestellungen mehrerer Kunden per Tastatur") }),
+    ], status);
+    expect(entryTitle(e!).summary).toBe("Schnellerfassung – Bestellungen mehrerer Kunden per Tastatur");
   });
 });
 

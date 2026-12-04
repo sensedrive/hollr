@@ -8,6 +8,7 @@ import {
   type PrState,
   planTidy,
   runStartLabel,
+  runWorktreeLabel,
   type TidyInput,
   type TidySpace,
   ticketTitle,
@@ -360,5 +361,16 @@ describe("names", () => {
     expect(long).toBe("Sandcastle tendr · #3765 #3766 #3759 +3");
     expect(long.length).toBeLessThanOrEqual(40);
     expect(runStartLabel("tendr", [])).toBe("Sandcastle tendr");
+  });
+
+  test("a long PR title ends at a word with „…“, never mid-word", () => {
+    const label = runWorktreeLabel(
+      "feature-tendr-1153-schnellerfassung",
+      ["TENDR-1153"],
+      3990,
+      "✨ TENDR-1153: Schnellerfassung – Bestellungen mehrerer Kunden per Tastatur",
+    );
+    expect(label).toBe("PR 3990 · TENDR-1153 Schnellerfassung – Bestellungen …");
+    expect(label.length).toBeLessThanOrEqual(56);
   });
 });

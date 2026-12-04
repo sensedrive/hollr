@@ -53,8 +53,11 @@ export interface HollrEntry {
   kind: "run" | "grill" | "session";
   /** all its spaces – the session first */
   spaces: FullSpace[];
-  /** what a click opens: the session, else the worktree */
+  /** the session first; its row menu acts on it */
   primary: FullSpace;
+  /** what a click opens: while the run goes (or a session of it asks you something) the session, once its flow ended
+   *  the worktree – the PR's branch; the session sits in the repo's main folder, which is on main */
+  opens: FullSpace;
   /** the run's worktree space, when it has one besides the session */
   worktree?: FullSpace;
   pr?: FullSpace["pr"];
@@ -123,6 +126,7 @@ export function hollrEntries(
     const name = label.replace(/^Sandcastle \S+(?: · )?/, "").replace(/^(?:Auto-)?Grill /, "");
     return {
       key: `${server}|${primary.id}`, server, kind, spaces: sorted, primary,
+      opens: outcome && worktree && worktree !== primary && statusOf(primary) !== "blocked" ? worktree : primary,
       worktree: worktree !== primary ? worktree : undefined, pr, name: name || (project ?? primary.label), project, section,
       ...(outcome ? { outcome } : {}), run, grill,
     };
@@ -219,16 +223,19 @@ export function splitTitle(name: string): EntryTitle {
 }
 
 /** What the sidebar shows of an entry: chips (PR, ticket keys, GitHub issues) and one line of what it is about – the
- *  name's own words, else what was looked up for it (`looked`: its ticket's summary, its grill's issue title), the PR's
- *  title, the run's first issue. */
+ *  name's own words (a name cut with „…“ the whole title it was cut from), else what was looked up for it (`looked`:
+ *  its ticket's summary, its grill's issue title), the PR's title, the run's first issue. */
 export function entryTitle(e: HollrEntry, looked: { ticket?: string; issue?: string } = {}): EntryTitle {
   const own = splitTitle(e.name);
   const pr = own.pr ?? e.pr?.n;
   const issues = own.issues.length ? own.issues : e.grill?.n ? [e.grill.n] : [];
   const keys = own.keys.length ? own.keys : e.grill?.key ? [e.grill.key] : [];
   const firstIssue = e.run?.issues.find((x) => x.title)?.title;
-  const summary = own.summary
-    || [looked.ticket, e.pr?.title, firstIssue, looked.issue].map((x) => (x ? splitTitle(x).summary : "")).find(Boolean)
+  const others = [looked.ticket, e.pr?.title, firstIssue, looked.issue].map((x) => (x ? splitTitle(x).summary : ""));
+  const cut = own.summary.endsWith("…") ? own.summary.slice(0, -1).trimEnd() : "";
+  const summary = (cut && others.find((x) => x.length > cut.length && x.startsWith(cut)))
+    || own.summary
+    || others.find(Boolean)
     || (keys.length || pr || issues.length ? "" : (e.project ?? e.primary.label));
   return { ...(pr ? { pr } : {}), keys, issues, summary };
 }
