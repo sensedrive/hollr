@@ -73,6 +73,9 @@ beforeAll(() => {
   mkdirSync(fakes, { recursive: true });
   Bun.env.HOME = machine;
   Bun.env.HOLLR_STATE_DIR = join(machine, "state");
+  // a machine has a git identity; the CI runner's hostname yields no email git would guess (commit: exit 128)
+  mkdirSync(machine, { recursive: true });
+  writeFileSync(join(machine, ".gitconfig"), "[user]\n\tname = t\n\temail = t@t\n");
   // lul-workr: `project check` reports the mode from the folder; `project migrate --out X --dir X` converts in place
   fake(
     "lul-workr",
