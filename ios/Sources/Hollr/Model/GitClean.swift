@@ -382,7 +382,9 @@ enum GitClean {
             c[.actions, default: 0] += (r.actions?.artifacts.count ?? 0) + (r.actions?.caches.count ?? 0)
             c[.prs, default: 0] += r.stalePrs.count
         }
-        c[.all] = (c[.remote] ?? 0) + (c[.local] ?? 0) + (c[.stash] ?? 0) + (c[.actions] ?? 0) + (c[.prs] ?? 0)
+        let kinds: [GitFilter] = [.remote, .local, .stash, .actions, .prs]
+        let all = kinds.reduce(0) { $0 + (c[$1] ?? 0) }
+        c[.all] = all
         return c
     }
 
