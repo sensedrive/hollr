@@ -505,6 +505,8 @@ pub async fn dictation_start(
     if !file.exists() {
         return Err("Whisper-Modell noch nicht geladen (Einstellungen › Diktat).".into());
     }
+    // a missing permission shows before speaking, not after a silent recording (macOS hands out zeros)
+    mic_permission().await.map_err(err)?;
     let session = state.sessions.fetch_add(1, Ordering::Relaxed) + 1;
     let rec = Arc::new(Mutex::new(Recording::default()));
     let stop = Arc::new(AtomicBool::new(false));
@@ -557,6 +559,54 @@ pub async fn dictation_cancel(state: tauri::State<'_, Dictation>) -> Result<(), 
         active.cancel.store(true, Ordering::Relaxed);
         active.stop.store(true, Ordering::Relaxed);
     }
+    Ok(())
+}
+
+const MIC_DENIED: &str = "Mikrofon-Zugriff fehlt (Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon).";
+
+/// The microphone permission: allowed goes on, never asked asks now (the system dialog), denied or restricted fails.
+#[cfg(target_os = "macos")]
+async fn mic_permission() -> Result<()> {
+    enum Ask {
+        Allowed,
+        Denied,
+        Asked(tokio::sync::oneshot::Receiver<bool>),
+    }
+    // the Objective-C values are not Send: all of them stay in here, the future only awaits the answer
+    let ask = (|| {
+        use objc2::runtime::Bool;
+        use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
+        let Some(audio) = (unsafe { AVMediaTypeAudio }) else { return Ask::Allowed };
+        let status = unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) };
+        if status == AVAuthorizationStatus::Authorized {
+            return Ask::Allowed;
+        }
+        if status != AVAuthorizationStatus::NotDetermined {
+            return Ask::Denied;
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel::<bool>();
+        let tx = Mutex::new(Some(tx));
+        let answered = block2::RcBlock::new(move |granted: Bool| {
+            if let Some(tx) = tx.lock().unwrap().take() {
+                let _ = tx.send(granted.as_bool());
+            }
+        });
+        unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(audio, &answered) };
+        Ask::Asked(rx)
+    })();
+    let allowed = match ask {
+        Ask::Allowed => true,
+        Ask::Denied => false,
+        Ask::Asked(rx) => rx.await.unwrap_or(false),
+    };
+    if !allowed {
+        bail!(MIC_DENIED);
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn mic_permission() -> Result<()> {
     Ok(())
 }
 
@@ -682,9 +732,9 @@ impl Job {
             let tail = r.samples.get(cut..).unwrap_or_default().to_vec();
             (tail, r.samples.len() as f64 / RATE as f64, r.samples.iter().all(|s| *s == 0.0))
         };
-        // macOS hands out pure zeros when the microphone is not allowed
+        // macOS hands out pure zeros when the microphone is not allowed (permission withdrawn while recording)
         if silent && seconds > 0.5 {
-            bail!("Mikrofon-Zugriff fehlt (Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon).");
+            bail!(MIC_DENIED);
         }
         // a failing last piece must not throw away what is already recognised
         let mut tail_failed = false;
