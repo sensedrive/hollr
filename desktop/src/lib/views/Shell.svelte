@@ -31,7 +31,7 @@
   import Settings from "$lib/views/Settings.svelte";
   import ServerInfo from "$lib/views/ServerInfo.svelte";
   import Tools from "$lib/views/Tools.svelte";
-  import Worktrees from "$lib/views/Worktrees.svelte";
+  import Cleanup from "$lib/views/Cleanup.svelte";
   import Plugins from "$lib/views/Plugins.svelte";
   import PluginView from "$lib/views/PluginView.svelte";
   import NewSpaceDialog from "$lib/views/NewSpaceDialog.svelte";
@@ -347,8 +347,8 @@
         <Icon name="inbox" size={16} /><span class="grow">{t("Inbox")}</span>
         {#if needsCount}<span class="count" title={t("Braucht dich")}>{needsCount}</span>{/if}
       </button>
-      <button class="nav" class:active={nav.route.view === "worktrees"} title={t("Worktrees & Speicher")} onclick={() => go({ view: "worktrees" })}>
-        <Icon name="drive" size={16} /><span class="grow">{t("Worktrees")}</span>
+      <button class="nav" class:active={nav.route.view === "cleanup"} title={t("Aufräumen: Worktrees, Docker, Caches, Prozesse")} onclick={() => go({ view: "cleanup" })}>
+        <Icon name="drive" size={16} /><span class="grow">{t("Aufräumen")}</span>
       </button>
       <button class="nav" class:active={palette} onclick={() => (palette = true)}>
         <Icon name="search" size={16} /><span class="grow">{t("Suche")}</span><kbd>{mod}K</kbd>
@@ -457,8 +457,8 @@
         <ServerInfo server={nav.route.server} />
       {:else if nav.route.view === "tools"}
         <Tools server={nav.route.server} />
-      {:else if nav.route.view === "worktrees"}
-        <Worktrees />
+      {:else if nav.route.view === "cleanup"}
+        <Cleanup tab={nav.route.tab} />
       {:else if nav.route.view === "plugins"}
         <Plugins />
       {:else if nav.route.view === "plugin"}

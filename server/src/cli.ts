@@ -131,6 +131,9 @@ import {
 } from "./plugins";
 import { usageHistory } from "./usagehistory";
 import { runWatch } from "./watch";
+import { type CachesRequest, cachesGate } from "./caches";
+import { type DockerRequest, dockerGate } from "./docker";
+import { type ProcsRequest, procs } from "./procs";
 import { type WorktreesRequest, worktrees } from "./worktrees";
 
 export const VERSION = "0.66.3";
@@ -307,6 +310,11 @@ async function gate(): Promise<number> {
       "secrets",
       // polled by the open „Worktrees“ page while it scans; remove / prune log themselves (worktrees.ts)
       "worktrees",
+      // polled by the open „Aufräumen“ tabs; removals and clearing log themselves (docker.ts, caches.ts)
+      "docker",
+      "caches",
+      // polled every few seconds by the open „Prozesse“ tab; ending a process logs itself (procs.ts)
+      "procs",
     ].includes(cmd)
   )
     log("gate", original);
@@ -951,6 +959,32 @@ async function gate(): Promise<number> {
       const req = JSON.parse((await readStdinLine()) || "{}") as WorktreesRequest;
       try {
         json(await worktrees(req, { cli: hollrCli() }));
+      } catch (err) {
+        json({ error: err instanceof Error ? err.message : String(err) });
+      }
+      return 0;
+    }
+    case "docker":
+    case "caches": {
+      // „Aufräumen“: Docker's images/containers/volumes/stacks and the tools' caches – scanned in the background,
+      // removed only on request, each removal a background job
+      const req = JSON.parse((await readStdinLine()) || "{}") as DockerRequest & CachesRequest;
+      try {
+        json(
+          cmd === "docker"
+            ? await dockerGate(req as DockerRequest, { cli: hollrCli() })
+            : await cachesGate(req as CachesRequest, { cli: hollrCli() }),
+        );
+      } catch (err) {
+        json({ error: err instanceof Error ? err.message : String(err) });
+      }
+      return 0;
+    }
+    case "procs": {
+      // „Aufräumen · Prozesse“: memory and the processes that take it (procs.ts); ending one is a background job
+      const req = JSON.parse((await readStdinLine()) || "{}") as ProcsRequest;
+      try {
+        json(await procs(req, { cli: hollrCli() }));
       } catch (err) {
         json({ error: err instanceof Error ? err.message : String(err) });
       }

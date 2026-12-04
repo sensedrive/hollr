@@ -10,6 +10,7 @@
   import { settings } from "$lib/settings.svelte";
   import { sessionTitle, spaceHue } from "$lib/shellLabels";
   import { machineFilter } from "$lib/machineScope.svelte";
+  import { cleanupTab, TAB_LABEL } from "$lib/views/cleanup/cleanup";
 
   let { sideHidden, onToggleSide, onSearch }: { sideHidden: boolean; onToggleSide: () => void; onSearch: () => void } = $props();
 
@@ -56,10 +57,16 @@
           { label: serverById(r.server)?.label ?? r.server },
           { label: r.view === "tools" ? t("Werkzeuge") : t("Server-Info"), strong: true },
         ];
+      case "cleanup":
       case "worktrees": {
-        // the machine the list shows (the switcher's scope)
+        // the machine the page shows (the switcher's scope), then the tab
         const m = machineFilter();
-        return [{ label: m ? (serverById(m)?.label ?? m) : t("Alle Rechner") }, { label: t("Worktrees & Speicher"), strong: true }];
+        const tab = cleanupTab(r.view === "cleanup" ? r.tab : "worktrees");
+        return [
+          { label: m ? (serverById(m)?.label ?? m) : t("Alle Rechner") },
+          { label: t("Aufräumen"), go: () => go({ view: "cleanup", tab: "worktrees" }) },
+          { label: t(TAB_LABEL[tab]), strong: true },
+        ];
       }
       case "plugins":
         return [{ label: t("Plugins"), strong: true }];

@@ -246,6 +246,22 @@
             {#if sum.tidyCount} · <span class="green">{t("{n} aufräumbar ({size})", { n: sum.tidyCount, size: bytes(sum.tidy) })}</span>{/if}
           {/if}
         </div>
+        {#if embedded && only && one}
+          <!-- the host's card shows the disk: what only this page's DiskCard says goes here -->
+          {@const p = one.scanning}
+          {@const build = buildOf(one)}
+          <div class="sub">
+            {#if p}
+              <span class="scan"><i class="spin"></i>
+                {#if p.phase === "sizes"}{t("Größen werden berechnet … {done} von {total}", { done: p.done, total: p.total })}
+                {:else if p.phase === "git"}{t("Worktrees werden geprüft … {done} von {total}", { done: p.done, total: p.total })}
+                {:else}{t("Suche Worktrees …")}{/if}
+              </span>
+            {:else if mainOf(one)}
+              {[t("Hauptordner {size}", { size: bytes(mainOf(one)) }), build ? `${t("davon Build-Ordner")} ${bytes(build)}` : ""].filter(Boolean).join(" · ")}
+            {/if}
+          </div>
+        {/if}
       </div>
       <div class="tools">
         <button class="btn ghost" onclick={rescan} disabled={scanning}><Icon name="reload" size={15} spin={scanning} />{t("Neu prüfen")}</button>
@@ -261,11 +277,11 @@
       </div>
     </header>
 
-    {#if only && one}
+    {#if only && one && !embedded}
       <div class="diskwrap">
         <DiskCard disk={one.disk} worktrees={sum.size} tidy={sum.tidy} main={mainOf(one)} build={buildOf(one)} progress={one.scanning} at={one.at} />
       </div>
-    {:else if only && !errors[only]}
+    {:else if only && !one && !errors[only] && !embedded}
       <div class="skeleton" style="height: 104px; border-radius: 16px; margin-top: 16px"></div>
     {/if}
 
@@ -457,6 +473,8 @@
   .running { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px; border-radius: var(--r-md); white-space: nowrap;
     background: color-mix(in srgb, var(--purple) 12%, transparent); color: var(--purple); font-size: 13px; font-weight: 550; }
   .running .dim { font-weight: 500; }
+  .scan { display: inline-flex; align-items: center; gap: 7px; color: var(--purple); }
+  .scan .spin { width: 10px; height: 10px; }
   .spin { width: 12px; height: 12px; border-radius: 50%; box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
     border-top-color: currentColor; animation: spin 0.8s linear infinite; flex: none; }
   @keyframes spin { to { transform: rotate(360deg); } }

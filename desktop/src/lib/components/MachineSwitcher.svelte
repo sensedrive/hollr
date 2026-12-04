@@ -85,7 +85,7 @@
       items: [
         { label: t("Server-Info"), icon: "ⓘ", action: () => go({ view: "serverinfo", server: id }) },
         { label: t("Werkzeuge"), icon: "⚒", action: () => go({ view: "tools", server: id }) },
-        { label: t("Worktrees & Speicher"), icon: "drive", action: () => { setAllMachines(false); go({ view: "worktrees", server: id }); } },
+        { label: t("Aufräumen"), icon: "drive", action: () => { setAllMachines(false); go({ view: "cleanup", server: id }); } },
         { label: t("Neue Sitzung hier"), icon: "＋", action: () => (dialogs.newSession = { server: id }) },
         { sep: true, label: t("Umbenennen …"), icon: "✎", action: () => (renaming = { x: e.clientX, y: e.clientY, server: s }) },
       ],

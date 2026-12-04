@@ -35,8 +35,10 @@ export type Route =
   | { view: "settings"; page?: "design" | "servers" | "integrations" | "notes" | "about" | "dictation" | "speech" | "live" }
   | { view: "serverinfo"; server: string }
   | { view: "tools"; server: string }
-  /** every git worktree with its size (views/Worktrees.svelte); the list follows the machine switcher – `server` (from a
-   *  machine's context menu) makes that machine the current one */
+  /** „Aufräumen“ (views/Cleanup.svelte): Worktrees · Docker · Caches · Git · Prozesse of a machine; follows the machine
+   *  switcher – `server` (from a machine's context menu) makes that machine the current one; no `tab`: the last one */
+  | { view: "cleanup"; server?: string; tab?: "worktrees" | "docker" | "caches" | "git" | "procs" }
+  /** the former „Worktrees & Speicher“: opens „Aufräumen“ on its Worktrees tab */
   | { view: "worktrees"; server?: string }
   | { view: "plugins" }
   /** `open`: a board ticket to show (`<KEY>:<n>` / `:<n>`, Sandcastle deep link), `repo` (`owner/name`) picks the
@@ -53,7 +55,8 @@ export type Peek = { server: string; id: string; open: string; repo?: string; as
 /** the Inbox is where the app starts and where „zurück“ ends; every route change ends a `peek` */
 export const nav = $state<{ route: Route; history: Route[]; peek: Peek | null }>({ route: { view: "inbox" }, history: [], peek: null });
 
-export function go(route: Route) {
+export function go(to: Route) {
+  const route: Route = to.view === "worktrees" ? { view: "cleanup", ...(to.server ? { server: to.server } : {}), tab: "worktrees" } : to;
   nav.peek = null;
   if (JSON.stringify(route) === JSON.stringify(nav.route)) return;
   nav.history = [...nav.history.slice(-30), nav.route];
