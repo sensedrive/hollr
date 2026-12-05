@@ -2021,7 +2021,9 @@ async function scan(
       logs,
       procs: own,
       project: (facts && byCommon.get(facts.commonDir)) ?? null,
-      lock: mine && Date.parse(mine.startedAt) >= since - 5000 ? mine : null,
+      // the board's live lock is this run, also when its loop process started minutes after it (the session first
+      // sets up the worktree): without it the run loses its session pane and the apps list the session apart
+      lock: mine && (isLockDir || Date.parse(mine.startedAt) >= since - 5000) ? mine : null,
       lockActive: isLockDir,
       agents,
       since,

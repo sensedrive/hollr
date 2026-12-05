@@ -1106,6 +1106,22 @@ describe("tracks (Spuren)", () => {
       status: "running",
     });
     expect(st.runs.find((r) => r.cwd === wtB)?.track).toEqual({ slug: SLUG, id: "2" });
+    // the loop process starts minutes after the board's lock (the session sets up the worktree first): the run
+    // still belongs to the track's session
+    const loop: LoopProc = {
+      pid: 4343,
+      start: Date.now() + 4 * 60_000,
+      args: "node tsx .sandcastle/main.mts",
+      cwd: wtA,
+      env: { SANDCASTLE_AGENT: "opus-5" },
+    };
+    const live = (await sandcastle({ op: "status" }, { ...deps, procs: [loop] })) as {
+      runs: Run[];
+    };
+    expect(live.runs.find((r) => r.cwd === wtA)).toMatchObject({
+      pane: "w8:p1",
+      track: { slug: SLUG, id: "1" },
+    });
     flow("spur-a", "assignment.merged", { assignment: 3 });
     flow("spur-a", "assignment.failed", {
       assignment: 5,
