@@ -17018,6 +17018,16 @@
           }
         }
       }
+    },
+    "Läufe & Grills: dieselbe Runde wie im Board, ein Lauf heißt nach seinem ersten Ticket statt nach dem Issue, an dem er gerade baut; Sitzung und Worktree eines Laufs sind wieder ein Eintrag (Hollr 0.68.1 auf dem Server).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runs & Grills: the same round as on the board, a run is named after its first ticket instead of the issue it is building right now; a run's session and worktree are one entry again (Hollr 0.68.1 on the server)."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

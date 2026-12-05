@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 123,
+    version: "0.68.2",
+    date: "05.12.2026",
+    items: [
+      { icon: "🏰", text: "Läufe & Grills zeigen dieselbe Runde wie das Board, und ein Lauf heißt nach seinem ersten Ticket statt nach dem Issue, an dem er gerade baut. Board und Läufe & Grills zählen beide die Issues des Laufs (Sandcastle 0.7.2)." },
+    ],
+  },
+  {
     build: 122,
     version: "0.68.1",
     date: "05.12.2026",

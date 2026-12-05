@@ -10,6 +10,9 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 92, date: "05.12.2026", items: [
+            ("building.columns.fill", String(localized: "Läufe & Grills: dieselbe Runde wie im Board, ein Lauf heißt nach seinem ersten Ticket statt nach dem Issue, an dem er gerade baut; Sitzung und Worktree eines Laufs sind wieder ein Eintrag (Hollr 0.68.1 auf dem Server).")),
+        ]),
         ReleaseNote(build: 91, date: "04.12.2026", items: [
             ("sparkles", String(localized: "Aufräumen (Mehr): Reiter Worktrees, Docker, Caches (auch Mole), Git und Prozesse je Rechner, dazu „Build-Ordner …“ an Worktrees – wie am Desktop, alles nur auf Tippen und im Hintergrund. Braucht Hollr 0.67 auf dem Server.")),
             ("building.columns.fill", String(localized: "Grills, die ein Agent nach mehreren Tickets benennt, stehen unter Läufe & Grills statt bei deinen Spaces. Braucht Hollr 0.68 auf dem Server.")),
