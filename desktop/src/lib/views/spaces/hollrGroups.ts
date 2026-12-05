@@ -25,8 +25,8 @@ export interface LiveRun {
   progress: { total: number; merged: number };
   issues: { n: number; title: string | null }[];
   pr: number | null;
-  /** its batch flow: the stage running now (worktree, sandcastle, checks, pr, deploy, testplan) */
-  flow: { id: string; file: string; pass: { n: number } | null; current: string | null; stages: { stage: string }[] } | null;
+  /** its batch flow: the stage running now (worktree, sandcastle, checks, pr, deploy, testplan), the loop's round */
+  flow: { id: string; file: string; iteration: { n: number } | null; current: string | null; stages: { stage: string }[] } | null;
 }
 
 /** A grill as the `sandcastle` gate reports it (server/src/grills.ts `Grill`) – the fields used here. */
@@ -231,13 +231,14 @@ export function splitTitle(name: string): EntryTitle {
 
 /** What the sidebar shows of an entry: chips (PR, ticket keys, GitHub issues) and one line of what it is about – the
  *  name's own words (a name cut with „…“ the whole title it was cut from), else what was looked up for it (`looked`:
- *  its ticket's summary, its grill's issue title), the PR's title, the run's first issue. */
+ *  its ticket's summary, its grill's issue title), the PR's title, the run's first issue. A run named by its tickets
+ *  never takes an issue's title: the issue the loop works on belongs to any of its tickets, not to the first. */
 export function entryTitle(e: HollrEntry, looked: { ticket?: string; issue?: string } = {}): EntryTitle {
   const own = splitTitle(e.name);
   const pr = own.pr ?? e.pr?.n;
   const issues = own.issues.length ? own.issues : e.grill?.n ? [e.grill.n] : [];
   const keys = own.keys.length ? own.keys : e.grill?.key ? [e.grill.key] : [];
-  const firstIssue = e.run?.issues.find((x) => x.title)?.title;
+  const firstIssue = keys.length ? undefined : e.run?.issues.find((x) => x.title)?.title;
   const others = [looked.ticket, e.pr?.title, firstIssue, looked.issue].map((x) => (x ? splitTitle(x).summary : ""));
   const cut = own.summary.endsWith("…") ? own.summary.slice(0, -1).trimEnd() : "";
   const summary = (cut && others.find((x) => x.length > cut.length && x.startsWith(cut)))

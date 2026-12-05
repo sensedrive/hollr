@@ -417,7 +417,10 @@ function runningCard(d: Derived, t: PlanTrack, seg: PlanSegment): HTMLElement {
     h(
       "span",
       { class: "sc-run-foot" },
-      h("span", { class: "sc-dim sc-grow" }, `${all.filter((k) => k.status === "merged").length}/${all.length} gemergt`),
+      // the run's own issues, as Läufe & Grills counts them; the story bars above also show children done before it
+      h("span", { class: "sc-dim sc-grow" }, run?.progress.total
+        ? `${run.progress.merged}/${run.progress.total} gemergt`
+        : `${all.filter((k) => k.status === "merged").length}/${all.length} gemergt`),
       ...(waiting ? [] : rolePills(all)),
       waiting && run?.pane && hasHost()
         ? h("button", { class: "btn small primary", "data-act": "answer", "data-server": t.server.id, "data-pane": run.pane }, "Antworten")

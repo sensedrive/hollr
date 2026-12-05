@@ -108,7 +108,8 @@
       return { pct: at >= 0 && stages.length ? at / stages.length : undefined, text: p.total ? t("{m} von {n} gemergt", { m: p.merged, n: p.total }) : "" };
     }
     if (p.total) {
-      const round = r.flow?.pass?.n;
+      // the loop's round, as the board and the run panel count it (a pass is one start of the loop process)
+      const round = r.flow?.iteration?.n;
       return { pct: p.merged / p.total, text: round ? t("Runde {r}", { r: round }) : t("Bauen") };
     }
     return null;

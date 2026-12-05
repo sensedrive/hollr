@@ -26,8 +26,8 @@ final class LaeufeGrillsTests: XCTestCase {
                 progress: LiveRun.Progress(total: 5, merged: 3), issues: issues, pr: pr, flow: flow)
     }
 
-    private func flow(_ id: String, pass: Int? = nil, current: String? = nil) -> LiveRun.Flow {
-        LiveRun.Flow(id: id, file: "f", pass: pass.map { LiveRun.Flow.Pass(n: $0) }, current: current, stages: [])
+    private func flow(_ id: String, round: Int? = nil, current: String? = nil) -> LiveRun.Flow {
+        LiveRun.Flow(id: id, file: "f", iteration: round.map { LiveRun.Flow.Iteration(n: $0) }, current: current, stages: [])
     }
 
     private func liveGrill(status: String = "running") -> LiveGrill {
@@ -137,8 +137,8 @@ final class LaeufeGrillsTests: XCTestCase {
         let list = entries([
             sp("w1", "TENDR-1113", origin: "sandcastle", worktree: true, run: run("flow-7", "worktree")),
             sp("w2", "Grill TENDR-979 · #3278", origin: "grill"),
-        ], live: SandcastleLive(runs: [liveRun(flow: flow("flow-7", pass: 2, current: "sandcastle"))], grills: [liveGrill(status: "waiting")]))
-        XCTAssertEqual(list[0].run?.flow?.pass?.n, 2)
+        ], live: SandcastleLive(runs: [liveRun(flow: flow("flow-7", round: 2, current: "sandcastle"))], grills: [liveGrill(status: "waiting")]))
+        XCTAssertEqual(list[0].run?.flow?.iteration?.n, 2)
         XCTAssertEqual(list[1].grill?.n, 3278)
         XCTAssertEqual(list[1].section, .waiting)
     }
@@ -217,13 +217,22 @@ final class LaeufeGrillsTests: XCTestCase {
         let list = entries([
             sp("w1", "PR 3772 · TENDR-1128", origin: "sandcastle", worktree: true, run: run("r1", "worktree"),
                pr: pr(3772, "open", "TENDR-1128: Allergene im Bestellformular")),
-            sp("w2", "TENDR-1113", origin: "sandcastle", worktree: true, root: "/wt/r2", run: run("r2", "worktree")),
+            sp("w2", "#4 #5", origin: "sandcastle", worktree: true, root: "/wt/r2", run: run("r2", "worktree")),
             sp("w3", "Grill TENDR-979 · #3278", origin: "grill"),
         ], live: SandcastleLive(runs: [liveRun(cwd: "/wt/r2", status: "running", issues: [LiveRun.Issue(n: 4, title: "Touren-Übersicht für Fahrer")])], grills: []))
         XCTAssertEqual(LaeufeGrills.entryTitle(list[0]).summary, "Allergene im Bestellformular")
         XCTAssertEqual(LaeufeGrills.entryTitle(list[1]).summary, "Touren-Übersicht für Fahrer")
         XCTAssertEqual(LaeufeGrills.entryTitle(list[2], issue: "TENDR-979 Abholzeiten je Standort"),
                        EntryTitle(keys: ["TENDR-979"], issues: [3278], summary: "Abholzeiten je Standort"))
+    }
+
+    func testRunNamedByTicketsNeverTakesTheIssueItWorksOn() {
+        let list = entries([
+            sp("w1", "TENDR-1000 TENDR-995 +7", origin: "sandcastle", worktree: true, root: "/wt/r1", run: run("r1", "worktree")),
+        ], live: SandcastleLive(runs: [liveRun(cwd: "/wt/r1", status: "running",
+                                               issues: [LiveRun.Issue(n: 4055, title: "Einrichtung: Schalter (TENDR-996)")])], grills: []))
+        XCTAssertEqual(LaeufeGrills.entryTitle(list[0]).summary, "")
+        XCTAssertEqual(LaeufeGrills.entryTitle(list[0], ticket: "Nachbuchung an der Essenausgabe").summary, "Nachbuchung an der Essenausgabe")
     }
 
     func testCutNameTakesTheWholePrTitle() {

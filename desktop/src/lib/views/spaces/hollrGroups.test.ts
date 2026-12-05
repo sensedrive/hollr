@@ -104,8 +104,8 @@ describe("what the gate adds", () => {
     const [r, g] = hollrEntries("wk", [
       sp({ id: "w1", label: "TENDR-1113", origin: "sandcastle", isWorktree: true, run: run("flow-7", "worktree") }),
       sp({ id: "w2", label: "Grill TENDR-979 · #3278", origin: "grill" }),
-    ], status, { runs: [liveRun({ flow: { id: "flow-7", file: "f", pass: { n: 2 }, current: "sandcastle", stages: [] } })], grills: [liveGrill({ status: "waiting" })] });
-    expect(r!.run?.flow?.pass?.n).toBe(2);
+    ], status, { runs: [liveRun({ flow: { id: "flow-7", file: "f", iteration: { n: 2 }, current: "sandcastle", stages: [] } })], grills: [liveGrill({ status: "waiting" })] });
+    expect(r!.run?.flow?.iteration?.n).toBe(2);
     expect([g!.grill?.n, g!.section]).toEqual([3278, "waiting"]);
   });
 
@@ -113,7 +113,7 @@ describe("what the gate adds", () => {
     const [own, leftover] = hollrEntries("wk", [
       sp({ id: "w1", label: "Sandcastle tendr · PR 3809", origin: "sandcastle", run: run("flow-3809", "session"), root: "/p/tendr", pr: pr(3809, "open") }),
       sp({ id: "w2", label: "Sandcastle tendr · Touren", origin: "sandcastle", root: "/p/tendr" }),
-    ], status, { runs: [liveRun({ cwd: "/p/tendr", status: "running", flow: { id: "flow-412", file: "f", pass: null, current: null, stages: [] } }), liveRun({ cwd: "/p/tendr", flow: { id: "flow-3809", file: "g", pass: null, current: null, stages: [] } })], grills: [] });
+    ], status, { runs: [liveRun({ cwd: "/p/tendr", status: "running", flow: { id: "flow-412", file: "f", iteration: null, current: null, stages: [] } }), liveRun({ cwd: "/p/tendr", flow: { id: "flow-3809", file: "g", iteration: null, current: null, stages: [] } })], grills: [] });
     expect([own!.run?.flow?.id, own!.section]).toEqual(["flow-3809", "review"]);
     expect([leftover!.run, leftover!.section]).toEqual([undefined, "older"]);
   });
@@ -141,12 +141,20 @@ describe("titles", () => {
   test("a name without words takes the PR's title, else the run's issue, else the grill's issue title", () => {
     const [withPr, withIssue, grill] = hollrEntries("wk", [
       sp({ id: "w1", label: "PR 3772 · TENDR-1128", origin: "sandcastle", isWorktree: true, run: run("r1", "worktree"), pr: pr(3772, "open", "TENDR-1128: Allergene im Bestellformular") }),
-      sp({ id: "w2", label: "TENDR-1113", origin: "sandcastle", isWorktree: true, run: run("r2", "worktree"), root: "/wt/r2" }),
+      sp({ id: "w2", label: "#4 #5", origin: "sandcastle", isWorktree: true, run: run("r2", "worktree"), root: "/wt/r2" }),
       sp({ id: "w3", label: "Grill TENDR-979 · #3278", origin: "grill" }),
     ], status, { runs: [liveRun({ cwd: "/wt/r2", status: "running", issues: [{ n: 4, title: "Touren-Übersicht für Fahrer" }] })], grills: [] });
     expect(entryTitle(withPr!).summary).toBe("Allergene im Bestellformular");
     expect(entryTitle(withIssue!).summary).toBe("Touren-Übersicht für Fahrer");
     expect(entryTitle(grill!, { issue: "TENDR-979 Abholzeiten je Standort" })).toEqual({ keys: ["TENDR-979"], issues: [3278], summary: "Abholzeiten je Standort" });
+  });
+
+  test("a run named by its tickets takes its first ticket's summary, never the title of the issue it works on", () => {
+    const [e] = hollrEntries("wk", [
+      sp({ id: "w1", label: "TENDR-1000 TENDR-995 +7", origin: "sandcastle", isWorktree: true, run: run("r1", "worktree"), root: "/wt/r1" }),
+    ], status, { runs: [liveRun({ cwd: "/wt/r1", status: "running", issues: [{ n: 4055, title: "Einrichtung: Schalter „Listen an der Ausgabe anzeigen“ (TENDR-996)" }] })], grills: [] });
+    expect(entryTitle(e!).summary).toBe("");
+    expect(entryTitle(e!, { ticket: "Nachbuchung an der Essenausgabe erlauben" }).summary).toBe("Nachbuchung an der Essenausgabe erlauben");
   });
 
   test("a name cut with „…“ takes the PR's whole title when that is how it goes on", () => {

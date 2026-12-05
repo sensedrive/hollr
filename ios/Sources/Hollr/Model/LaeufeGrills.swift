@@ -39,11 +39,12 @@ struct LiveRun: Decodable, Hashable {
     struct Flow: Decodable, Hashable {
         let id: String
         let file: String
-        let pass: Pass?
+        /// the loop's round (as the board counts it)
+        let iteration: Iteration?
         let current: String?
         let stages: [Stage]
 
-        struct Pass: Decodable, Hashable { let n: Int }
+        struct Iteration: Decodable, Hashable { let n: Int }
         struct Stage: Decodable, Hashable { let stage: String }
     }
 }
@@ -309,13 +310,14 @@ enum LaeufeGrills {
 
     /// What the list shows of an entry: chips (PR, ticket keys, GitHub issues) and one line of what it is about – the
     /// name's own words (a name cut with „…“ the whole title it was cut from), else what was looked up for it
-    /// (`ticket`: its ticket's summary, `issue`: its grill's issue title), the PR's title, the run's first issue.
+    /// (`ticket`: its ticket's summary, `issue`: its grill's issue title), the PR's title, the run's first issue. A run
+    /// named by its tickets never takes an issue's title: the issue the loop works on belongs to any of its tickets.
     static func entryTitle(_ e: HollrEntry, ticket: String? = nil, issue: String? = nil) -> EntryTitle {
         let own = splitTitle(e.name)
         let pr = own.pr ?? e.pr?.n
         let issues = !own.issues.isEmpty ? own.issues : (e.grill?.n).map { $0 != 0 ? [$0] : [] } ?? []
         let keys = !own.keys.isEmpty ? own.keys : (e.grill?.key).map { $0.isEmpty ? [] : [$0] } ?? []
-        let firstIssue = e.run?.issues.first { !($0.title ?? "").isEmpty }?.title
+        let firstIssue = keys.isEmpty ? e.run?.issues.first { !($0.title ?? "").isEmpty }?.title : nil
         let others: [String] = [ticket, e.pr?.title, firstIssue, issue].map { x in
             guard let x, !x.isEmpty else { return "" }
             return splitTitle(x).summary
@@ -422,7 +424,7 @@ enum LaeufeGrills {
         }
         if p.total > 0 {
             var text = String(localized: "Bauen")
-            if let round = r.flow?.pass?.n { text = String(localized: "Runde \(round)") }
+            if let round = r.flow?.iteration?.n { text = String(localized: "Runde \(round)") }
             return Progress(fraction: Double(p.merged) / Double(p.total), text: text)
         }
         return nil
