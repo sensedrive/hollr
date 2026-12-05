@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 124,
+    version: "0.68.3",
+    date: "05.12.2026",
+    items: [
+      { icon: "🏰", text: "Sandcastle-Laufplan: Die Liste einer Maschine springt beim Aktualisieren nicht mehr nach oben; auf dem iPhone teilen sich die Maschinen-Karten die Breite, ein Lauf mit vielen Kindern zeigt einen durchgehenden Balken (Sandcastle 0.7.3)." },
+    ],
+  },
+  {
     build: 123,
     version: "0.68.2",
     date: "05.12.2026",

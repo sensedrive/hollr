@@ -17028,6 +17028,16 @@
           }
         }
       }
+    },
+    "Sandcastle: „+ Bereit“ und „Anhalten“ stehen über der Tab-Leiste statt dahinter; der Laufplan springt beim Aktualisieren nicht mehr nach oben (Sandcastle 0.7.3).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sandcastle: “+ Ready” and “Pause” sit above the tab bar instead of behind it; the run plan no longer jumps to the top when it refreshes (Sandcastle 0.7.3)."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
