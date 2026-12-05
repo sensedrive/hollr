@@ -424,6 +424,9 @@ struct PluginView: View {
     @State private var openError: String?
     @State private var opening = false
     @State private var lastReopen = Date.distantPast
+    @Environment(\.bottomBarTop) private var barTop
+    /// the bottom of the space the page gets (global y)
+    @State private var pageBottom: CGFloat = 0
 
     var body: some View {
         Group {
@@ -434,7 +437,13 @@ struct PluginView: View {
                 }
                 .frame(maxHeight: .infinity)
             } else {
-                WebViewHost(model: model)
+                // the page lays out to its own viewport, its foot („+ Bereit“) at the bottom: whatever of it the tab
+                // bar would cover stays free, so the foot sits above the bar (a list would scroll under it instead)
+                ZStack {
+                    WebViewHost(model: model)
+                        .padding(.bottom, barTop.isFinite ? max(0, pageBottom - barTop) : 0)
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { pageBottom = $0 }
             }
         }
         .themedPage()

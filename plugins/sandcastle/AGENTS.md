@@ -32,7 +32,9 @@ Decided deviations from the drawings, valid for every frame: no „weiter“ tog
 a free track has no footer and a drop starts at once). Stories are linked per pair through the story menu („Mit
 nächster verbinden“) and split with „Trennen“ on the group; the settings have no „Verbundene Stories“ field. „Nach
 dem PR“ is three ladder toggles „Testserver → Testnotiz → Video“ (each one takes the ones before it along; all off =
-nothing) and locks them (dashed) when the project has no test server on that machine.
+nothing) and locks them (dashed) when the project has no test server on that machine. iPhone strip: the cards share
+the row from 116 px on (a long machine name gets room), and a run of more than 16 children draws its mini bar as one
+continuous bar; a strip card and a run card count the run's own issues (the story bars show all children).
 
 | Page | Frame | Status |
 | --- | --- | --- |

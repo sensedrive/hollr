@@ -352,10 +352,11 @@ const BAR_RANK: Readonly<Record<ChildStatus, number>> = { merged: 0, ready: 1, r
 /** Story-Details list order: what is at work on top, merged at the bottom. */
 const LIST_RANK: Readonly<Record<ChildStatus, number>> = { implementer: 0, review: 1, ready: 2, failed: 3, empty: 4, blocked: 5, waiting: 5, unknown: 5, merged: 6 };
 
+/** One segment per child; a mini bar of many children (a strip card is ~100 px wide) runs them together as one bar. */
 function kidBar(kids: readonly ChildInfo[], label: string, mini = false): HTMLElement {
   return h(
     "span",
-    { class: `sc-bar${mini ? " mini" : ""}`, role: "img", "aria-label": label },
+    { class: `sc-bar${mini ? " mini" : ""}${mini && kids.length > 16 ? " dense" : ""}`, role: "img", "aria-label": label },
     ...[...kids].sort((a, b) => BAR_RANK[a.status] - BAR_RANK[b.status]).map((k) => h("span", { class: `seg ${childSegment(k)}` })),
   );
 }
@@ -646,20 +647,31 @@ function renderIntro(show: boolean): void {
   );
 }
 
+/** A rebuilt lane keeps where its list was scrolled to: every poll that changes its run rebuilds it, and a fresh list
+ *  starts at the top. The old list's offset is read before it leaves the page, set here once the new lane is in it. */
+function restoreTop(lane: Element, top: number): void {
+  const q = top ? lane.querySelector(".sc-queue") : null;
+  if (q) q.scrollTop = top;
+}
+
 function renderLanes(d: Derived): void {
   const els: HTMLElement[] = [];
+  const rebuilt: [HTMLElement, number][] = [];
   for (const m of d.plan)
     for (const t of m.tracks) {
       const k = refKey(refOf(t));
       const sig = JSON.stringify([t, m.tracks.length, m.old, m.state, configLine(t.server.id), d.project?.name, Math.floor(Date.now() / 60_000)]);
       let c = columnEls.get(k);
       if (c?.sig !== sig) {
+        const top = c?.el.querySelector(".sc-queue")?.scrollTop ?? 0;
         c = { sig, el: trackEl(d, m, t, false) };
         columnEls.set(k, c);
+        rebuilt.push([c.el, top]);
       }
       els.push(c.el);
     }
   reconcile(lanesEl, els.length ? els : [h("p", { class: "sc-dim sc-pad" }, state.servers.length ? "Kein Rechner hat dieses Projekt ausgecheckt." : "Rechner werden gesucht …")]);
+  for (const [el, top] of rebuilt) restoreTop(el, top);
 }
 
 // ---- phone
@@ -667,16 +679,18 @@ function renderLanes(d: Derived): void {
 function stripCard(d: Derived, t: PlanTrack, m: PlanMachine, on: boolean): HTMLElement {
   const run = t.segments.find((s) => s.started);
   const kids = run ? run.stories.flatMap((s) => kidsOf(d, s, t.run)) : [];
-  const merged = kids.filter((k) => k.status === "merged").length;
+  // the run's own issues, as the run card's foot and Läufe & Grills count them; the bar shows all children
+  const p = t.run?.progress;
+  const count = p?.total ? `${p.merged}/${p.total}` : `${kids.filter((k) => k.status === "merged").length}/${kids.length}`;
   const waiting = t.segments.filter((s) => !s.started).length;
   // waiting: the state alone („wartet auf dich“), the bar shows the progress
-  const sub = run && t.state !== "waiting" ? `${trackLabel(t)} · ${merged}/${kids.length}` : t.state === "paused" && waiting ? `${trackLabel(t)} · ${waiting}` : trackLabel(t);
+  const sub = run && t.state !== "waiting" ? `${trackLabel(t)} · ${count}` : t.state === "paused" && waiting ? `${trackLabel(t)} · ${waiting}` : trackLabel(t);
   return h(
     "button",
     { class: `sc-strip-card${on ? " on" : ""}`, "data-act": "pick", "data-server": t.server.id, "data-track": t.id, "data-column": stripKey(refOf(t)), "data-state": t.state },
     h("span", { class: "sc-lane-row" }, h("span", { class: "sc-dot", "data-state": t.state }), h("b", {}, m.tracks.length > 1 ? `${t.server.label} · ${t.index}` : t.server.label)),
     h("span", { class: "sc-state", "data-state": t.state }, sub),
-    kids.length ? kidBar(kids, `${merged}/${kids.length} gemergt`, true) : h("span", { class: "sc-bar mini" }, h("span", { class: "seg empty" })),
+    kids.length ? kidBar(kids, `${count} gemergt`, true) : h("span", { class: "sc-bar mini" }, h("span", { class: "seg empty" })),
   );
 }
 
@@ -701,7 +715,12 @@ function renderPhone(d: Derived, lists: ReadyLists): void {
       ? h("button", { class: "sc-strip-add", "data-act": "add-track", "data-server": sel.server.id, "aria-label": `Weitere Spur auf ${sel.server.label}` }, icon(ICON.plus, "sc-ico"))
       : h("span"),
   ]);
-  fill(laneHostEl, trackEl(d, m, sel, true));
+  const top = laneHostEl.querySelector(".sc-queue")?.scrollTop ?? 0;
+  const lane = trackEl(d, m, sel, true);
+  fill(laneHostEl, lane);
+  // the same track again: where its list was scrolled to (another track starts at the top)
+  if (laneHostEl.dataset.track === refKey(refOf(sel))) restoreTop(lane, top);
+  laneHostEl.dataset.track = refKey(refOf(sel));
   const foot = footOf(sel);
   fill(
     footEl,

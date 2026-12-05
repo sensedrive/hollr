@@ -1352,17 +1352,22 @@ button.vm-pill-link:hover { text-decoration: underline; }
 .sc-phone { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .sc-strip-cap { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 16px 6px; color: var(--dim); font-size: 12px; }
 .sc-strip { display: flex; gap: 8px; padding: 0 16px 10px; overflow-x: auto; flex: none; border-bottom: 1px solid var(--border); scrollbar-width: none; }
-.sc-strip-card { all: unset; box-sizing: border-box; display: grid; align-content: start; gap: 4px; width: 116px; flex: none; padding: 8px 10px; border: 1px solid var(--border);
-  border-radius: 12px; background: var(--side); cursor: pointer; font-size: 14px; }
+/* the cards share the row (a long machine name gets room), from 116 px on; more tracks than fit scroll sideways */
+.sc-strip-card { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; flex: 1 0 116px;
+  max-width: 200px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--side); cursor: pointer; font-size: 14px; }
 .sc-strip-card .sc-lane-row { min-height: 0; }
-.sc-strip-card > .sc-lane-row > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-strip-card > .sc-lane-row > b { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sc-strip-card.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--side)); }
 .sc-strip-card.drop-target { border-style: dashed; border-color: var(--accent); }
 /* while a story hangs over it the card says where it goes (Recto „iPhone · Ziehen“) */
 .sc-strip-card.drop-target .sc-state { font-size: 0; }
 .sc-strip-card.drop-target .sc-state::after { content: "Hier ablegen"; font-size: 11.5px; font-weight: 600; color: var(--accent); }
 .sc-strip-card .sc-state { font-size: 11.5px; }
-.sc-bar.mini .seg { height: 3px; }
+.sc-bar.mini { overflow: hidden; border-radius: 2px; }
+.sc-bar.mini .seg { height: 3px; min-width: 0; }
+/* many children: one continuous bar in their colours instead of dots running out of the card */
+.sc-bar.dense { gap: 0; }
+.sc-bar.dense .seg { border-radius: 0; }
 .sc-strip-add { all: unset; display: grid; place-items: center; width: 52px; flex: none; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted); cursor: pointer; }
 .sc-phone-lane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sc-lane.phone { width: auto; flex: 1; border: 0; border-radius: 0; background: none; }

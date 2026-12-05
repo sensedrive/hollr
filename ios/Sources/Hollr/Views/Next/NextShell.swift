@@ -23,6 +23,8 @@ struct NextShell: View {
     /// the orb is opening a new chat for the call
     @State private var liveStarting = false
     @State private var liveError: String?
+    /// where the bar starts (global y): a page that lays out to its own viewport keeps clear of it (PluginView)
+    @State private var barTop: CGFloat = .infinity
 
     struct ShownChat: Hashable {
         let tab: NextTab
@@ -36,6 +38,7 @@ struct NextShell: View {
             page(.search) { searchStack }
             page(.more) { moreStack }
         }
+        .environment(\.bottomBarTop, barHidden ? .infinity : barTop)
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         // the keyboard covers the bar: it steps aside instead of riding up on top of the keyboard
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in keyboardUp = true }
@@ -117,6 +120,7 @@ struct NextShell: View {
                 NextTabBar(tab: $tab, inboxCount: waiting, liveOn: liveOn, liveBusy: liveStarting,
                            onReselect: popToRoot, onLive: toggleLive)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
@@ -161,6 +165,16 @@ struct NextShell: View {
             }
             liveStarting = false
         }
+    }
+}
+
+private struct BottomBarTopKey: EnvironmentKey { static let defaultValue: CGFloat = .infinity }
+
+extension EnvironmentValues {
+    /// set by the iPhone shell: the global y where its tab bar starts (`.infinity`: no bar)
+    var bottomBarTop: CGFloat {
+        get { self[BottomBarTopKey.self] }
+        set { self[BottomBarTopKey.self] = newValue }
     }
 }
 
