@@ -138,7 +138,7 @@ import { type GitCleanRequest, gitclean } from "./gitclean";
 import { type ProcsRequest, procs } from "./procs";
 import { type WorktreesRequest, worktrees } from "./worktrees";
 
-export const VERSION = "0.68.0";
+export const VERSION = "0.68.1";
 
 const PANE_RE = /^[\w-]+:[\w-]+$/;
 

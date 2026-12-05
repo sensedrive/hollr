@@ -199,6 +199,8 @@ export default {
     "Runs & Grills calmer: one line per entry, colour only where something waits or runs; Sandcastle entries can no longer be hidden. In the run plan a track is „free“ again after its run.",
   "Optisch nachgebessert: Update-Hinweis, schmale Fenster, Inbox wenn eine Maschine nicht erreichbar ist.":
     "Visual touch-ups: update notice, narrow windows, Inbox when a machine is unreachable.",
+  "Läufe & Grills: Ein Sandcastle-Lauf steht wieder als ein Eintrag da – seine Sitzung erschien bisher zusätzlich als eigener „tendr · läuft“, sobald der Lauf ein paar Minuten nach dem Start seinen Worktree anlegte. Braucht Hollr 0.68.1 auf dem Server.":
+    "Runs & Grills: a Sandcastle run is one entry again – its session also showed up on its own as “tendr · running” once the run set up its worktree a few minutes after the start. Needs Hollr 0.68.1 on the server.",
   "Grills, die ein Agent nach mehreren Tickets benennt („Auto-Grill TENDR-1122 + TENDR-1123 …“), stehen unter Läufe & Grills statt bei deinen Spaces. Braucht Hollr 0.68 auf dem Server.":
     "Grills an agent names after several tickets (“Auto-Grill TENDR-1122 + TENDR-1123 …”) show under Runs & Grills instead of among your spaces. Needs Hollr 0.68 on the server.",
   "iPhone: Aufräumen mit allen Reitern – Worktrees, Docker, Caches (auch Mole), Git, Prozesse und Build-Ordner, wie am Desktop.":

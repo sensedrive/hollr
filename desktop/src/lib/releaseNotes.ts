@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 122,
+    version: "0.68.1",
+    date: "05.12.2026",
+    items: [
+      { icon: "🏰", text: "Läufe & Grills: Ein Sandcastle-Lauf steht wieder als ein Eintrag da – seine Sitzung erschien bisher zusätzlich als eigener „tendr · läuft“, sobald der Lauf ein paar Minuten nach dem Start seinen Worktree anlegte. Braucht Hollr 0.68.1 auf dem Server." },
+    ],
+  },
+  {
     build: 121,
     version: "0.68.0",
     date: "04.12.2026",
