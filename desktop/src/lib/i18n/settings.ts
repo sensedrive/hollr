@@ -199,6 +199,10 @@ export default {
     "Runs & Grills calmer: one line per entry, colour only where something waits or runs; Sandcastle entries can no longer be hidden. In the run plan a track is „free“ again after its run.",
   "Optisch nachgebessert: Update-Hinweis, schmale Fenster, Inbox wenn eine Maschine nicht erreichbar ist.":
     "Visual touch-ups: update notice, narrow windows, Inbox when a machine is unreachable.",
+  "Videos und Audio spielen direkt in der Dateivorschau. Was Hollr nicht selbst zeigen kann, öffnet es mit dem passenden Programm des Systems; oben gibt es dafür „Mit dem System öffnen“. Braucht Hollr 0.68.5 auf dem Server.":
+    "Videos and audio play right in the file preview. What Hollr can't show itself it opens with the system's default app; the header has „Open with the default app“ for that. Needs Hollr 0.68.5 on the server.",
+  "Läufe & Grills: Ein fertiger Grill steht nicht mehr unter „läuft“, ein abgebrochener heißt „abgebrochen“, und ein Grill für mehrere Tickets zeigt alle davon.":
+    "Runs & Grills: a finished grill no longer shows under „running“, an aborted one says „aborted“, and a grill for several tickets shows all of them.",
   "Sandcastle-Versionen: Ist der Umstellungs-PR gemergt und gezogen, steht das Projekt sofort auf dem Bundle statt weiter auf „abgezweigt“. Jede Zelle ohne nächsten Schritt sagt, warum, und „wartet auf PR“ sagt, was als Nächstes kommt (Sandcastle 0.7.5, Hollr 0.68.4 auf dem Server).":
     "Sandcastle versions: once the migration PR is merged and pulled, the project shows on the bundle at once instead of still „forked“. Every cell without a next step says why, and „waiting for PR“ says what comes next (Sandcastle 0.7.5, Hollr 0.68.4 on the server).",
   "Sandcastle-Laufplan: Das Grill-Issue eines Tickets zählt nicht mehr als Kind seiner Story (Sandcastle 0.7.4).":

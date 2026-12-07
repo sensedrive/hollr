@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 126,
+    version: "0.68.5",
+    date: "07.12.2026",
+    items: [
+      { icon: "🎬", text: "Videos und Audio spielen direkt in der Dateivorschau. Was Hollr nicht selbst zeigen kann, öffnet es mit dem passenden Programm des Systems; oben gibt es dafür „Mit dem System öffnen“. Braucht Hollr 0.68.5 auf dem Server." },
+      { icon: "🔥", text: "Läufe & Grills: Ein fertiger Grill steht nicht mehr unter „läuft“, ein abgebrochener heißt „abgebrochen“, und ein Grill für mehrere Tickets zeigt alle davon." },
+    ],
+  },
+  {
     build: 125,
     version: "0.68.4",
     date: "07.12.2026",
