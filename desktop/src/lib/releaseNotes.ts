@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 129,
+    version: "0.68.8",
+    date: "07.12.2026",
+    items: [
+      { icon: "🔗", text: "Recto-Links öffnen auf dem Rechner, auf dem du klickst: Die App schickt sie nicht mehr über die Verbindung zum Server, sondern direkt an Hollr auf diesem Mac, ohne Rückfrage. Braucht Hollr 0.68.7 auf diesem Mac." },
+    ],
+  },
+  {
     build: 128,
     version: "0.68.7",
     date: "07.12.2026",
