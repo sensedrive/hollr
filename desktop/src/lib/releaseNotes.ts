@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 127,
+    version: "0.68.6",
+    date: "07.12.2026",
+    items: [
+      { icon: "🧹", text: "Behoben: Beim Laden der Spaces schrieb die App jedes Mal einen Fehler ins Protokoll, wenn die Seitenleiste schon einmal ein- oder ausgeblendet worden war." },
+    ],
+  },
+  {
     build: 126,
     version: "0.68.5",
     date: "07.12.2026",

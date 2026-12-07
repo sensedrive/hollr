@@ -199,6 +199,8 @@ export default {
     "Runs & Grills calmer: one line per entry, colour only where something waits or runs; Sandcastle entries can no longer be hidden. In the run plan a track is „free“ again after its run.",
   "Optisch nachgebessert: Update-Hinweis, schmale Fenster, Inbox wenn eine Maschine nicht erreichbar ist.":
     "Visual touch-ups: update notice, narrow windows, Inbox when a machine is unreachable.",
+  "Behoben: Beim Laden der Spaces schrieb die App jedes Mal einen Fehler ins Protokoll, wenn die Seitenleiste schon einmal ein- oder ausgeblendet worden war.":
+    "Fixed: loading the spaces wrote an error to the log every time once the sidebar had been shown or hidden.",
   "Videos und Audio spielen direkt in der Dateivorschau. Was Hollr nicht selbst zeigen kann, öffnet es mit dem passenden Programm des Systems; oben gibt es dafür „Mit dem System öffnen“. Braucht Hollr 0.68.5 auf dem Server.":
     "Videos and audio play right in the file preview. What Hollr can't show itself it opens with the system's default app; the header has „Open with the default app“ for that. Needs Hollr 0.68.5 on the server.",
   "Läufe & Grills: Ein fertiger Grill steht nicht mehr unter „läuft“, ein abgebrochener heißt „abgebrochen“, und ein Grill für mehrere Tickets zeigt alle davon.":
