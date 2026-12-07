@@ -47,15 +47,34 @@ export function cellState(p: Project | undefined, m: MachineVersions): CellState
   return newer(m.latest, m.installed) ? "update" : "ok";
 }
 
+/**
+ * What a range admits, in words: „^1.1“ → „ab 1.1.0, unter 2.0.0“ (npm semantics for ^ and ~); null for anything
+ * else, which then stands for itself.
+ */
+export function rangeMeaning(range: string): string | null {
+  const m = range.trim().match(/^([\^~])(\d+)(?:\.(\d+))?(?:\.(\d+))?$/);
+  if (!m) return null;
+  const [, op, a, b = "0", c] = m;
+  const [major, minor, patch] = [Number(a), Number(b), Number(c ?? 0)];
+  const below =
+    op === "^" && major === 0 && minor === 0 && c !== undefined
+      ? `0.0.${patch + 1}`
+      : op === "~" || major === 0
+        ? `${major}.${minor + 1}.0`
+        : `${major + 1}.0.0`;
+  return `ab ${major}.${minor}.${patch}, unter ${below}`;
+}
+
+/** A bundle cell names the version that runs; the project's range is its requirement (`rangeMeaning`, the tooltip). */
 export function cellLabel(s: CellState, p: Project | undefined, m: MachineVersions): string {
   const range = p?.lulWorkr?.required ?? "";
   switch (s) {
     case "ok":
-      return range || "passt";
+      return m.installed ?? (range || "passt");
     case "update":
-      return `${range} · neu ${m.latest}`;
+      return `${m.installed ?? range} · neu ${m.latest}`;
     case "unmet":
-      return `${range} · hat ${m.installed ?? "keins"}`;
+      return `hat ${m.installed ?? "keins"} · verlangt ${range}`;
     case "forked":
       return "abgezweigt";
     case "none":

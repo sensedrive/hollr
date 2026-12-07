@@ -24,6 +24,7 @@ import {
   type MachineVersions,
   machineState,
   newer,
+  rangeMeaning,
   summary,
   type VersionRow,
   versionRows,
@@ -64,8 +65,8 @@ const MACHINE_LABEL: Record<MachineState, string> = {
 };
 
 const LEGEND: [CellState, string, string][] = [
-  ["ok", "passt", "erfüllt den Bereich des Projekts"],
-  ["update", "Update", "passt, eine neuere Version ist da"],
+  ["ok", "Version", "die installierte Version; sie erfüllt den Bereich des Projekts (^1.1 = ab 1.1.0, unter 2.0.0)"],
+  ["update", "Update", "erfüllt den Bereich, eine neuere Version ist da"],
   ["unmet", "nicht erfüllt", "Bereich nicht erfüllt – Rechner aktualisieren"],
   ["forked", "abgezweigt", "eigene Schleife, noch nicht auf dem Bundle"],
   ["none", "ohne Bereich", "kein lulWorkr in .lul-workr.json"],
@@ -312,12 +313,16 @@ function cell(r: VersionRow, l: Lane, i: number, p: Project | undefined, step: C
   const s = l.cells[i] ?? "unknown";
   const next = step ? stepCell(r.name, l.m.server, r.slug, step, p?.root) : null;
   if (next && step) return h("div", { class: "vm-cell", "data-state": s, "data-step": step.kind }, h("span", { class: "vm-cell-name" }, r.name), next);
+  const range = p?.lulWorkr?.required ?? "";
+  const meaning = range ? rangeMeaning(range) : null;
   const title =
     s === "forked"
       ? "Eigene Schleife – umstellen mit lul-workr project migrate"
       : s === "unknown"
         ? (l.m.error ?? "Hollr auf diesem Rechner kennt den lulWorkr-Bereich nicht (zu alt)")
-        : undefined;
+        : (s === "ok" || s === "update" || s === "unmet") && range
+          ? `Installiert: lul-workr ${l.m.installed ?? "keins"} · das Projekt verlangt ${range}${meaning ? ` (${meaning})` : ""}`
+          : undefined;
   const badge = pill(s, cellLabel(s, p, l.m), CELL_ICON[s], title);
   return h(
     "div",
@@ -337,6 +342,7 @@ function forkedHint(slug: string): string {
 }
 
 function projectRow(r: VersionRow): HTMLElement {
+  const meaning = r.range ? rangeMeaning(r.range) : null;
   return h(
     "div",
     { class: "vm-prow" },
@@ -344,7 +350,12 @@ function projectRow(r: VersionRow): HTMLElement {
     r.mode === "forked"
       ? h("span", { class: "vm-prow-hint" }, forkedHint(r.slug))
       : r.mode === "bundle"
-        ? h("span", { class: "vm-prow-hint" }, "Bundle · ", h("code", {}, r.range ?? ""))
+        ? h(
+            "span",
+            { class: "vm-prow-hint", title: meaning ? `lul-workr ${meaning}` : undefined },
+            "Bundle · verlangt ",
+            h("code", {}, r.range ?? ""),
+          )
         : r.mode === "none"
           ? h("span", { class: "vm-prow-hint" }, "ohne Schleife, ohne Bereich")
           : null,

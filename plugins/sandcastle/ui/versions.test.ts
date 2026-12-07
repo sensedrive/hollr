@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { LulWorkrFacts, Project, Server } from "./types";
-import { cellLabel, cellState, type MachineVersions, newer, summary, versionRows } from "./versions";
+import { cellLabel, cellState, type MachineVersions, newer, rangeMeaning, summary, versionRows } from "./versions";
 
 const server = (id: string, online = true): Server => ({ id, label: id, self: id === "mac", online });
 const project = (slug: string, lulWorkr?: Partial<LulWorkrFacts>): Project =>
@@ -21,15 +21,24 @@ const bundle = (satisfied: boolean | null, required = "^1.1") => project("ll/ili
 describe("version cells", () => {
   test("bundle: passt, Update verfügbar, Bereich nicht erfüllt", () => {
     expect(cellState(bundle(true), machine())).toBe("ok");
-    expect(cellLabel("ok", bundle(true), machine())).toBe("^1.1");
+    expect(cellLabel("ok", bundle(true), machine())).toBe("1.1.0");
     const newer12 = machine({ latest: "1.2.0" });
     expect(cellState(bundle(true), newer12)).toBe("update");
-    expect(cellLabel("update", bundle(true), newer12)).toBe("^1.1 · neu 1.2.0");
+    expect(cellLabel("update", bundle(true), newer12)).toBe("1.1.0 · neu 1.2.0");
     // not satisfied wins over a newer release
     expect(cellState(bundle(false, "^1.2"), newer12)).toBe("unmet");
-    expect(cellLabel("unmet", bundle(false, "^1.2"), newer12)).toBe("^1.2 · hat 1.1.0");
+    expect(cellLabel("unmet", bundle(false, "^1.2"), newer12)).toBe("hat 1.1.0 · verlangt ^1.2");
     // latest unknown: no update hint
     expect(cellState(bundle(true), machine({ latest: undefined }))).toBe("ok");
+  });
+
+  test("rangeMeaning: caret and tilde in words, anything else stands for itself", () => {
+    expect(rangeMeaning("^1.1")).toBe("ab 1.1.0, unter 2.0.0");
+    expect(rangeMeaning("^1.1.6")).toBe("ab 1.1.6, unter 2.0.0");
+    expect(rangeMeaning("^0.4")).toBe("ab 0.4.0, unter 0.5.0");
+    expect(rangeMeaning("^0.0.3")).toBe("ab 0.0.3, unter 0.0.4");
+    expect(rangeMeaning("~1.1")).toBe("ab 1.1.0, unter 1.2.0");
+    expect(rangeMeaning(">=1.1 <2")).toBeNull();
   });
 
   test("forked, not checked out, offline, no answer, older hollr", () => {
