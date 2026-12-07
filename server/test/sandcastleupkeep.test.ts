@@ -276,6 +276,8 @@ describe("gate ops", () => {
   });
 
   test("upkeep-pull: refuses a dirty checkout or another branch, fast-forwards a clean main", async () => {
+    // still forked: no image to build
+    await expect(call({ op: "upkeep-image", slug: SLUG })).rejects.toThrow("nicht auf dem Bundle");
     // the PR „merged“: origin/main gets the branch
     git(origin, "update-ref", "refs/heads/main", MIGRATE_BRANCH);
     writeFileSync(join(shop, ".lul-workr.json"), config({ note: "local" }));
@@ -287,12 +289,14 @@ describe("gate ops", () => {
     await call({ op: "upkeep-pull", slug: SLUG });
     expect((await settle("pull")).exit).toBe(0);
     expect(readFileSync(join(shop, ".lul-workr.json"), "utf8")).toContain("lulWorkr");
+    // the pulled bundle counts at once, without a rescan of the projects: the image can be built now
+    expect(await call({ op: "upkeep-image", slug: SLUG })).toMatchObject({ job: expect.anything() });
+    await settle("image");
   });
 
   test("steps only run on a checkout this machine knows", async () => {
     await expect(call({ op: "upkeep-migrate", slug: "acme/other" })).rejects.toThrow(
       "nicht ausgecheckt",
     );
-    await expect(call({ op: "upkeep-image", slug: SLUG })).rejects.toThrow("nicht auf dem Bundle");
   });
 });
