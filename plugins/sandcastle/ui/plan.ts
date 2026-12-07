@@ -106,9 +106,12 @@ export function planMachines(input: PlanInput): PlanMachine[] {
   const keyOf = storyKeyOf(input);
   const members = new Map<string, number[]>();
   for (const t of input.tickets) members.set(t.key, t.family.children.map((c) => c.n));
+  // a ticket with a family has its children there: its grill and spec issues carry the key too, but are no children
+  // (a closed grill issue showed as a merged child of a run that had merged nothing)
+  const families = new Set(members.keys());
   for (const i of input.issues.values()) {
     const key = keyOf(i.number);
-    if (key === `#${i.number}`) continue;
+    if (key === `#${i.number}` || families.has(key)) continue;
     const list = members.get(key) ?? [];
     if (!list.includes(i.number)) members.set(key, [...list, i.number]);
   }

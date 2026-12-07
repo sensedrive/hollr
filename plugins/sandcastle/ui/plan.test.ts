@@ -138,6 +138,14 @@ describe("planMachines", () => {
     ]);
     expect(fileSegments(m?.tracks[0]?.segments ?? [])).toEqual([[441]]);
   });
+
+  test("a ticket's grill issue carries its key but is no child: a run that merged nothing shows no merged child", () => {
+    const withGrill = new Map(issues);
+    withGrill.set(3282, { ...issue(3282, "closed"), jira: "T-413" });
+    const [m] = planMachines(input({ issues: withGrill, statuses: new Map([["workr", statusOf([run([ri(431, "building"), ri(432, "queued")], "1")])]]), queues: new Map([["workr", q([track("1", [[431, 432]])])]]) }));
+    const story = m?.tracks[0]?.segments[0]?.stories[0];
+    expect([story?.key, story?.children, story?.merged]).toEqual(["T-413", [431, 432], 0]);
+  });
 });
 
 describe("edits", () => {
