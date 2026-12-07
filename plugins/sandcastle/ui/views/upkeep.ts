@@ -1051,6 +1051,10 @@ export function stepCell(
           `wartet auf PR #${step.pr.number}`,
         ),
         null,
+        step.pr.state === "draft"
+          ? "Entwurf · auf GitHub freigeben und mergen, danach hier Pull"
+          : "auf GitHub mergen · danach hier Pull",
+        "Der PR stellt das Projekt für alle Rechner um. Nach dem Merge zeigt jede Zelle „Pull“ (git pull --ff-only).",
       );
     case "pull":
       return parts(

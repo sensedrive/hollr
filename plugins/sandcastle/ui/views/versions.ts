@@ -216,7 +216,8 @@ interface Lane {
   cells: CellState[];
 }
 
-function laneHead(l: Lane): HTMLElement {
+/** `stepsError`: why the machine offers no steps at all (an older Hollr without the upkeep ops, no answer) */
+function laneHead(l: Lane, stepsError?: string): HTMLElement {
   const s = l.m.server;
   const host = state.statuses.get(s.id)?.machine.host;
   // why the newest release is unknown (gh missing, an older Hollr without gate `tools` for plugins …)
@@ -246,6 +247,7 @@ function laneHead(l: Lane): HTMLElement {
       h("span", { class: "vm-lane-state" }, MACHINE_LABEL[l.state]),
     ),
     h("span", { class: "vm-version", title: unknownLatest }, ...version),
+    stepsError ? h("span", { class: "vm-step-sub vm-lane-note", title: stepsError }, `Keine Schritte: ${stepsError}`) : null,
   );
 }
 
@@ -305,7 +307,8 @@ function laneFoot(l: Lane): HTMLElement | null {
   }
 }
 
-function cell(r: VersionRow, l: Lane, i: number, p: Project | undefined, step: CellStep | undefined): HTMLElement {
+/** `why`: the project's own reason there is no step to offer (it didn't answer, its PR state is loading) */
+function cell(r: VersionRow, l: Lane, i: number, p: Project | undefined, step: CellStep | undefined, why: string | null): HTMLElement {
   const s = l.cells[i] ?? "unknown";
   const next = step ? stepCell(r.name, l.m.server, r.slug, step, p?.root) : null;
   if (next && step) return h("div", { class: "vm-cell", "data-state": s, "data-step": step.kind }, h("span", { class: "vm-cell-name" }, r.name), next);
@@ -315,14 +318,22 @@ function cell(r: VersionRow, l: Lane, i: number, p: Project | undefined, step: C
       : s === "unknown"
         ? (l.m.error ?? "Hollr auf diesem Rechner kennt den lulWorkr-Bereich nicht (zu alt)")
         : undefined;
-  return h("div", { class: "vm-cell", "data-state": s }, h("span", { class: "vm-cell-name" }, r.name), pill(s, cellLabel(s, p, l.m), CELL_ICON[s], title));
+  const badge = pill(s, cellLabel(s, p, l.m), CELL_ICON[s], title);
+  return h(
+    "div",
+    { class: "vm-cell", "data-state": s, "data-step": why ? "unknown" : undefined },
+    h("span", { class: "vm-cell-name" }, r.name),
+    why
+      ? h("div", { class: "vm-step-cell" }, h("span", { class: "vm-step-line" }, badge), h("span", { class: "vm-step-sub", title: why }, why))
+      : badge,
+  );
 }
 
-/** „PR #57 offen“ once the migration PR exists, else „abgezweigt · noch kein PR“. */
+/** „PR #57 offen“ once the migration PR exists, „PR #57 gemergt · Pull ausstehend“ until every checkout pulled it. */
 function forkedHint(slug: string): string {
   const pr = migratePull(slug);
   if (!pr || "error" in pr || pr.state === "closed") return "abgezweigt · noch kein PR";
-  return pr.state === "merged" ? `PR #${pr.number} gemergt` : `PR #${pr.number} offen`;
+  return pr.state === "merged" ? `PR #${pr.number} gemergt · Pull ausstehend` : `PR #${pr.number} offen`;
 }
 
 function projectRow(r: VersionRow): HTMLElement {
@@ -447,10 +458,12 @@ export function renderVersions(): void {
     ),
     ...lanes.map((l) => {
       const blank = l.state === "offline" || l.state === "silent";
+      const um = up.machines.find((m) => m.server.id === l.m.server.id);
+      const steps = up.steps.get(l.m.server.id);
       return h(
         "section",
         { class: "vm-lane", "data-state": l.state, "aria-label": `Rechner ${l.m.server.label}` },
-        laneHead(l),
+        laneHead(l, blank ? undefined : um?.error),
         ...(blank
           ? [
               h(
@@ -459,7 +472,12 @@ export function renderVersions(): void {
                 l.state === "offline" ? "Offline – der Stand kommt, sobald der Rechner wieder da ist." : `${l.m.error} – die Spalte zeigt keinen Stand.`,
               ),
             ]
-          : rows.map((r, i) => cell(r, l, i, projectOn(l.m.server.id, r.slug), up.steps.get(l.m.server.id)?.get(r.slug.toLowerCase())))),
+          : rows.map((r, i) => {
+              const step = steps?.get(r.slug.toLowerCase());
+              // a machine-wide reason shows once in the head; a project's own reason under its cell
+              const why = step?.kind === "unknown" && um?.projects ? step.reason : null;
+              return cell(r, l, i, projectOn(l.m.server.id, r.slug), step, why);
+            })),
         laneFoot(l),
       );
     }),

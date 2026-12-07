@@ -325,6 +325,27 @@ describe("projects", () => {
       queueSupported: false,
     });
     expect((await status()) as unknown).toMatchObject({ machine: { lulWorkr: "1.1.0" } });
+    // a merged migration arrives with a pull, not with a rescan: the next read already sees the bundle
+    const other = join(root, "code", "other");
+    const cfg = readFileSync(join(other, ".lul-workr.json"), "utf8");
+    rmSync(join(other, ".sandcastle", "main.mts"));
+    writeFileSync(
+      join(other, ".lul-workr.json"),
+      JSON.stringify({ ...JSON.parse(cfg), lulWorkr: "^1.1", configVersion: 1 }),
+    );
+    try {
+      expect((await facts("1.1.0"))["acme/other"]).toEqual({
+        required: "^1.1",
+        configVersion: 1,
+        mode: "bundle",
+        satisfied: true,
+        queueSupported: true,
+      });
+    } finally {
+      writeFileSync(join(other, ".lul-workr.json"), cfg);
+      writeFileSync(join(other, ".sandcastle", "main.mts"), "// own loop\n");
+    }
+    expect((await facts("1.1.0"))["acme/other"]).toMatchObject({ mode: "forked", required: null });
   });
 
   test("a bundle project starts with the same skill line, but only within its range", async () => {

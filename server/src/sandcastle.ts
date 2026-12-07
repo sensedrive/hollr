@@ -631,9 +631,12 @@ export function commitHooksAt(root: string, gitCommonDir: string): boolean {
 }
 
 /** A project's test-server and hook facts as the files say now. */
-function localFacts(p: Project): Pick<Project, "testServer" | "commitHooks"> {
+function localFacts(
+  p: Project,
+  cfg: Config = readConfig(p.root),
+): Pick<Project, "testServer" | "commitHooks"> {
   return {
-    testServer: testServerOf(readConfig(p.root), p.root),
+    testServer: testServerOf(cfg, p.root),
     commitHooks: commitHooksAt(p.root, p.gitCommonDir),
   };
 }
@@ -738,13 +741,18 @@ async function projectAt(dir: string): Promise<Project | undefined> {
 
 /**
  * The cached projects against this machine as it is now: the installed lul-workr (it changes faster than the
- * cache) and the test-server and hook facts (file reads).
+ * cache), the loop's mode and range (a merged migration arrives with a pull, not with a rescan) and the test-server
+ * and hook facts (file reads).
  */
 function withInstalled(cache: ProjectCache, installed: string | null): ProjectCache {
   for (const p of cache.projects) {
+    const cfg = readConfig(p.root);
+    p.lulWorkr.mode = lulWorkrMode(p.root, cfg);
+    p.lulWorkr.required = str(cfg.lulWorkr) ?? null;
+    p.lulWorkr.configVersion = typeof cfg.configVersion === "number" ? cfg.configVersion : null;
     p.lulWorkr.satisfied = rangeSatisfied(p.lulWorkr.required, installed);
     if (p.lulWorkr.mode === "bundle" && !p.error) p.queueSupported = p.lulWorkr.satisfied === true;
-    Object.assign(p, localFacts(p));
+    Object.assign(p, localFacts(p, cfg));
   }
   return cache;
 }
@@ -2385,7 +2393,7 @@ async function planRun(
       `lul-workr ${installed ?? "(nicht installiert)"} erfüllt den Bereich „${required}“ von ${project.name} nicht – unter Versionen aktualisieren.`,
     );
   // what the dialog showed, measured again: no test server without the deploy scripts, hooks for the skill line
-  const facts = localFacts(project);
+  const facts = localFacts(project, cfgFile);
   if (!facts.testServer.ok && cfg.test !== "none")
     throw new Error(facts.testServer.reason ?? "Für dieses Projekt gibt es keinen Testserver.");
   if (segment) {
