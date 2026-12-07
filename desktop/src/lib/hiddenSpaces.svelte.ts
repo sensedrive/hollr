@@ -8,7 +8,8 @@ import { t } from "./i18n";
 import { app, refreshSpaces, type PaneRef } from "./store.svelte";
 import type { FullSpace } from "./views/spaces/spaces";
 
-/** where this app kept hidden spaces before they moved to the server (serverId|workspaceId) */
+/** where this app kept hidden spaces before they moved to the server (serverId|workspaceId). The sidebar's own
+ *  shown/hidden toggle (Shell.svelte) took over the same key later and stores "0"/"1" there: only a list is legacy. */
 const LEGACY = "hollr.sidebar.hidden";
 
 const spacesOf = (server: string) => (app.spaces[server] ?? []) as FullSpace[];
@@ -72,13 +73,16 @@ class HiddenSpaces {
 
   /** Moves what this app hid on its own (before 0.47) to the server, once its spaces are loaded. */
   async migrate(server: string) {
-    let legacy: string[];
+    let legacy: unknown;
     try {
       legacy = JSON.parse(localStorage.getItem(LEGACY) ?? "[]");
     } catch {
-      legacy = [];
+      return;
     }
-    const mine = legacy.filter((key) => key.startsWith(`${server}|`));
+    // "0"/"1" is the sidebar toggle's – not ours to read or remove
+    if (!Array.isArray(legacy)) return;
+    const keys = legacy.filter((key): key is string => typeof key === "string");
+    const mine = keys.filter((key) => key.startsWith(`${server}|`));
     if (!mine.length) return;
     const ids = new Set(spacesOf(server).map((s) => s.id));
     for (const key of mine) {
@@ -91,7 +95,7 @@ class HiddenSpaces {
         }
       }
     }
-    const rest = legacy.filter((key) => !mine.includes(key));
+    const rest = keys.filter((key) => !mine.includes(key));
     try {
       if (rest.length) localStorage.setItem(LEGACY, JSON.stringify(rest));
       else localStorage.removeItem(LEGACY);
