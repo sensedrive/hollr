@@ -15,6 +15,7 @@ import { usageLimits } from "./spaces";
 import { paneTimeline } from "./claudelog";
 import { prune, UsageRecorder } from "./usagehistory";
 import { autopilot } from "./sandcastle";
+import { serveRectoLinks } from "./recto";
 
 interface Seen {
   status: string;
@@ -200,6 +201,8 @@ export async function runWatch(): Promise<number> {
   let nextAutopilot = 0;
   const autopiloting = { on: false };
   prune();
+  // Recto links (http://127.0.0.1:47811/recto/…) open the design on this machine
+  const rectoLinks = serveRectoLinks((msg) => log("watch", msg));
   let stopping = false;
   for (const sig of ["SIGTERM", "SIGINT"] as const)
     process.on(sig, () => {
@@ -269,6 +272,7 @@ export async function runWatch(): Promise<number> {
     await Bun.sleep(POLL_MS);
   }
   recorder.flush();
+  rectoLinks?.stop();
   return 0;
 }
 

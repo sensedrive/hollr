@@ -29,6 +29,10 @@
 - **On-device dictation** (iPhone) with Parakeet, Whisper or Apple – multilingual, with your technical vocabulary.
 - **Server tools.** Server info (load, processes, setup checks), install/update herdr, omp, Claude Code, Codex and Hollr from the app,
   a browser that opens `localhost:3000` on the server through the SSH connection.
+- **Recto links.** `hollr recto link <file> [node]` writes a link to a Recto design that names the GitHub repo
+  and the file in it, never a local path: `http://127.0.0.1:47811/recto/<owner>/<repo>/<path>?node=<id>`. Clicked on any Mac whose
+  Hollr knows the repo (a checkout with `.lul-workr.json`), the watcher opens Recto there, in that machine's checkout, at that frame and node. `hollr recto [path]`
+  opens a project or file from the terminal; the installer adds `recto` as a short form.
 
 German and English, light and dark themes, Face ID lock, zen mode.
 

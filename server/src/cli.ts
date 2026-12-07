@@ -131,6 +131,7 @@ import {
 } from "./plugins";
 import { usageHistory } from "./usagehistory";
 import { runWatch } from "./watch";
+import { rectoCli } from "./recto";
 import { type ArtifactsRequest, artifacts } from "./artifacts";
 import { type CachesRequest, cachesGate } from "./caches";
 import { type DockerRequest, dockerGate } from "./docker";
@@ -1398,6 +1399,8 @@ async function main(argv: string[]): Promise<number> {
       process.stdout.write(res.stdout.toString() || "(noch keine Logs)\n");
       return 0;
     }
+    case "recto":
+      return rectoCli(args);
     case "plugin":
       return pluginCmd(args);
     case "session":
@@ -1426,7 +1429,8 @@ async function main(argv: string[]): Promise<number> {
   hollr push [status|test]                                      Push prüfen
   hollr watch                                                   Wächter (läuft als systemd-Dienst)
   hollr plugin link|unlink|list|stop|update …                   Plugins verwalten
-  hollr session new --kind K --cwd D --label L [--prompt T]     neue Agent-Sitzung in herdr`);
+  hollr session new --kind K --cwd D --label L [--prompt T]     neue Agent-Sitzung in herdr
+  hollr recto [pfad|link] · link · bild · check · fenster       Recto öffnen, Links schreiben (hollr recto help)`);
       return cmd === "help" || cmd === "--help" ? 0 : 2;
   }
 }

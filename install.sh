@@ -135,6 +135,12 @@ else
   install -m 755 "$TMP/hollr" "$BIN_DIR/.hollr.new" && mv -f "$BIN_DIR/.hollr.new" "$BIN_DIR/hollr"
   ok "hollr $("$BIN_DIR/hollr" version) → $BIN_DIR/hollr"
 fi
+# `recto` is `hollr recto` (open designs, write Recto links) – only where no other `recto` lives; our own shim is renewed
+RECTO_SHIM="$BIN_DIR/recto"
+if [ ! -e "$RECTO_SHIM" ] || grep -q 'hollr-recto-shim' "$RECTO_SHIM" 2>/dev/null; then
+  printf '#!/bin/sh\n# hollr-recto-shim: installed by hollr, `recto` is `hollr recto`\nexec "%s/hollr" recto "$@"\n' "$BIN_DIR" >"$RECTO_SHIM" &&
+    chmod +x "$RECTO_SHIM" && ok "recto → hollr recto"
+fi
 
 # ---------------------------------------------------------------- herdr plugin
 bold "5/5 herdr-Plugin"
