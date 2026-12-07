@@ -367,7 +367,8 @@ export async function rectoLinkResponse(req: Request, deps: LinkDeps = {}): Prom
   const mode = req.headers.get("sec-fetch-mode");
   if (mode !== null && mode !== "navigate")
     return new Response("Recto öffnet sich nur über einen angeklickten Link.", { status: 403 });
-  const where = `<p><code>${esc(link.slug)}/${esc(link.path)}${link.node ? `#${esc(link.node)}` : ""}</code></p>`;
+  // which machine answers: a link that went through an app's tunnel lands on the server, not on the computer clicked on
+  const where = `<p><code>${esc(link.slug)}/${esc(link.path)}${link.node ? `#${esc(link.node)}` : ""}</code> · auf ${esc(hostname())}</p>`;
   try {
     const target = await resolveRectoLink(link, deps.find);
     const opened = await openInRecto({ ...target, node: link.node }, deps.call);
@@ -383,13 +384,13 @@ export async function rectoLinkResponse(req: Request, deps: LinkDeps = {}): Prom
       : "";
     return page(
       409,
-      "Recto hat nicht geöffnet",
+      `Recto auf ${hostname()} hat nicht geöffnet`,
       `${where}<p>${esc(refusalText(opened))}</p>${opened.result === "noFreeWindow" ? list : ""}<p>Danach den Link noch einmal anklicken.</p>`,
     );
   } catch (err) {
     return page(
       404,
-      "Nicht gefunden",
+      `Nicht gefunden auf ${hostname()}`,
       `${where}<p>${esc(err instanceof Error ? err.message : String(err))}</p>`,
     );
   }
