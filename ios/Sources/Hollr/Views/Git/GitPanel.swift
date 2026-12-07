@@ -1,4 +1,5 @@
 import PDFKit
+import QuickLook
 import SwiftUI
 import UIKit
 
@@ -109,7 +110,8 @@ struct FilesTab: View {
     }
 }
 
-/// File content with line numbers and syntax colors (Markdown, HTML and PDF rendered).
+/// File content with line numbers and syntax colors (Markdown, HTML, PDF and images rendered, video and audio played);
+/// anything else is fetched whole and handed to the system.
 struct FileViewer: View {
     let server: Server
     let space: Space
@@ -118,16 +120,41 @@ struct FileViewer: View {
     @State private var error: String?
     @State private var rendered = true
     @State private var pdf: PDFDocument?
-    /// the PDF as a temporary file for „Öffnen in …“
-    @State private var pdfFile: URL?
     @State private var pdfMissing: PDFUnavailable?
+    @State private var image: UIImage?
+    /// a file shown by fetching it whole: played (video, audio) or handed to the system
+    @State private var whole: FilePreview?
+    /// the fetch running; a new one (retry, „Öffnen in …“) cancels it, so does leaving the view
+    @State private var job: FetchJob?
+    /// bytes fetched of the running job, and of how many
+    @State private var fetched: Int?
+    @State private var fetchTotal = 0
+    @State private var fetchError: String?
+    /// the whole file in the cache, once it's here
+    @State private var local: URL?
+    @State private var playFailed = false
+    @State private var quickLook: URL?
     @AppStorage("diff.wrap") private var wrap = false
     @AppStorage("preview.html") private var htmlMode: HTMLMode = .preview
+
+    private struct FetchJob: Equatable {
+        /// show: the body plays it or opens it with the system; open: the toolbar's „Öffnen in …“
+        enum Purpose { case show, open }
+        let purpose: Purpose
+        var id = UUID()
+    }
 
     var body: some View {
         Group {
             if let pdf {
                 PDFPreview(document: pdf)
+            } else if let image {
+                ScrollView {
+                    Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: image.size.width)
+                        .padding(Gap.l).frame(maxWidth: .infinity)
+                }
+            } else if let whole {
+                wholeBody(whole)
             } else if let content {
                 if kind == .pdf {
                     PDFUnavailableView(reason: pdfMissing ?? .oldServer, size: content.size)
@@ -151,13 +178,29 @@ struct FileViewer: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .top, spacing: 0) {
-            if kind == .html, let content, !content.binary {
-                Segmented(label: String(localized: "Ansicht"),
-                          options: HTMLMode.allCases.map { (value: $0, title: $0.title) },
-                          selection: $htmlMode)
+            VStack(spacing: 0) {
+                if kind == .html, let content, !content.binary {
+                    Segmented(label: String(localized: "Ansicht"),
+                              options: HTMLMode.allCases.map { (value: $0, title: $0.title) },
+                              selection: $htmlMode)
+                        .padding(.horizontal, Gap.l).padding(.vertical, Gap.s)
+                        .frame(maxWidth: .infinity)
+                        .background(Theme.bg)
+                }
+                // „Öffnen in …“ over a file the body shows itself: its progress and failure stay up here
+                if whole == nil, let fetched {
+                    ProgressView(value: Double(fetched), total: Double(max(fetchTotal, 1))).tint(Theme.accent).frame(height: 2)
+                }
+                if whole == nil, let fetchError {
+                    HStack(spacing: Gap.s) {
+                        Label(fetchError, icon: .alert).font(Typo.note).foregroundStyle(Theme.warn)
+                        Spacer()
+                        Button(String(localized: "Erneut versuchen")) { job = FetchJob(purpose: .open) }
+                            .buttonStyle(.hollr(small: true))
+                    }
                     .padding(.horizontal, Gap.l).padding(.vertical, Gap.s)
-                    .frame(maxWidth: .infinity)
-                    .background(Theme.bg)
+                    .background(Theme.warn.opacity(0.12))
+                }
             }
         }
         .background(Theme.bg)
@@ -166,25 +209,73 @@ struct FileViewer: View {
         .toolbar {
             if isMarkdown {
                 Button(rendered ? "Quelltext" : "Vorschau") { rendered.toggle() }
-            } else if let pdfFile {
-                ShareLink(item: pdfFile) { Image(systemName: "square.and.arrow.up") }
-                    .accessibilityLabel("Öffnen in …")
-            } else if kind == nil || (kind == .html && htmlMode == .source) {
+            } else if whole == nil && image == nil && (kind == nil || (kind == .html && htmlMode == .source)) {
                 Button { wrap.toggle() } label: { Image(systemName: wrap ? "text.justify.left" : "arrow.turn.down.left") }
                     .accessibilityLabel(wrap ? "Nicht umbrechen" : "Zeilen umbrechen")
             }
+            openButton
         }
+        .quickLookPreview($quickLook)
         .task { await load() }
+        .task(id: job) {
+            if let job { await run(job) }
+        }
+    }
+
+    /// Every file goes to the system from here: on the Mac to its default app; on iPhone and iPad the share sheet once
+    /// the file is here, before that it's fetched and shown in QuickLook (its share button offers the same).
+    @ViewBuilder private var openButton: some View {
+        #if targetEnvironment(macCatalyst)
+        Button { job = FetchJob(purpose: .open) } label: { Image(systemName: "arrow.up.forward.app") }
+            .accessibilityLabel("Mit dem System öffnen")
+            .disabled(fetched != nil)
+        #else
+        if let local {
+            ShareLink(item: local) { Image(systemName: "square.and.arrow.up") }
+                .accessibilityLabel("Öffnen in …")
+        } else {
+            Button { job = FetchJob(purpose: .open) } label: { Image(systemName: "square.and.arrow.up") }
+                .accessibilityLabel("Öffnen in …")
+                .disabled(fetched != nil)
+        }
+        #endif
+    }
+
+    @ViewBuilder private func wholeBody(_ file: FilePreview) -> some View {
+        let media = FileFetch.isMedia(file)
+        if let fetchError {
+            EmptyState(icon: .alert, title: String(localized: "Laden fehlgeschlagen"), text: fetchError) {
+                Button(String(localized: "Erneut versuchen")) { job = FetchJob(purpose: .show) }
+                    .buttonStyle(.hollr(.primary, small: true))
+            }
+            .frame(maxHeight: .infinity)
+        } else if media, let local, !playFailed {
+            MediaPlayerView(url: local) { playFailed = true }
+        } else if media, let local {
+            EmptyState(icon: .alert, title: String(localized: "Kann nicht abgespielt werden"),
+                       text: String(localized: "Hollr kann diese Datei nicht abspielen – eine andere App vielleicht schon.")) {
+                OpenWithSystemButton(url: local)
+            }
+            .frame(maxHeight: .infinity)
+        } else if let local, fetched == nil {
+            EmptyState(icon: .external, title: String(localized: "Geöffnet mit dem System"),
+                       text: ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)) {
+                Button(String(localized: "Erneut öffnen")) { Task { await openWithSystem(local) } }
+                    .buttonStyle(.hollr(.primary, small: true))
+            }
+            .frame(maxHeight: .infinity)
+        } else {
+            FetchProgressView(title: media ? String(localized: "Wird geladen …") : String(localized: "Wird mit dem System geöffnet …"),
+                              done: fetched ?? 0, total: file.size)
+        }
     }
 
     /// HTML and PDF come from `gate file` (1 MB of text, the PDF as base64); everything else – and both when the
-    /// server can't answer that – from `fs read`.
+    /// server can't answer that – from `fs read`. A file it calls binary asks `gate file` again what it is.
     private func load() async {
         if let kind {
             do {
-                let file = try await HollrClient.fs(server, ["path": (space.root as NSString).appendingPathComponent(path)],
-                                                    as: FilePreview.self, command: "file", seconds: 120)
-                if show(file, as: kind) { return }
+                if show(try await info(), as: kind) { return }
             } catch HollrError.server(let code) where ["outside", "secret", "unreadable", "not_found"].contains(code) {
                 // refused by `gate file` (e.g. a space outside home): `fs read` still shows the source / the size
                 if kind == .pdf { pdfMissing = .unreadable }
@@ -193,10 +284,18 @@ struct FileViewer: View {
             }
         }
         do {
-            content = try await HollrClient.fs(server, ["op": "read", "ws": space.id, "path": path], as: FileContent.self)
+            let content = try await HollrClient.fs(server, ["op": "read", "ws": space.id, "path": path], as: FileContent.self)
+            if content.binary, kind == nil, let file = try? await info(), showBinary(file) { return }
+            self.content = content
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// `gate file` for this path: what it is, with its real path, size and mtime (and an image's or PDF's bytes).
+    private func info() async throws -> FilePreview {
+        try await HollrClient.fs(server, ["path": (space.root as NSString).appendingPathComponent(path)],
+                                 as: FilePreview.self, command: "file", seconds: 120)
     }
 
     /// Shows `gate file`'s answer; false when it has nothing to show (HTML the server took for binary).
@@ -207,15 +306,62 @@ struct FileViewer: View {
             content = FileContent(path: path, size: file.size, binary: false, truncated: file.truncated ?? false, text: text)
         case .pdf:
             if let base64 = file.data, let data = Data(base64Encoded: base64), let document = PDFDocument(data: data) {
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent((path as NSString).lastPathComponent)
-                pdfFile = (try? data.write(to: url, options: .atomic)) != nil ? url : nil
+                // into the cache like a fetched file: „Öffnen in …“ hands it on without fetching it again
+                let url = FileFetch.cacheURL(server: server, file: file)
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                local = (try? data.write(to: url, options: .atomic)) != nil ? url : nil
                 pdf = document
+            } else if file.data != nil || file.truncated == true {
+                // over 15 MB, or no PDF PDFKit reads: the system may still show it
+                fetchWhole(file)
             } else {
-                pdfMissing = file.data != nil ? .unreadable : file.truncated == true ? .tooBig : .oldServer
-                content = FileContent(path: path, size: file.size, binary: true, truncated: file.truncated ?? false, text: "")
+                pdfMissing = .oldServer
+                content = FileContent(path: path, size: file.size, binary: true, truncated: false, text: "")
             }
         }
         return true
+    }
+
+    /// A file `fs read` calls binary: an image shown here, a folder left to the size card, the rest fetched whole.
+    private func showBinary(_ file: FilePreview) -> Bool {
+        if file.kind == "dir" { return false }
+        if let base64 = file.data, let data = Data(base64Encoded: base64), let image = UIImage(data: data) {
+            self.image = image
+        } else {
+            fetchWhole(file)
+        }
+        return true
+    }
+
+    private func fetchWhole(_ file: FilePreview) {
+        whole = file
+        job = FetchJob(purpose: .show)
+    }
+
+    /// Fetches the whole file into the cache, then plays it (the body does) or hands it to the system.
+    private func run(_ job: FetchJob) async {
+        fetchError = nil
+        playFailed = false
+        fetched = 0
+        // a retry may start before this one has wound down: only the current job reports
+        defer { if self.job == job { fetched = nil } }
+        do {
+            let file: FilePreview
+            if let whole { file = whole } else { file = try await info() }
+            fetchTotal = file.size
+            let url = try await FileFetch.fetch(server, file) { if self.job == job { fetched = $0 } }
+            local = url
+            if job.purpose == .open || !FileFetch.isMedia(file) { await openWithSystem(url) }
+        } catch {
+            // left the view, or another job took over: nothing to say
+            if Task.isCancelled { return }
+            fetchError = FileFetch.message(error)
+        }
+    }
+
+    private func openWithSystem(_ url: URL) async {
+        if await SystemOpen.defaultApp(url) { return }
+        quickLook = url
     }
 
     private func lines(_ content: FileContent) -> some View {

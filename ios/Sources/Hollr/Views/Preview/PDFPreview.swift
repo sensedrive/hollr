@@ -33,8 +33,6 @@ struct PDFUnavailableView: View {
     var body: some View {
         let bytes = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
         switch reason {
-        case .tooBig:
-            EmptyState(icon: .file, title: String(localized: "PDF ist zu groß für die Vorschau"), text: bytes)
         case .oldServer:
             EmptyState(icon: .file, title: "PDF",
                        text: String(localized: "Hollr auf dem Server aktualisieren, um PDFs zu sehen"))

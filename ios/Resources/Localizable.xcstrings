@@ -13209,16 +13209,6 @@
         }
       }
     },
-    "PDF ist zu groß für die Vorschau": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "PDF is too large to preview"
-          }
-        }
-      }
-    },
     "Hollr auf dem Server aktualisieren, um PDFs zu sehen": {
       "localizations": {
         "en": {
@@ -17055,6 +17045,146 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sandcastle run plan: a ticket’s grill issue no longer counts as a child of its story (Sandcastle 0.7.4)."
+          }
+        }
+      }
+    },
+    "Die Datei hat sich auf dem Server geändert – erneut versuchen.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file changed on the server – try again."
+          }
+        }
+      }
+    },
+    "Nicht gefunden.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not found."
+          }
+        }
+      }
+    },
+    "Nicht erlaubt: Hollr zeigt nur Dateien in deinem Home-Ordner und in /tmp.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not allowed: Hollr only shows files in your home folder and in /tmp."
+          }
+        }
+      }
+    },
+    "Nicht erlaubt: Schlüssel, Zugangsdaten und .env-Dateien zeigt Hollr nicht an.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not allowed: Hollr doesn't show keys, credentials or .env files."
+          }
+        }
+      }
+    },
+    "Die Datei lässt sich nicht lesen (keine Berechtigung?).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The file can't be read (no permission?)."
+          }
+        }
+      }
+    },
+    "%@ von %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ of %@"
+          }
+        }
+      }
+    },
+    "Mit dem System öffnen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open with the default app"
+          }
+        }
+      }
+    },
+    "Laden fehlgeschlagen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading failed"
+          }
+        }
+      }
+    },
+    "Kann nicht abgespielt werden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't be played"
+          }
+        }
+      }
+    },
+    "Hollr kann diese Datei nicht abspielen – eine andere App vielleicht schon.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hollr can't play this file – another app may."
+          }
+        }
+      }
+    },
+    "Geöffnet mit dem System": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opened with the default app"
+          }
+        }
+      }
+    },
+    "Erneut öffnen": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open again"
+          }
+        }
+      }
+    },
+    "Wird geladen …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading …"
+          }
+        }
+      }
+    },
+    "Wird mit dem System geöffnet …": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening with the default app …"
           }
         }
       }

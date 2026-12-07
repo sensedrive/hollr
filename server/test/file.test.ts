@@ -11,10 +11,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  CHUNK_LIMIT,
   expandPath,
   FileRefused,
   IMAGE_LIMIT,
   paneContext,
+  readChunk,
   readPath,
   refusal,
   resolveLocal,
@@ -191,6 +193,47 @@ describe("file: kinds", () => {
     ]);
     expect(d.entries?.some((e) => e.name === "a.ts")).toBe(false);
     expect(d.entries?.find((e) => e.name === "blob.bin")?.size).toBe(4);
+  });
+
+  test("video and audio are binary by their extension, even without a NUL byte up front", () => {
+    writeFileSync(join(project, "cast.mp4"), "ftypisom no nul here");
+    expect(readPath(join(project, "cast.mp4"), ctx())).toMatchObject({
+      kind: "binary",
+      mime: "video/mp4",
+    });
+    writeFileSync(join(project, "note.m4a"), "plain");
+    expect(readPath(join(project, "note.m4a"), ctx())).toMatchObject({
+      kind: "binary",
+      mime: "audio/mp4",
+    });
+  });
+});
+
+describe("file: pieces of a file", () => {
+  test("pieces add up to the file; the last one is short, one past the end empty", () => {
+    const bytes = Buffer.from(Array.from({ length: 10 }, (_, i) => i));
+    writeFileSync(join(project, "clip.webm"), bytes);
+    const piece = (offset: number, length: number) =>
+      readChunk(join(project, "clip.webm"), offset, length, ctx());
+    const a = piece(0, 4);
+    expect(a).toMatchObject({ size: 10, offset: 0 });
+    expect(a.mtime).toBeGreaterThan(0);
+    const all = Buffer.concat(
+      [a, piece(4, 4), piece(8, 4)].map((p) => Buffer.from(p.data, "base64")),
+    );
+    expect([...all]).toEqual([...bytes]);
+    expect(Buffer.from(piece(8, 4).data, "base64").length).toBe(2);
+    expect(piece(10, 4).data).toBe("");
+    expect(piece(99, 4).data).toBe("");
+    // never more than CHUNK_LIMIT in one answer
+    expect(CHUNK_LIMIT).toBe(4 * 1024 * 1024);
+  });
+
+  test("checked like a preview: outside, secrets and folders are refused", () => {
+    expect(code(() => readChunk(join(outside, "x.txt"), 0, 4, ctx()))).toBe("outside");
+    writeFileSync(join(project, ".env"), "TOKEN=1");
+    expect(code(() => readChunk(join(project, ".env"), 0, 4, ctx()))).toBe("secret");
+    expect(code(() => readChunk(project, 0, 4, ctx()))).toBe("not_found");
   });
 });
 

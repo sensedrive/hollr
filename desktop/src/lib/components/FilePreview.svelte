@@ -2,10 +2,13 @@
   // The preview for a path the agent mentioned (⌘-click in the terminal, click in the chat): the server resolves it
   // (`hollr gate file`, relative paths from the pane's folder) and this shows images (fit or 100 %, drag to pan),
   // text and code with the `:line` in view (FileViewer), HTML rendered without scripts (or as source), PDFs page by
-  // page, folders as a list to walk, refusals in words. Esc closes.
+  // page, folders as a list to walk, refusals in words. Video and audio play once fetched to this computer; every
+  // other file goes to the system's default app the same way (fileOpen.ts). Esc closes.
+  import { convertFileSrc } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import * as api from "../api";
   import * as git from "../git";
+  import { handling, percent } from "../fileOpen";
   import { htmlMode, isHtml, setHtmlMode, type HtmlMode } from "../htmlPreview";
   import { t } from "../i18n";
   import { copy } from "../serverapi";
@@ -50,6 +53,7 @@
       secret: t("Nicht erlaubt: Schlüssel, Zugangsdaten und .env-Dateien zeigt Hollr nicht an."),
       unreadable: t("Die Datei lässt sich nicht lesen (keine Berechtigung?)."),
       not_allowed: t("Hollr auf dem Server ist zu alt – unter Server › Werkzeuge aktualisieren."),
+      changed: t("Die Datei hat sich auf dem Server geändert – erneut versuchen."),
     };
     return known[code] ?? code;
   }
@@ -63,13 +67,106 @@
     natural = null;
     pdfPages = 0;
     zoom = "fit";
+    cancelFetch();
+    local = "";
+    fetchError = "";
+    sys = "";
+    mediaError = false;
     api.file(server, pane, p).then(
-      (r) => { if (n === seq) info = r; },
+      (r) => {
+        if (n !== seq) return;
+        info = r;
+        // what the preview can't draw comes to this computer right away: to play, or for the system's app
+        const how = handling(r, canPlay);
+        if (how === "video" || how === "audio") fetchLocal().catch(() => {});
+        else if (how === "system") void openWithSystem();
+      },
       (e) => { if (n === seq) error = errorText(e); },
     );
   });
 
-  onMount(() => dialog?.focus());
+  onMount(() => {
+    dialog?.focus();
+    const unlisten = api.onFileFetch((p) => { if (p.id === job?.id) progress = { done: p.done, size: p.size }; });
+    // closing stops a running download
+    return () => {
+      void unlisten.then((f) => f());
+      cancelFetch();
+    };
+  });
+
+  // ---- the file on this computer (api.fileFetch, piece by piece into the app's cache): players stream it from
+  // there (asset protocol), the system's default app opens it
+  let local = $state("");
+  let progress = $state<{ done: number; size: number } | null>(null);
+  let fetchError = $state("");
+  /** handing the file to the system's app: "" not yet, "opening" (fetching first), "opened" */
+  let sys = $state<"" | "opening" | "opened">("");
+  /** the player gave up on the file (codec, broken file) */
+  let mediaError = $state(false);
+  let job: { id: string; promise: Promise<string> } | null = null;
+  let jobs = 0;
+
+  const canPlay = (mime: string) => document.createElement(mime.startsWith("audio/") ? "audio" : "video").canPlayType(mime) !== "";
+  const how = $derived(info ? handling(info, canPlay) : "show");
+
+  /** the running download is shared: the player and the header's "open with the system" wait for the same one */
+  function fetchLocal(): Promise<string> {
+    if (local) return Promise.resolve(local);
+    if (job) return job.promise;
+    if (!info) return Promise.reject(new Error("no file"));
+    const id = `f${Date.now().toString(36)}-${++jobs}`;
+    progress = { done: 0, size: info.size };
+    fetchError = "";
+    const promise = api.fileFetch(id, server, pane, info).then(
+      (p) => {
+        if (job?.id === id) {
+          job = null;
+          progress = null;
+          local = p;
+        }
+        return p;
+      },
+      (e) => {
+        if (job?.id === id) {
+          job = null;
+          progress = null;
+          fetchError = errorText(e);
+        }
+        throw e;
+      },
+    );
+    job = { id, promise };
+    return promise;
+  }
+  function cancelFetch() {
+    if (job) void api.fileFetchCancel(job.id);
+    job = null;
+    progress = null;
+  }
+  async function openWithSystem() {
+    const n = seq;
+    sys = "opening";
+    fetchError = "";
+    try {
+      const p = await fetchLocal();
+      if (n !== seq) return;
+      await api.openLocal(p);
+      if (n === seq) sys = "opened";
+    } catch (e) {
+      if (n !== seq) return;
+      sys = "";
+      fetchError ||= errorText(e);
+    }
+  }
+  function retry() {
+    fetchError = "";
+    if (how === "video" || how === "audio") fetchLocal().catch(() => {});
+    else void openWithSystem();
+  }
+
+  /** macOS: the traffic lights sit in the window's top-left corner (overlay title bar, tauri.conf.json) */
+  const mac = navigator.platform.toLowerCase().includes("mac");
 
   const open = (p: string) => (stack = [...stack, { path: p }]);
   const back = () => (stack = stack.slice(0, -1));
@@ -172,7 +269,8 @@
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onClose()}>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="preview" role="dialog" aria-label={info?.name ?? cur.path} tabindex="-1" bind:this={dialog}>
-    <header>
+    <!-- macOS: the traffic lights sit over its left end (overlay title bar); its empty parts move the window -->
+    <header class:inset={mac} data-tauri-drag-region>
       <button class="tb back" onclick={() => (stack.length > 1 ? back() : onClose())} title={stack.length > 1 ? t("Zurück") : `${t("Schließen")} (Esc)`}>
         <Icon name="back" size={14} /><span>{t("Zurück")}</span></button>
       <div class="path mono" title={shownPath}><bdi>{dirOf(shownPath)}<b>{nameOf(shownPath)}</b>{cur.line ? `:${cur.line}` : ""}</bdi></div>
@@ -210,27 +308,35 @@
           <button class="ib" onclick={() => onGit(rel, dir)} title={t("Im Git-Panel öffnen")} aria-label={t("Im Git-Panel öffnen")}>
             <Icon name="branch" size={15} /></button>
         {/if}
+        {#if info && info.kind !== "dir"}
+          <button class="ib" onclick={openWithSystem} disabled={sys === "opening"} title={t("Mit dem System öffnen")} aria-label={t("Mit dem System öffnen")}>
+            <Icon name={sys === "opening" ? "loader" : "external"} spin={sys === "opening"} size={15} /></button>
+        {/if}
         <button class="ib" onclick={onClose} title={`${t("Schließen")} (Esc)`} aria-label={t("Schließen")}><Icon name="x" size={15} /></button>
       </span>
     </header>
     {#if copyError}<div class="copyerr">{copyError}</div>{/if}
+    <!-- the header's "open with the system" on a file the preview shows: its download and errors here -->
+    {#if how === "show" && fetchError}
+      <div class="copyerr row"><span>{fetchError}</span>
+        <button class="btn secondary small" onclick={retry}><Icon name="reload" size={13} />{t("Erneut versuchen")}</button></div>
+    {:else if how === "show" && sys === "opening" && progress}
+      <div class="note row"><span>{t("Wird mit dem System geöffnet …")}</span>
+        <span class="bar"><i style:width="{percent(progress.done, progress.size)}%"></i></span>
+        <span class="dim">{percent(progress.done, progress.size)} %</span></div>
+    {/if}
 
     <div class="body">
       {#if error}
         <div class="empty"><Icon name="x" size={22} /><b>{t("Kann nicht geöffnet werden")}</b><span class="err">{error}</span></div>
       {:else if !info}
         <div class="empty dim">{t("Lädt …")}</div>
-      {:else if info.kind === "image"}
-        {#if src}
-          <!-- svelte-ignore a11y_no_static_element_interactions -->
-          <div class="imgbox" class:full={zoom === "full"} bind:this={imgBox} onpointerdown={pointerDown}>
-            <img bind:this={img} {src} alt={info.name} draggable="false"
-              onload={() => img && (natural = { w: img.naturalWidth, h: img.naturalHeight })} />
-          </div>
-        {:else}
-          <div class="empty"><Icon name="doc" size={26} /><b>{t("Zu groß für die Vorschau")}</b>
-            <span class="dim">{t("{size} – Bilder bis 15 MB", { size: git.bytes(info.size) })}</span></div>
-        {/if}
+      {:else if info.kind === "image" && src}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="imgbox" class:full={zoom === "full"} bind:this={imgBox} onpointerdown={pointerDown}>
+          <img bind:this={img} {src} alt={info.name} draggable="false"
+            onload={() => img && (natural = { w: img.naturalWidth, h: img.naturalHeight })} />
+        </div>
       {:else if info.kind === "text" && html && htmlAs === "render"}
         <HtmlView html={info.text ?? ""} name={info.name} truncated={info.truncated} />
       {:else if info.kind === "text"}
@@ -256,14 +362,48 @@
         {#key info.path}
           <PdfView data={info.data} onPages={(n) => (pdfPages = n)} />
         {/key}
-      {:else if pdf}
-        {@const big = info.truncated || info.size > 15 * 1024 * 1024}
-        <div class="empty"><Icon name="doc" size={26} />
-          <b>{big ? t("PDF ist zu groß für die Vorschau") : t("Keine PDF-Vorschau")}</b>
-          <span class="dim">{big ? t("{size} – PDFs bis 15 MB", { size: git.bytes(info.size) }) : t("Hollr auf dem Server aktualisieren, um PDFs zu sehen")}</span></div>
+      {:else if (how === "video" || how === "audio") && local && !mediaError}
+        <!-- streamed from the cache through the asset protocol (range requests), never as one big blob -->
+        {#key local}
+          <div class="player" class:audio={how === "audio"}>
+            {#if how === "video"}
+              <!-- svelte-ignore a11y_media_has_caption -->
+              <video src={convertFileSrc(local)} controls autoplay onerror={() => (mediaError = true)}></video>
+            {:else}
+              <span class="glyph"><Icon name="volume" size={30} /></span>
+              <b class="cname">{info.name}</b>
+              <audio src={convertFileSrc(local)} controls autoplay onerror={() => (mediaError = true)}></audio>
+            {/if}
+          </div>
+        {/key}
       {:else}
-        <div class="empty"><Icon name="doc" size={26} /><b>{t("Binärdatei")}</b>
-          <span class="dim">{info.mime} · {git.bytes(info.size)}</span></div>
+        {@const media = how === "video" || how === "audio"}
+        {@const reason = how !== "system" ? ""
+          : info.kind === "image" ? t("Zu groß für die Vorschau")
+          : pdf ? (info.truncated || info.size > 15 * 1024 * 1024 ? t("PDF ist zu groß für die Vorschau") : t("Keine PDF-Vorschau"))
+          : ""}
+        <div class="card">
+          <span class="glyph"><Icon name={how === "video" ? "play" : how === "audio" ? "volume" : info.kind === "image" ? "image" : "doc"} size={30} /></span>
+          <b class="cname">{info.name}</b>
+          <span class="dim">{[reason, info.mime, git.bytes(info.size)].filter(Boolean).join(" · ")}</span>
+          {#if fetchError}
+            <span class="err">{fetchError}</span>
+            <button class="btn primary" onclick={retry}><Icon name="reload" size={14} />{t("Erneut versuchen")}</button>
+          {:else if progress}
+            {@const p = percent(progress.done, progress.size)}
+            <span class="bar wide" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p}><i style:width="{p}%"></i></span>
+            <span class="dim">{sys === "opening" || !media ? t("Wird mit dem System geöffnet …") : t("Wird geladen …")}
+              {t("{done} von {size}", { done: git.bytes(progress.done), size: git.bytes(progress.size) })}</span>
+          {:else if sys === "opening"}
+            <span class="dim"><Icon name="loader" spin size={13} /> {t("Wird mit dem System geöffnet …")}</span>
+          {:else if sys === "opened"}
+            <span class="ok"><Icon name="check" size={14} /> {t("Geöffnet mit dem System")}</span>
+            <button class="btn secondary" onclick={openWithSystem}><Icon name="external" size={14} />{t("Erneut öffnen")}</button>
+          {:else}
+            {#if mediaError}<span class="err">{t("Hollr kann diese Datei nicht abspielen.")}</span>{/if}
+            <button class="btn primary" onclick={openWithSystem}><Icon name="external" size={14} />{t("Mit dem System öffnen")}</button>
+          {/if}
+        </div>
       {/if}
     </div>
   </div>
@@ -274,6 +414,8 @@
   .backdrop { position: fixed; inset: 0; z-index: 50; display: flex; background: var(--bg); animation: fade 0.12s ease-out; }
   .preview { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; outline: none; background: var(--bg); }
   header { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 10px; border-bottom: 1px solid var(--border); min-width: 0; flex: none; }
+  /* clear of the traffic lights (same room the top bar leaves them) */
+  header.inset { padding-left: 84px; }
   .path { flex: 1; min-width: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
   .path b { color: var(--fg); font-weight: 600; }
   .meta { font-size: 11.5px; color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -292,6 +434,7 @@
   .tb:focus-visible, .ib:focus-visible { outline: 2px solid var(--accent); }
   .ib { all: unset; cursor: pointer; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--muted); }
   .ib:hover { background: var(--card); color: var(--fg); }
+  .ib:disabled { cursor: default; opacity: 0.6; }
   @keyframes fade { from { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .backdrop { animation: none; } }
   .copyerr { padding: 6px 16px; font-size: 12px; color: var(--red); border-bottom: 1px solid var(--border); }
@@ -299,6 +442,25 @@
   .empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 60px 20px; color: var(--muted); text-align: center; }
   .empty b { color: var(--fg); font-size: 15px; }
   .err { color: var(--red); max-width: 520px; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .note { padding: 6px 16px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+  .bar { flex: none; width: 160px; height: 4px; border-radius: 2px; overflow: hidden; background: var(--wash); }
+  .bar i { display: block; height: 100%; background: var(--accent); transition: width 0.2s ease-out; }
+  .bar.wide { width: min(320px, 80%); margin-top: 6px; }
+  /* a file the preview hands on or plays: what it is and the one thing to do with it */
+  .card { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px 40px; max-width: 520px;
+    color: var(--muted); text-align: center; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .card .btn { margin-top: 8px; }
+  .glyph { width: 64px; height: 64px; display: grid; place-items: center; margin-bottom: 4px; border-radius: 16px; color: var(--fg);
+    background: var(--card); border: 1px solid var(--border); }
+  .cname { color: var(--fg); font-size: 15px; max-width: 100%; overflow-wrap: anywhere; }
+  .ok { display: inline-flex; align-items: center; gap: 6px; color: var(--green); }
+  .player { flex: 1; min-height: 0; display: flex; background: #000; }
+  /* the element fills the body, the picture letterboxes inside it */
+  .player video { flex: 1; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: contain; outline: none; }
+  .player.audio { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: none; }
+  .player audio { width: min(480px, 90%); margin-top: 8px; }
+  @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
   .imgbox { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; padding: 24px; cursor: zoom-in;
     background: repeating-conic-gradient(color-mix(in srgb, var(--fg) 4%, transparent) 0 25%, transparent 0 50%) 0 0 / 20px 20px; }
   .imgbox img { max-width: 100%; max-height: 100%; object-fit: contain; user-select: none; border-radius: var(--r-md); border: 1px solid var(--border);

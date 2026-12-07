@@ -329,6 +329,17 @@ export interface FileInfo {
   entries?: { name: string; dir: boolean; size: number }[];
 }
 export const file = (s: string, pane: string, path: string) => gate<FileInfo>(s, `file ${pane}`, { path }, true);
+/** The server file on this computer (`file_fetch`, src-tauri/src/fetch.rs): fetched in 4 MiB pieces into the app's
+ *  cache – the same path, size and mtime comes from there again – and answered with its local path. `id` (letters,
+ *  digits, "-") names the download: its `hollr-fetch` progress events carry it and `fileFetchCancel` takes it.
+ *  Rejects with the server's error codes, "not_allowed" (server too old), "changed" or "cancelled". */
+export const fileFetch = (id: string, s: string, pane: string, f: Pick<FileInfo, "path" | "size" | "mtime">) =>
+  invoke<string>("file_fetch", { id, server: s, pane, path: f.path, size: f.size, mtime: f.mtime });
+export const fileFetchCancel = (id: string) => invoke<void>("file_fetch_cancel", { id });
+export const onFileFetch = (fn: (e: { id: string; done: number; size: number }) => void) =>
+  listen<{ id: string; done: number; size: number }>("hollr-fetch", (e) => fn(e.payload));
+/** a fetched file (`fileFetch`'s answer) in the system's default app */
+export const openLocal = (path: string) => invoke<void>("open_local", { path });
 
 // ---- localhost tunnel: a local port on this computer forwarded to `localhost:<port>` on the server
 export const tunnelOpen = (server: string, port: number) => invoke<number>("tunnel_open", { server, port });

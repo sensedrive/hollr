@@ -14,6 +14,12 @@ export default {
   "Im Git-Panel öffnen": "Open in the git panel",
   "Kann nicht geöffnet werden": "Can't be opened",
   "Zu groß für die Vorschau": "Too big for the preview",
-  "{size} – Bilder bis 15 MB": "{size} – images up to 15 MB",
+  "Mit dem System öffnen": "Open with the default app",
+  "Wird mit dem System geöffnet …": "Opening with the default app …",
+  "Geöffnet mit dem System": "Opened with the default app",
+  "Erneut öffnen": "Open again",
+  "{done} von {size}": "{done} of {size}",
+  "Hollr kann diese Datei nicht abspielen.": "Hollr can't play this file.",
+  "Die Datei hat sich auf dem Server geändert – erneut versuchen.": "The file changed on the server – try again.",
   "… weitere Einträge nicht gezeigt": "… more entries not shown",
 };

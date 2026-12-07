@@ -27,7 +27,7 @@ import { listSkills } from "./skills";
 import { cut, wireJson } from "./wire";
 import { miniLines } from "./minimap";
 import { runEvents } from "./events";
-import { paneContext, readPath } from "./file";
+import { CHUNK_LIMIT, paneContext, readChunk, readPath } from "./file";
 import { type ForkRequest, forkPane } from "./fork";
 import { pruneHidden, setHidden } from "./hiddenspaces";
 import { labelOrigin, pruneOrigins } from "./spaceorigins";
@@ -874,10 +874,20 @@ async function gate(): Promise<number> {
       return 0;
     }
     case "file": {
-      // a path the agent mentioned, for the app's preview: {"path"} → file.ts (a gone pane: relative to home)
-      const req = JSON.parse((await readStdinLine()) || "{}") as { path?: string };
+      // a path the agent mentioned, for the app's preview: {"path"} → file.ts (a gone pane: relative to home);
+      // with an offset one piece of its bytes (a video, a file the app hands to the system)
+      const req = JSON.parse((await readStdinLine()) || "{}") as {
+        path?: string;
+        offset?: number;
+        length?: number;
+      };
       try {
-        json(readPath(req.path ?? "", await paneContext(pane).catch(() => ({}))));
+        const ctx = await paneContext(pane).catch(() => ({}));
+        json(
+          typeof req.offset === "number"
+            ? readChunk(req.path ?? "", req.offset, req.length ?? CHUNK_LIMIT, ctx)
+            : readPath(req.path ?? "", ctx),
+        );
       } catch (err) {
         // FileRefused's message is its code (not_found / outside / secret / unreadable)
         json({ error: err instanceof Error ? err.message : String(err) });

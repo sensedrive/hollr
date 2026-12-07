@@ -3,6 +3,8 @@
  * `~/…`, absolute, or relative to the pane's folder (its foreground cwd, then the space root). Only inside the
  * home directory or the temp folders, never key or credential files (DENY_* below). A paired device can already
  * open its own shell on the server, so this reads nothing it couldn't – the limits keep a stray click harmless.
+ * With {"path","offset","length"} it answers one piece of the file's bytes (readChunk): the apps fetch a video or a
+ * file they hand to the system that way, piece by piece.
  */
 import {
   closeSync,
@@ -26,6 +28,8 @@ export const TEXT_LIMIT = 1_000_000;
 export const IMAGE_LIMIT = 15 * 1024 * 1024;
 /** entries a folder listing shows at most */
 export const DIR_LIMIT = 500;
+/** bytes one `file` answer with an offset carries at most */
+export const CHUNK_LIMIT = 4 * 1024 * 1024;
 
 export type FileKind = "image" | "text" | "binary" | "dir";
 
@@ -53,6 +57,16 @@ export interface FileResult {
   inSpace?: string;
   /** dir only: folders first, then files, by name */
   entries?: FileEntry[];
+}
+
+/** One piece of a file's bytes (readChunk). */
+export interface FileChunk {
+  path: string;
+  size: number;
+  mtime: number;
+  offset: number;
+  /** base64; shorter than asked at the end of the file, empty past it */
+  data: string;
 }
 
 /** Error codes the app turns into readable text. */
@@ -88,9 +102,17 @@ const OTHER_MIME: Record<string, string> = {
   ".zip": "application/zip",
   ".gz": "application/gzip",
   ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
   ".mov": "video/quicktime",
+  ".webm": "video/webm",
+  ".ogv": "video/ogg",
+  ".mkv": "video/x-matroska",
   ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
   ".wav": "audio/wav",
+  ".flac": "audio/flac",
+  ".ogg": "audio/ogg",
 };
 
 // Home-relative folders (and files) that hold keys, tokens or the server's own pairing state.
@@ -196,8 +218,8 @@ export function refusal(path: string, home: string, tmp: string[]): FileError | 
   return undefined;
 }
 
-/** Resolves, checks and reads one path. Throws FileRefused. */
-export function readPath(raw: string, ctx: FileContext = {}): FileResult {
+/** The real path `raw` names, checked: inside home or temp, no secret. Throws FileRefused. */
+function locate(raw: string, ctx: FileContext): string {
   if (!raw.trim()) throw new FileRefused("not_found");
   const home = real(ctx.home ?? homedir());
   const tmp = (ctx.tmp ?? ["/tmp", tmpdir()]).map(real);
@@ -217,6 +239,12 @@ export function readPath(raw: string, ctx: FileContext = {}): FileResult {
   // symlinks can point elsewhere: check the real path again
   const again = refusal(path, home, tmp);
   if (again) throw new FileRefused(again);
+  return path;
+}
+
+/** Resolves, checks and reads one path. Throws FileRefused. */
+export function readPath(raw: string, ctx: FileContext = {}): FileResult {
+  const path = locate(raw, ctx);
 
   let st: Stats;
   try {
@@ -246,11 +274,13 @@ export function readPath(raw: string, ctx: FileContext = {}): FileResult {
         ...(big ? {} : { data: readFileSync(path).toString("base64") }),
       };
     }
-    const buf = readHead(path, Math.min(st.size, TEXT_LIMIT));
+    const buf = readAt(path, 0, Math.min(st.size, TEXT_LIMIT));
     const mime = OTHER_MIME[ext] ?? "";
     if (
       buf.subarray(0, 8000).includes(0) ||
-      (mime.startsWith("application/") && mime !== "application/json")
+      (mime.startsWith("application/") && mime !== "application/json") ||
+      mime.startsWith("video/") ||
+      mime.startsWith("audio/")
     ) {
       // a PDF comes along whole (like an image) so the apps can render it; apps that don't know it still see "binary"
       const pdf = mime === "application/pdf";
@@ -276,12 +306,47 @@ export function readPath(raw: string, ctx: FileContext = {}): FileResult {
   }
 }
 
-/** The first `n` bytes without loading a huge file whole. */
-function readHead(path: string, n: number): Buffer {
+/**
+ * `length` bytes (at most CHUNK_LIMIT) of one file from `offset`, checked like readPath. Throws FileRefused; a folder
+ * counts as not found.
+ */
+export function readChunk(
+  raw: string,
+  offset: number,
+  length: number,
+  ctx: FileContext = {},
+): FileChunk {
+  const path = locate(raw, ctx);
+  let st: Stats;
+  try {
+    st = statSync(path);
+  } catch {
+    throw new FileRefused("unreadable");
+  }
+  if (!st.isFile()) throw new FileRefused("not_found");
+  const at = Math.max(0, Math.floor(offset));
+  const n = Math.max(0, Math.min(Math.floor(length), CHUNK_LIMIT, st.size - at));
+  let data: Buffer;
+  try {
+    data = readAt(path, at, n);
+  } catch {
+    throw new FileRefused("unreadable");
+  }
+  return {
+    path,
+    size: st.size,
+    mtime: Math.round(st.mtimeMs),
+    offset: at,
+    data: data.toString("base64"),
+  };
+}
+
+/** `n` bytes from `at` without loading a huge file whole. */
+function readAt(path: string, at: number, n: number): Buffer {
   const fd = openSync(path, "r");
   try {
     const buf = Buffer.alloc(n);
-    return buf.subarray(0, readSync(fd, buf, 0, n, 0));
+    return buf.subarray(0, n ? readSync(fd, buf, 0, n, at) : 0);
   } finally {
     closeSync(fd);
   }

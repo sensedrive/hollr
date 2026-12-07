@@ -3,8 +3,11 @@ import Foundation
 /// `gate file`: one path read for a preview (server file.ts `FileResult`). Every field but path and size is optional,
 /// so an older server still decodes; a PDF carries `data` (base64) only from a newer server and up to 15 MB.
 struct FilePreview: Decodable {
+    /// the real absolute path: what a fetch in pieces (FileFetch) asks for
     let path: String
     let size: Int
+    /// epoch ms
+    var mtime: Double? = nil
     /// "text", "image", "binary" or "dir"
     var kind: String? = nil
     var mime: String? = nil
@@ -31,12 +34,10 @@ enum PreviewKind {
     }
 }
 
-/// Why a PDF shows no pages.
+/// Why a PDF shows no pages (one over 15 MB, or one PDFKit can't read, goes to the system instead).
 enum PDFUnavailable {
-    /// over the server's 15 MB limit
-    case tooBig
     /// the server doesn't send PDFs yet
     case oldServer
-    /// the server refused the path (outside home, a secret) or the data is no PDF
+    /// the server refused the path (outside home, a secret)
     case unreadable
 }
