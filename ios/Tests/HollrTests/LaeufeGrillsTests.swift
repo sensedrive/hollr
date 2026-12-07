@@ -30,8 +30,8 @@ final class LaeufeGrillsTests: XCTestCase {
         LiveRun.Flow(id: id, file: "f", iteration: round.map { LiveRun.Flow.Iteration(n: $0) }, current: current, stages: [])
     }
 
-    private func liveGrill(status: String = "running") -> LiveGrill {
-        LiveGrill(slug: "o/tendr", n: 3278, key: "TENDR-979", pane: nil, status: status, step: 2, steps: nil)
+    private func liveGrill(status: String = "running", n: Int = 3278, step: Int? = 2) -> LiveGrill {
+        LiveGrill(slug: "o/tendr", n: n, key: "TENDR-979", pane: nil, status: status, step: step, steps: nil)
     }
 
     private let status: (Space) -> String = { $0.status }
@@ -161,6 +161,30 @@ final class LaeufeGrillsTests: XCTestCase {
         XCTAssertEqual(list[0].section, .done)
     }
 
+    func testGrillTheGateNoLongerReportsIsOverWhileIdle() {
+        let renamed = sp("w2", "Auto-Grill TENDR-1122 + TENDR-1123 · #3688 #3689", origin: "grill")
+        let none = SandcastleLive(runs: [], grills: [])
+        XCTAssertEqual(entries([renamed], live: none)[0].section, .done)
+        // still working, or the gate not loaded yet: it goes on
+        XCTAssertEqual(entries([sp("w2", renamed.label, origin: "grill", status: "working")], live: none)[0].section, .active)
+        XCTAssertEqual(entries([renamed])[0].section, .active)
+        // a label with several issues finds the grill of any of them
+        let g = entries([renamed], live: SandcastleLive(runs: [], grills: [liveGrill(status: "waiting", n: 3689)]))[0]
+        XCTAssertEqual(g.grill?.n, 3689)
+        XCTAssertEqual(g.section, .waiting)
+    }
+
+    func testGrillEndedBeforeItsLastStepIsAborted() {
+        let one = { (step: Int?) in
+            self.entries([self.sp("w2", "Grill TENDR-979 · #3278", origin: "grill")],
+                         live: SandcastleLive(runs: [], grills: [self.liveGrill(status: "ended", step: step)]))[0]
+        }
+        XCTAssertEqual(one(1).section, .done)
+        XCTAssertEqual(one(1).outcome, "aborted")
+        XCTAssertNil(one(8).outcome)
+        XCTAssertNil(one(nil).outcome)
+    }
+
     func testRunFoundByItsPr() {
         let list = entries([sp("w1", "PR 3772 · A-1", origin: "sandcastle", pr: pr(3772, "open"))],
                            live: SandcastleLive(runs: [liveRun(status: "running", pr: 3772)], grills: []))
@@ -182,6 +206,9 @@ final class LaeufeGrillsTests: XCTestCase {
         XCTAssertEqual(LaeufeGrills.splitTitle("PR 3809 · TENDR-1106 TENDR-1144 TENDR-1130 TENDR-1112 +2"),
                        EntryTitle(pr: 3809, keys: ["TENDR-1106", "TENDR-1144", "TENDR-1130", "TENDR-1112"], more: 2))
         XCTAssertEqual(LaeufeGrills.splitTitle("Plan +2 Tage"), EntryTitle(summary: "Plan +2 Tage"))
+        // an agent's name for a grill of several tickets
+        XCTAssertEqual(LaeufeGrills.splitTitle("TENDR-1122 + TENDR-1123 · #3688 #3689"),
+                       EntryTitle(keys: ["TENDR-1122", "TENDR-1123"], issues: [3688, 3689]))
     }
 
     func testTitleNeverABareCountAndMetaDoesNotRepeatIt() {

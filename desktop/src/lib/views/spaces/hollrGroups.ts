@@ -65,7 +65,7 @@ export interface HollrEntry {
   name: string;
   project?: string;
   section: HollrSection;
-  /** the run's flow ended with this */
+  /** the run's flow ended with this; a grill ended before its last step: aborted */
   outcome?: "ok" | "failed" | "aborted";
   run?: LiveRun;
   grill?: LiveGrill;
@@ -105,8 +105,10 @@ export function hollrEntries(
       ?? runs.find((r) => r.pane && panes.has(r.pane))
       ?? runs.find((r) => r.pr && sorted.some((s) => s.pr?.n === r.pr))
       ?? runs.find((r) => trees.some((s) => s.root === r.cwd || (!!s.git?.branch && s.git.branch === r.branch)));
+    // a grill renamed for several tickets carries all their issues („TENDR-1122 + TENDR-1123 · #3688 #3689“)
+    const issues = new Set([...label.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1])));
     const grill = kind !== "grill" ? undefined : live?.grills.find((g) => g.pane && panes.has(g.pane))
-      ?? live?.grills.find((g) => g.n !== null && label.endsWith(`#${g.n}`));
+      ?? live?.grills.find((g) => g.n !== null && issues.has(g.n));
 
     const statuses = sorted.map(statusOf);
     const outcome = sorted.find((s) => s.run?.outcome)?.run?.outcome;
@@ -114,7 +116,11 @@ export function hollrEntries(
     const working = (!outcome && statuses.includes("working")) || grill?.status === "running" || run?.status === "running";
     const byPr: HollrSection | null =
       pr?.state === "merged" || pr?.state === "closed" ? "done" : pr ? "review" : null;
-    const grillDone = statusOf(primary) === "done" || grill?.status === "done" || grill?.status === "ended";
+    // the gate reports every grill that still goes (its flow, label or start) and drops finished ones after a day:
+    // a grill session it doesn't know is over, also while that session sits idle
+    const grillDone = statusOf(primary) === "done" || grill?.status === "done" || grill?.status === "ended" || (!!live && !grill);
+    // a grill whose session ended before its last step (by its flow) is aborted, not finished
+    const grillAborted = grill?.status === "ended" && grill.step !== null && grill.step <= 7;
     const section: HollrSection = waiting
       ? "waiting"
       : working
@@ -128,7 +134,7 @@ export function hollrEntries(
       key: `${server}|${primary.id}`, server, kind, spaces: sorted, primary,
       opens: outcome && worktree && worktree !== primary && statusOf(primary) !== "blocked" ? worktree : primary,
       worktree: worktree !== primary ? worktree : undefined, pr, name: name || (project ?? primary.label), project, section,
-      ...(outcome ? { outcome } : {}), run, grill,
+      ...(outcome ? { outcome } : grillAborted ? { outcome: "aborted" as const } : {}), run, grill,
     };
   });
 }
@@ -188,7 +194,8 @@ export function cleanTitle(s: string): string {
     .trim();
 }
 
-const KEY = /^([A-Z][A-Z0-9]+-\d+)[\s,]*/;
+// further keys joined with „+“ (an agent's name for a grill of several tickets: „TENDR-1122 + TENDR-1123“)
+const KEY = /^([A-Z][A-Z0-9]+-\d+)[\s,]*(?:\+\s*(?=[A-Z][A-Z0-9]+-\d))?/;
 const ISSUE = /^(?:·\s*)?#(\d+)[\s,]*/;
 
 export interface EntryTitle {

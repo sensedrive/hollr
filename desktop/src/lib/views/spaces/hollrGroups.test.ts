@@ -123,6 +123,25 @@ describe("what the gate adds", () => {
       { runs: [], grills: [liveGrill({ status: "done" })] });
     expect(g!.section).toBe("done");
   });
+
+  test("a grill session the gate no longer reports is over, not running – while it sits idle", () => {
+    const renamed = sp({ id: "w2", label: "Auto-Grill TENDR-1122 + TENDR-1123 · #3688 #3689", origin: "grill" });
+    expect(hollrEntries("wk", [renamed], status, { runs: [], grills: [] })[0]!.section).toBe("done");
+    // still working, or the gate not loaded yet: it goes on
+    expect(hollrEntries("wk", [{ ...renamed, status: "working" }], status, { runs: [], grills: [] })[0]!.section).toBe("active");
+    expect(hollrEntries("wk", [renamed], status)[0]!.section).toBe("active");
+    // a label with several issues finds the grill of any of them
+    const [g] = hollrEntries("wk", [renamed], status, { runs: [], grills: [liveGrill({ n: 3689, status: "waiting" })] });
+    expect([g!.grill?.n, g!.section]).toEqual([3689, "waiting"]);
+  });
+
+  test("a grill that ended before its last step is aborted, one through all steps finished", () => {
+    const one = (step: number | null) =>
+      hollrEntries("wk", [sp({ id: "w2", label: "Grill TENDR-979 · #3278", origin: "grill" })], status, { runs: [], grills: [liveGrill({ status: "ended", step })] })[0]!;
+    expect([one(1).section, one(1).outcome]).toEqual(["done", "aborted"]);
+    expect(one(8).outcome).toBeUndefined();
+    expect(one(null).outcome).toBeUndefined();
+  });
 });
 
 describe("titles", () => {
@@ -136,6 +155,8 @@ describe("titles", () => {
     expect(splitTitle("Plan +2 Tage")).toEqual({ keys: [], issues: [], summary: "Plan +2 Tage" });
     // a run without ticket keys is named after its children
     expect(splitTitle("#421 #422 #425")).toEqual({ keys: [], issues: [421, 422, 425], summary: "" });
+    // an agent's name for a grill of several tickets
+    expect(splitTitle("TENDR-1122 + TENDR-1123 · #3688 #3689")).toEqual({ keys: ["TENDR-1122", "TENDR-1123"], issues: [3688, 3689], summary: "" });
   });
 
   test("a name without words takes the PR's title, else the run's issue, else the grill's issue title", () => {

@@ -95,7 +95,7 @@ struct HollrEntry: Identifiable, Hashable {
     let name: String
     let project: String?
     let section: HollrSection
-    /// the run's flow ended with this: ok / failed / aborted
+    /// the run's flow ended with this: ok / failed / aborted; a grill ended before its last step: aborted
     let outcome: String?
     let run: LiveRun?
     let grill: LiveGrill?
@@ -178,15 +178,24 @@ enum LaeufeGrills {
                 trees.contains { s in s.root == r.cwd || (s.git.map { !$0.branch.isEmpty && $0.branch == r.branch } ?? false) }
             }
         let grills = kind == .grill ? (live?.grills ?? []) : []
+        // a grill renamed for several tickets carries all their issues („TENDR-1122 + TENDR-1123 · #3688 #3689“)
+        let ns = label as NSString
+        let issues = Set(issueAnywhere.matches(in: label, range: NSRange(location: 0, length: ns.length))
+            .compactMap { Int(ns.substring(with: $0.range(at: 1))) })
         let grill: LiveGrill? = grills.first { g in g.pane.map { panes.contains($0) } ?? false }
-            ?? grills.first { g in g.n.map { label.hasSuffix("#\($0)") } ?? false }
+            ?? grills.first { g in g.n.map { issues.contains($0) } ?? false }
 
         let statuses = sorted.map(statusOf)
         let outcome = sorted.first { $0.run?.outcome != nil }?.run?.outcome
         let waiting = statuses.contains("blocked") || grill?.status == "waiting" || run?.status == "waiting"
         let working = (outcome == nil && statuses.contains("working")) || grill?.status == "running" || run?.status == "running"
         let byPr: HollrSection? = pr.map { $0.state == "merged" || $0.state == "closed" ? .done : .review }
+        // the gate reports every grill that still goes (its flow, label or start) and drops finished ones after a day:
+        // a grill session it doesn't know is over, also while that session sits idle
         let grillDone = statusOf(primary) == "done" || grill?.status == "done" || grill?.status == "ended"
+            || (live != nil && grill == nil)
+        // a grill whose session ended before its last step (by its flow) is aborted, not finished
+        let grillAborted = grill?.status == "ended" && (grill?.step.map { $0 <= 7 } ?? false)
         let section: HollrSection
         if waiting {
             section = .waiting
@@ -205,7 +214,7 @@ enum LaeufeGrills {
             key: "\(server.uuidString)|\(primary.id)", server: server, kind: kind, spaces: sorted, primary: primary,
             opens: opens, worktree: worktree?.id != primary.id ? worktree : nil, pr: pr,
             name: name.isEmpty ? (project ?? primary.label) : name, project: project, section: section,
-            outcome: outcome, run: run, grill: grill)
+            outcome: outcome ?? (grillAborted ? "aborted" : nil), run: run, grill: grill)
     }
 
     private static func projectOf(_ sp: Space) -> String? {
@@ -501,9 +510,11 @@ enum LaeufeGrills {
     private static let commitType = re(#"^(?:feat|fix|chore|docs|refactor|test|perf|build|ci|style|revert)(?:\([^)]*\))?!?:\s*"#, .caseInsensitive)
     private static let batchDate = re(#"^batch \d{4}-\d{2}-\d{2}[,:·\s]*"#, .caseInsensitive)
     private static let prNumber = re(#"^PR (\d+)\s*(?:·\s*)?"#)
-    private static let ticketKey = re(#"^([A-Z][A-Z0-9]+-\d+)[\s,]*"#)
+    // further keys joined with „+“ (an agent's name for a grill of several tickets: „TENDR-1122 + TENDR-1123“)
+    private static let ticketKey = re(#"^([A-Z][A-Z0-9]+-\d+)[\s,]*(?:\+\s*(?=[A-Z][A-Z0-9]+-\d))?"#)
     private static let keyColon = re(#"^[:–-]\s*"#)
     private static let issueNumber = re(#"^(?:·\s*)?#(\d+)[\s,]*"#)
+    private static let issueAnywhere = re(#"#(\d+)\b"#)
     private static let summaryLead = re(#"^[·:–-]\s*"#)
     private static let moreCount = re(#"^\+(\d+)(?![\w.])[\s,]*"#)
 }
