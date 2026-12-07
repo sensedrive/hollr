@@ -8,9 +8,10 @@
   import * as api from "../api";
   import { t } from "../i18n";
   import {
-    displayUrl, isLoopback, portLabel, ports as loadPorts, recentUrls, rememberUrl, shortPath, tunneledUrl, urlFrom, urlPort, viaTunnel,
+    displayUrl, portLabel, ports as loadPorts, recentUrls, rememberUrl, shortPath, tunneledUrl, urlFrom, urlPort, viaTunnel,
     type WebPort,
   } from "../agent";
+  import { isLoopback } from "../loopback";
 
   let { server, serverLabel, request, onClose }: {
     server: string;

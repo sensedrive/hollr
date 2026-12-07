@@ -29,9 +29,10 @@
   import { followTimeline } from "../follow";
   import { sessionTerms } from "../dictationText";
   import {
-    cleanScreen, cleanTitle, duration, hashId, history as loadHistory, isLoopback, openPhase, pendingAsk, phaseDone, phaseName,
+    cleanScreen, cleanTitle, duration, hashId, history as loadHistory, openPhase, pendingAsk, phaseDone, phaseName,
     runningActivity, shortPath, todoColor, toolTitle, tunneledUrl, urlPort, waitingSince, type HistoryEvent,
   } from "../agent";
+  import { isLoopback, isRectoLink } from "../loopback";
   import { jobViews, shortCommand } from "../chatTools";
   import MsgActions from "./MsgActions.svelte";
   import TimelineView from "./TimelineView.svelte";
@@ -638,6 +639,11 @@
       return;
     }
     if (url.protocol !== "http:" && url.protocol !== "https:") {
+      openUrl(url.href).catch(() => {});
+      return;
+    }
+    // a design: this computer's Hollr opens it in Recto, there is nothing to choose
+    if (isRectoLink(url)) {
       openUrl(url.href).catch(() => {});
       return;
     }

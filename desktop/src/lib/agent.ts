@@ -2,6 +2,7 @@
 // terminal key mapping and link/URL handling. Mirrors the iPhone app (AgentSession, Timeline, BrowserView).
 import { gate } from "./api";
 import type { Timeline, TimelineItem, TodoPhase, ToolCall } from "./api";
+import { isLoopback } from "./loopback";
 
 // ------------------------------------------------------------ gate wrappers
 
@@ -152,11 +153,6 @@ export const cleanScreen = (s: string) =>
 
 // ------------------------------------------------------------ links / browser
 
-/** Addresses only the server can reach (opened through the SSH tunnel). */
-export function isLoopback(url: URL): boolean {
-  const h = url.hostname.toLowerCase();
-  return ["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"].includes(h) || h.endsWith(".localhost");
-}
 export const urlPort = (url: URL) => Number(url.port) || (url.protocol === "https:" ? 443 : 80);
 
 /** "example.com" → https, "localhost:3000" / "3000" → http, other text → search. */

@@ -147,6 +147,13 @@ describe("rectoLinkResponse", () => {
     ]);
   });
 
+  test("a link that came through an app's SSH tunnel (another loopback port) still opens", async () => {
+    const { calls, call } = recorder({ result: "opened" });
+    const res = await rectoLinkResponse(request({ host: "127.0.0.1:60923" }), { find, call });
+    expect(res.status).toBe(200);
+    expect(calls).toHaveLength(1);
+  });
+
   test("another site cannot open Recto: wrong host, or no navigation", async () => {
     const { calls, call } = recorder({ result: "opened" });
     expect(

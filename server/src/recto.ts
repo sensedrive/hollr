@@ -10,7 +10,7 @@
  * port from its `open.json`, else the `recto-mcp` it ships, which starts Recto. Nothing here writes a design file.
  */
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { githubSlug } from "./links";
 import { projectCache } from "./sandcastle";
@@ -314,7 +314,8 @@ export function refusalText(o: Opened): string {
 
 // ── the loopback page `hollr watch` serves ─────────────────────────────────────────────────────────────────
 
-const ALLOWED_HOSTS = new Set([`127.0.0.1:${RECTO_LINK_PORT}`, `localhost:${RECTO_LINK_PORT}`]);
+/** The loopback under any port: Hollr apps before 0.68.8 reached this port through their SSH tunnel's local port. */
+const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost):\d{1,5}$/i;
 
 const esc = (s: string) =>
   s.replace(
@@ -346,7 +347,7 @@ export interface LinkDeps {
  * with an image or a fetch.
  */
 export async function rectoLinkResponse(req: Request, deps: LinkDeps = {}): Promise<Response> {
-  if (!ALLOWED_HOSTS.has(req.headers.get("host") ?? ""))
+  if (!LOOPBACK_HOST.test(req.headers.get("host") ?? ""))
     return new Response("Falscher Host.", { status: 421 });
   if (req.method !== "GET") return new Response("Nur GET.", { status: 405 });
   const url = new URL(req.url);
@@ -374,7 +375,7 @@ export async function rectoLinkResponse(req: Request, deps: LinkDeps = {}): Prom
       return page(
         200,
         "In Recto geöffnet",
-        `${where}<p>Recto zeigt die Stelle jetzt. Diesen Tab kannst du schließen.</p>`,
+        `${where}<p>Recto zeigt die Stelle jetzt auf ${esc(hostname())}. Diesen Tab kannst du schließen.</p>`,
       );
     const windows = openWindows();
     const list = windows.length

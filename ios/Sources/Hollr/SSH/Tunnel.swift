@@ -111,8 +111,14 @@ private final class Relay: ChannelInboundHandler, @unchecked Sendable {
 /// Whether a URL points at the server itself (and therefore needs the tunnel).
 enum ServerLocal {
     static func isLoopback(_ url: URL) -> Bool {
-        guard let host = url.host()?.lowercased() else { return false }
+        guard let host = url.host()?.lowercased(), !isRectoLink(url) else { return false }
         return ["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"].contains(host) || host.hasSuffix(".localhost")
+    }
+
+    /// A Recto link (`hollr recto link`): Hollr on this Mac opens it in Recto, so it never goes through a tunnel.
+    static func isRectoLink(_ url: URL) -> Bool {
+        guard let host = url.host()?.lowercased() else { return false }
+        return (host == "127.0.0.1" || host == "localhost") && url.port == 47811 && url.path().hasPrefix("/recto/")
     }
 
     static func port(_ url: URL) -> Int {

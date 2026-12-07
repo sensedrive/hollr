@@ -379,6 +379,8 @@ struct LinkChooser: ViewModifier {
         content
             .environment(\.openURL, OpenURLAction { url in
                 guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return .systemAction }
+                // a design: the system browser hands it to this Mac's Hollr, which opens Recto
+                if ServerLocal.isRectoLink(url) { return .systemAction }
                 pending = url
                 return .handled
             })
