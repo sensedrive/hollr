@@ -10,6 +10,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 94, date: "07.12.2026", items: [
+            ("building.columns.fill", String(localized: "Sandcastle-Versionen: Ist der Umstellungs-PR gemergt und gezogen, steht das Projekt sofort auf dem Bundle statt weiter auf „abgezweigt“. Jede Zelle ohne nächsten Schritt sagt, warum, und „wartet auf PR“ sagt, was als Nächstes kommt (Sandcastle 0.7.5, Hollr 0.68.4 auf dem Server).")),
+            ("building.columns.fill", String(localized: "Sandcastle-Laufplan: Das Grill-Issue eines Tickets zählt nicht mehr als Kind seiner Story (Sandcastle 0.7.4).")),
+        ]),
         ReleaseNote(build: 93, date: "05.12.2026", items: [
             ("building.columns.fill", String(localized: "Sandcastle: „+ Bereit“ und „Anhalten“ stehen über der Tab-Leiste statt dahinter; der Laufplan springt beim Aktualisieren nicht mehr nach oben (Sandcastle 0.7.3).")),
         ]),

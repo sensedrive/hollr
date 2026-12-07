@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 125,
+    version: "0.68.4",
+    date: "07.12.2026",
+    items: [
+      { icon: "🏰", text: "Sandcastle-Versionen: Ist der Umstellungs-PR gemergt und gezogen, steht das Projekt sofort auf dem Bundle statt weiter auf „abgezweigt“. Jede Zelle ohne nächsten Schritt sagt, warum, und „wartet auf PR“ sagt, was als Nächstes kommt (Sandcastle 0.7.5, Hollr 0.68.4 auf dem Server)." },
+      { icon: "🏰", text: "Sandcastle-Laufplan: Das Grill-Issue eines Tickets zählt nicht mehr als Kind seiner Story (Sandcastle 0.7.4)." },
+    ],
+  },
+  {
     build: 124,
     version: "0.68.3",
     date: "05.12.2026",

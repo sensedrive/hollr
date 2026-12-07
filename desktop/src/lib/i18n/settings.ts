@@ -199,6 +199,10 @@ export default {
     "Runs & Grills calmer: one line per entry, colour only where something waits or runs; Sandcastle entries can no longer be hidden. In the run plan a track is „free“ again after its run.",
   "Optisch nachgebessert: Update-Hinweis, schmale Fenster, Inbox wenn eine Maschine nicht erreichbar ist.":
     "Visual touch-ups: update notice, narrow windows, Inbox when a machine is unreachable.",
+  "Sandcastle-Versionen: Ist der Umstellungs-PR gemergt und gezogen, steht das Projekt sofort auf dem Bundle statt weiter auf „abgezweigt“. Jede Zelle ohne nächsten Schritt sagt, warum, und „wartet auf PR“ sagt, was als Nächstes kommt (Sandcastle 0.7.5, Hollr 0.68.4 auf dem Server).":
+    "Sandcastle versions: once the migration PR is merged and pulled, the project shows on the bundle at once instead of still „forked“. Every cell without a next step says why, and „waiting for PR“ says what comes next (Sandcastle 0.7.5, Hollr 0.68.4 on the server).",
+  "Sandcastle-Laufplan: Das Grill-Issue eines Tickets zählt nicht mehr als Kind seiner Story (Sandcastle 0.7.4).":
+    "Sandcastle run plan: a ticket's grill issue no longer counts as a child of its story (Sandcastle 0.7.4).",
   "Sandcastle-Laufplan: Die Liste einer Maschine springt beim Aktualisieren nicht mehr nach oben; auf dem iPhone teilen sich die Maschinen-Karten die Breite, ein Lauf mit vielen Kindern zeigt einen durchgehenden Balken (Sandcastle 0.7.3).":
     "Sandcastle run plan: a machine's list no longer jumps to the top when it refreshes; on the iPhone the machine cards share the width, a run with many children shows one continuous bar (Sandcastle 0.7.3).",
   "Läufe & Grills zeigen dieselbe Runde wie das Board, und ein Lauf heißt nach seinem ersten Ticket statt nach dem Issue, an dem er gerade baut. Board und Läufe & Grills zählen beide die Issues des Laufs (Sandcastle 0.7.2).":
