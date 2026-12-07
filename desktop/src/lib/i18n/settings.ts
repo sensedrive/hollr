@@ -199,6 +199,8 @@ export default {
     "Runs & Grills calmer: one line per entry, colour only where something waits or runs; Sandcastle entries can no longer be hidden. In the run plan a track is „free“ again after its run.",
   "Optisch nachgebessert: Update-Hinweis, schmale Fenster, Inbox wenn eine Maschine nicht erreichbar ist.":
     "Visual touch-ups: update notice, narrow windows, Inbox when a machine is unreachable.",
+  "Recto-Links: „hollr recto link <datei>“ schreibt einen Link auf einen Entwurf, der auf jedem Mac mit Hollr an derselben Stelle in Recto öffnet – im Checkout dieses Rechners, egal wo er liegt. „recto <ordner>“ öffnet ein Projekt aus dem Terminal. Braucht Hollr 0.68.7 auf dem Rechner.":
+    "Recto links: „hollr recto link <file>“ writes a link to a design that opens at the same place in Recto on every Mac with Hollr – in that machine's checkout, wherever it lies. „recto <folder>“ opens a project from the terminal. Needs Hollr 0.68.7 on the machine.",
   "Behoben: Beim Laden der Spaces schrieb die App jedes Mal einen Fehler ins Protokoll, wenn die Seitenleiste schon einmal ein- oder ausgeblendet worden war.":
     "Fixed: loading the spaces wrote an error to the log every time once the sidebar had been shown or hidden.",
   "Videos und Audio spielen direkt in der Dateivorschau. Was Hollr nicht selbst zeigen kann, öffnet es mit dem passenden Programm des Systems; oben gibt es dafür „Mit dem System öffnen“. Braucht Hollr 0.68.5 auf dem Server.":
