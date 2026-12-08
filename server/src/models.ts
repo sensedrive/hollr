@@ -68,6 +68,18 @@ const PROVIDER_ORDER = [
   "ollama",
 ];
 
+/** omp's `--thinking` levels */
+export const OMP_LEVELS = [
+  "auto",
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const;
+
 function ompModels(): ModelList {
   const res = Bun.spawnSync([bin("omp"), "models", "--json"], {
     stdout: "pipe",
@@ -112,7 +124,7 @@ function ompModels(): ModelList {
   return {
     kind: "omp",
     models,
-    levels: ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"],
+    levels: [...OMP_LEVELS],
     levelName: "Thinking",
     canSwitch: true,
   };
@@ -230,4 +242,42 @@ export function switchCommand(kind: string, model: string, level?: string): stri
   if (kind === "omp") return `/switch ${model}${level ? `:${level}` : ""}`;
   if (kind === "claude") return `/model ${model}`;
   throw new Error("Bei Codex geht der Wechsel nur über die Auswahl im Terminal (/model)");
+}
+
+/**
+ * A model and level for a session Hollr starts itself (grill, JIRA ticket), checked against the agent's list;
+ * German errors. A model is its id (`anthropic/claude-opus-5-5`) or the part after the provider
+ * (`claude-opus-5-5`, the first provider in the list's order wins) and comes back as the id. An empty model list
+ * (the CLI did not answer) checks the form only.
+ */
+export function checkModelChoice(
+  list: ModelList,
+  raw: { model?: unknown; level?: unknown },
+): { model?: string; level?: string } {
+  const out: { model?: string; level?: string } = {};
+  const empty = (v: unknown) => v === undefined || v === null || v === "";
+  if (!empty(raw.model)) {
+    const want = String(raw.model);
+    if (!SAFE.test(want)) throw new Error(`„${want}“ ist kein gültiges Modell.`);
+    if (list.models.length) {
+      const lower = want.toLowerCase();
+      const part = (id: string) => id.slice(id.lastIndexOf("/") + 1).toLowerCase();
+      const hit =
+        list.models.find((m) => m.id === want) ??
+        list.models.find((m) => m.id.toLowerCase() === lower) ??
+        list.models.find((m) => part(m.id) === lower);
+      if (!hit)
+        throw new Error(
+          `Modell „${want}“ gibt es für ${list.kind} auf diesem Rechner nicht (list_models zeigt die verfügbaren).`,
+        );
+      out.model = hit.id;
+    } else out.model = want;
+  }
+  if (!empty(raw.level)) {
+    const level = String(raw.level);
+    if (!list.levels.includes(level))
+      throw new Error(`Unbekannte Stufe „${level}“ für ${list.kind} (${list.levels.join(", ")}).`);
+    out.level = level;
+  }
+  return out;
 }

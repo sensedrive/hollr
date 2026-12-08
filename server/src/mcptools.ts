@@ -4,7 +4,9 @@
  */
 import { z } from "zod";
 import { type Kind, KINDS } from "./gitclean";
+import { type Grill, KEY_RE } from "./grills";
 import type { Agent } from "./herdr";
+import { OMP_LEVELS } from "./models";
 import type { AskQuestion, TimelineItem, ToolCall } from "./timeline";
 import { TOOL_NAMES } from "./tools";
 import { cut } from "./wire";
@@ -84,6 +86,15 @@ const runConfig = z
   );
 
 const START_MS = 180_000;
+
+/** the omp session a grill or ticket session starts with */
+const ompModel = model.describe(
+  "omp model for the session: its id (anthropic/claude-opus-5-5) or name (claude-opus-5-5), see list_models kind omp; default: omp's default",
+);
+const effort = z
+  .enum(OMP_LEVELS)
+  .describe("omp thinking level for the session (--thinking); default: omp's default");
+const jiraKey = z.string().regex(KEY_RE).describe("JIRA key, e.g. TENDR-1070");
 
 /** `cmd a b` from validated tokens. */
 const cmd = (...parts: Array<string | number>) => parts.join(" ");
@@ -224,6 +235,36 @@ export async function waitSession(
     if (deps.signal?.aborted) throw new GateError("cancelled");
     await deps.sleep(1000);
   }
+}
+
+// ---- grill_status ----
+
+/** A grill as grill_status shows it: the 7 steps by label, and how far it is. */
+export function grillSummary(g: Grill) {
+  const steps = g.steps?.map((s) =>
+    defined({ n: s.n, label: s.label, state: s.state, reason: s.reason ?? undefined }),
+  );
+  const done = g.steps?.filter((s) => s.done).length;
+  const current = g.step !== null && g.step <= 7 ? g.steps?.[g.step - 1]?.label : undefined;
+  return defined({
+    id: g.id,
+    slug: g.slug ?? undefined,
+    project: g.project ?? undefined,
+    n: g.n ?? undefined,
+    key: g.key ?? undefined,
+    mode: g.mode ?? undefined,
+    status: g.status,
+    pane: g.pane ?? undefined,
+    // without a flow in the Ablauf-Log the progress is unknown, never guessed
+    progress:
+      done === undefined
+        ? "unknown"
+        : `${done}/${g.steps?.length ?? 7}${current ? ` – ${g.step}. ${current}` : " – fertig"}`,
+    paused: g.paused ?? undefined,
+    steps,
+    startedAt: g.startedAt ?? undefined,
+    updatedAt: g.updatedAt ?? undefined,
+  });
 }
 
 // ---- the catalog ----
@@ -868,6 +909,66 @@ export const TOOLS: ToolDef[] = [
     input: z.object({}),
     readOnly: false,
     run: (_, ctx) => ctx.gate("sandcastle", { op: "release" }),
+  }),
+  tool({
+    name: "grill_status",
+    group: "sandcastle",
+    title: "Grill status",
+    description:
+      "The grills on this machine (all, or one project's), live ones first: ticket (issue n, JIRA key), mode, status (running, waiting, idle, done, ended), pane, and progress through the 7 steps (Ticket gelesen … Bericht) from the Ablauf-Log; progress is unknown until the skill logs its flow.",
+    input: z.object({ slug: slug.optional() }),
+    readOnly: true,
+    run: async (a, ctx) => {
+      const r = (await ctx.gate("sandcastle", { op: "grills", slug: a.slug })) as {
+        grills?: Grill[];
+      };
+      return { grills: (r.grills ?? []).map(grillSummary) };
+    },
+  }),
+  tool({
+    name: "grill_start",
+    group: "sandcastle",
+    title: "Start grill",
+    description:
+      "Starts grilling a ticket in an omp session in the project's main checkout (/skill:lul-workr-grill-jira-ticket, or -auto-grill- with mode auto) and returns at once with the grill and its pane; follow it with wait_session / read_session / answer_question, or grill_status. Give the GitHub issue `n`, the JIRA `key`, or both – a key alone works before any GitHub issue exists. At most one live grill per ticket.",
+    input: z.object({
+      slug,
+      n: z.number().int().positive().optional().describe("GitHub issue number of the ticket"),
+      key: jiraKey.optional(),
+      mode: z.enum(["interactive", "auto"]).default("interactive"),
+      advisor: z
+        .string()
+        .regex(/^[\w.:/-]{1,60}$/)
+        .optional()
+        .describe("auto mode only: the advisor model the skill consults"),
+      model: ompModel.optional(),
+      effort: effort.optional(),
+    }),
+    readOnly: false,
+    run: (a, ctx) => {
+      if (a.n === undefined && a.key === undefined)
+        throw new GateError("bad_request", "give n (GitHub issue) or key (JIRA key)");
+      return ctx.gate("sandcastle", { op: "grill-start", ...a }, { timeoutMs: START_MS });
+    },
+  }),
+  tool({
+    name: "jira_ticket_create",
+    group: "sandcastle",
+    title: "Create JIRA ticket",
+    description:
+      "Starts an omp session in the project's main checkout that turns a raw description into a JIRA ticket of the project's JIRA project (/skill:lul-workr-jira-ticket) with this machine's stored JIRA access, and returns at once with its pane. The skill researches, asks what is open and shows a preview before it creates anything: follow it with wait_session / read_session / answer_question.",
+    input: z.object({
+      slug,
+      description: z
+        .string()
+        .min(1)
+        .max(20_000)
+        .describe("what the ticket is about, in plain words"),
+      model: ompModel.optional(),
+      effort: effort.optional(),
+    }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "ticket-create", ...a }, { timeoutMs: START_MS }),
   }),
 
   // cleanup

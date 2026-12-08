@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Agent } from "../src/herdr";
 import { mcpConfigText } from "../src/mcp";
-import { compactTimeline, waitSession } from "../src/mcptools";
+import type { Grill } from "../src/grills";
+import { compactTimeline, grillSummary, type ToolCtx, TOOLS, waitSession } from "../src/mcptools";
 
 describe("compactTimeline", () => {
   test("keeps messages and the open question, drops thinking and bulky tool output", () => {
@@ -84,6 +85,180 @@ describe("waitSession", () => {
     const r = await waitSession("w1:p1", fake(["working"]), 3000);
     expect(r.status).toBe("working");
     expect(r.timedOut).toBe(true);
+  });
+});
+
+describe("grill and JIRA tools", () => {
+  /** Runs a tool like the server does (input parsed with its defaults) against a fake gate; returns its calls. */
+  async function call(name: string, args: Record<string, unknown>, reply: unknown = {}) {
+    const def = TOOLS.find((t) => t.name === name);
+    if (!def) throw new Error(`no tool ${name}`);
+    const calls: { command: string; body: unknown; opts?: { timeoutMs?: number } }[] = [];
+    const ctx: ToolCtx = {
+      gate: async (command, body, opts) => {
+        calls.push({ command, body, opts });
+        return reply;
+      },
+      agents: async () => [],
+      signal: new AbortController().signal,
+    };
+    const result = await def.run(def.input.parse(args), ctx);
+    return { def, calls, result };
+  }
+
+  test("grill_start: n, key or both, mode defaults to interactive, model and effort pass through", async () => {
+    const { def, calls } = await call("grill_start", {
+      slug: "acme/shop",
+      key: "SHOP-50",
+      model: "anthropic/claude-opus-5-5",
+      effort: "high",
+    });
+    expect(def.readOnly).toBe(false);
+    expect(def.group).toBe("sandcastle");
+    expect(calls).toEqual([
+      {
+        command: "sandcastle",
+        body: {
+          op: "grill-start",
+          slug: "acme/shop",
+          key: "SHOP-50",
+          mode: "interactive",
+          model: "anthropic/claude-opus-5-5",
+          effort: "high",
+        },
+        opts: { timeoutMs: 180_000 },
+      },
+    ]);
+    const auto = await call("grill_start", {
+      slug: "acme/shop",
+      n: 41,
+      key: "SHOP-41",
+      mode: "auto",
+      advisor: "gpt-5.5",
+    });
+    expect(auto.calls[0]?.body).toEqual({
+      op: "grill-start",
+      slug: "acme/shop",
+      n: 41,
+      key: "SHOP-41",
+      mode: "auto",
+      advisor: "gpt-5.5",
+    });
+    // neither n nor key: refused before the gate
+    await expect(call("grill_start", { slug: "acme/shop" })).rejects.toThrow(
+      "n (GitHub issue) or key",
+    );
+    // checked by the schema: a JIRA key, omp's thinking levels
+    expect(() => def.input.parse({ slug: "s", key: "shop-1" })).toThrow();
+    expect(() => def.input.parse({ slug: "s", n: 1, effort: "huge" })).toThrow();
+    expect(def.input.parse({ slug: "s", n: 1, effort: "xhigh" })).toMatchObject({
+      effort: "xhigh",
+    });
+  });
+
+  test("jira_ticket_create: the description, model and effort to the ticket-create op", async () => {
+    const { def, calls } = await call(
+      "jira_ticket_create",
+      { slug: "acme/shop", description: "Reset-Mail fehlt", effort: "medium" },
+      { pane: "w6:p1" },
+    );
+    expect(def.readOnly).toBe(false);
+    expect(calls).toEqual([
+      {
+        command: "sandcastle",
+        body: {
+          op: "ticket-create",
+          slug: "acme/shop",
+          description: "Reset-Mail fehlt",
+          effort: "medium",
+        },
+        opts: { timeoutMs: 180_000 },
+      },
+    ]);
+    expect(() => def.input.parse({ slug: "s", description: "" })).toThrow();
+  });
+
+  test("grill_status: the grills op, each grill with its progress", async () => {
+    const steps = [
+      "Ticket gelesen",
+      "Grill",
+      "JIRA-Kommentar",
+      "Spec/ADR-PR",
+      "Entwürfe",
+      "Story & Kinder",
+      "Bericht",
+    ].map((label, i) => ({
+      n: i + 1,
+      stage: `s${i}`,
+      label,
+      state: i < 3 ? "ok" : i === 3 ? "running" : "pending",
+      done: i < 3,
+      reason: null,
+    })) as Grill["steps"];
+    const grill = (over: Partial<Grill>): Grill => ({
+      id: "acme/shop#41",
+      slug: "acme/shop",
+      project: "shop",
+      n: 41,
+      key: "SHOP-41",
+      mode: "auto",
+      source: "hollr",
+      pane: "w6:p1",
+      status: "running",
+      steps,
+      step: 4,
+      paused: null,
+      flow: "f",
+      cwd: null,
+      startedAt: "2026-12-08T10:00:00.000Z",
+      updatedAt: null,
+      ...over,
+    });
+    const { def, calls, result } = await call(
+      "grill_status",
+      { slug: "acme/shop" },
+      {
+        grills: [
+          grill({}),
+          grill({
+            id: "|SHOP-50",
+            n: null,
+            key: "SHOP-50",
+            steps: null,
+            step: null,
+            pane: null,
+            status: "ended",
+          }),
+        ],
+      },
+    );
+    expect(def.readOnly).toBe(true);
+    expect(calls[0]).toMatchObject({
+      command: "sandcastle",
+      body: { op: "grills", slug: "acme/shop" },
+    });
+    const [running, keyOnly] = (result as { grills: Record<string, unknown>[] }).grills;
+    expect(running).toMatchObject({
+      n: 41,
+      key: "SHOP-41",
+      status: "running",
+      progress: "3/7 – 4. Spec/ADR-PR",
+    });
+    expect((running?.steps as unknown[]).length).toBe(7);
+    expect(keyOnly).toEqual({
+      id: "|SHOP-50",
+      slug: "acme/shop",
+      project: "shop",
+      key: "SHOP-50",
+      mode: "auto",
+      status: "ended",
+      progress: "unknown",
+      startedAt: "2026-12-08T10:00:00.000Z",
+    });
+    const all = steps?.map((s) => ({ ...s, done: true, state: "ok" as const })) ?? null;
+    expect(grillSummary(grill({ steps: all, step: 8, status: "done" })).progress).toBe(
+      "7/7 – fertig",
+    );
   });
 });
 
@@ -191,6 +366,8 @@ describe("hollr mcp", () => {
     const names = tools.map((t) => t.name);
     expect(names).toContain("list_sessions");
     expect(names).toContain("send_prompt");
+    for (const n of ["grill_start", "grill_status", "jira_ticket_create"])
+      expect(names).toContain(n);
     expect(tools.find((t) => t.name === "close_space")?.annotations?.destructiveHint).toBe(true);
     const call = replies.get(3)?.result as { isError?: boolean; content: Array<{ text: string }> };
     expect(call.isError).toBe(true);
@@ -201,5 +378,8 @@ describe("hollr mcp", () => {
     const names = toolsOf(await session(["--read-only"], opening, [2])).map((t) => t.name);
     expect(names).toContain("read_session");
     expect(names).not.toContain("send_prompt");
+    expect(names).toContain("grill_status");
+    expect(names).not.toContain("grill_start");
+    expect(names).not.toContain("jira_ticket_create");
   }, 20_000);
 });

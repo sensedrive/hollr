@@ -56,7 +56,8 @@ export interface Grill {
 /** `<state>/sandcastle/grills.json`: one entry per `grill-start`. */
 export interface GrillRecord {
   slug: string;
-  n: number;
+  /** null: a grill of a JIRA key alone (the skill cuts the GitHub issues itself) */
+  n: number | null;
   key: string | null;
   mode: GrillMode;
   advisor: string | null;
@@ -102,14 +103,16 @@ export function parseGrillLabel(
   return null;
 }
 
-export function grillLabel(g: { mode: GrillMode; key: string | null; n: number }): string {
-  return `${g.mode === "auto" ? "Auto-" : ""}Grill ${g.key ? `${g.key} · ` : ""}#${g.n}`;
+/** `Grill KEY · #n`, `Grill #n`, or `Grill KEY` for a key alone (GRILL_LABEL_KEY_ONLY_RE). */
+export function grillLabel(g: { mode: GrillMode; key: string | null; n: number | null }): string {
+  const ticket = g.n === null ? (g.key ?? "") : `${g.key ? `${g.key} · ` : ""}#${g.n}`;
+  return `${g.mode === "auto" ? "Auto-" : ""}Grill ${ticket}`;
 }
 
 export function grillPrompt(g: {
   mode: GrillMode;
   key: string | null;
-  n: number;
+  n: number | null;
   advisor: string | null;
 }): string {
   const arg = g.key ?? `#${g.n}`;
@@ -118,18 +121,20 @@ export function grillPrompt(g: {
     : `/skill:lul-workr-grill-jira-ticket ${arg}`;
 }
 
-/** The fields of a `grill-start` request, checked; German errors. */
+/** The fields of a `grill-start` request, checked; German errors. An issue number, a JIRA key or both. */
 export function validateGrillRequest(raw: {
   n?: unknown;
   key?: unknown;
   mode?: unknown;
   advisor?: unknown;
-}): { n: number; key: string | null; mode: GrillMode; advisor: string | null } {
-  const n = Number(raw.n);
-  if (!Number.isInteger(n) || n < 1)
-    throw new Error("Die Issue-Nummer muss eine ganze Zahl ab 1 sein.");
+}): { n: number | null; key: string | null; mode: GrillMode; advisor: string | null } {
   const key = raw.key === null || raw.key === undefined || raw.key === "" ? null : String(raw.key);
   if (key !== null && !KEY_RE.test(key)) throw new Error(`„${key}“ ist kein JIRA-Schlüssel.`);
+  const n = raw.n === null || raw.n === undefined || raw.n === "" ? null : Number(raw.n);
+  if (n === null && key === null)
+    throw new Error("Eine Issue-Nummer oder ein JIRA-Schlüssel ist nötig.");
+  if (n !== null && (!Number.isInteger(n) || n < 1))
+    throw new Error("Die Issue-Nummer muss eine ganze Zahl ab 1 sein.");
   if (raw.mode !== "interactive" && raw.mode !== "auto")
     throw new Error(`Unbekannter Modus „${String(raw.mode ?? "")}“ (interactive, auto).`);
   const advisor =

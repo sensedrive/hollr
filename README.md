@@ -100,6 +100,33 @@ their SSH tunnel. Hollr starts it on demand – the hollr binary runs the script
 it a per-start token that travels only in the URL fragment. The repo ships one: [`plugins/sandcastle/`](plugins/sandcastle/), an
 issue board for lul-workr projects with a Sandcastle queue and run view (`hollr plugin link plugins/sandcastle`).
 
+**MCP server.** `hollr mcp [--read-only]` offers Hollr to Claude Code, omp, Cursor and other agents over stdio – locally or as
+`ssh user@host hollr mcp`; `hollr mcp config` prints ready-made entries. Every tool runs a `hollr gate` command, so checks, log
+and errors are the apps'. `--read-only` registers only the reading tools.
+
+| Group | Tools |
+|---|---|
+| Sessions | `list_sessions`, `read_session`, `read_screen`, `wait_session`, `start_session`, `send_prompt`, `answer_question`, `send_keys`, `close_session`, `fork_session`, `switch_model`, `list_models`, `rename_tab`, `list_skills`, `list_chats`, `start_chat`, `resume_chat` |
+| Spaces | `list_spaces`, `space_info`, `create_space`, `create_worktree`, `list_space_worktrees`, `open_worktree`, `rename_space`, `close_space` |
+| Git & files | `git_status`, `git_diff`, `git_log`, `git_show`, `git_commit_diff`, `git_branches`, `git_stage`, `git_unstage`, `git_discard`, `git_commit`, `git_push`, `git_open_pr`, `list_files`, `find_files`, `read_file` |
+| Server | `server_info`, `usage_limits`, `usage_history`, `list_ports`, `tool_versions`, `update_tool` |
+| Sandcastle | `sandcastle_projects`, `sandcastle_status`, `sandcastle_log`, `sandcastle_queue`, `sandcastle_queue_add`, `sandcastle_queue_remove`, `sandcastle_preview`, `sandcastle_start`, `sandcastle_advance`, `sandcastle_stop_track`, `sandcastle_stop`, `sandcastle_release` |
+| Grills & JIRA | `grill_status`, `grill_start`, `jira_ticket_create` |
+| Cleanup | `cleanup_scan`, `build_dirs_check`, `remove_worktree`, `prune_worktrees`, `remove_build_dirs`, `remove_docker`, `clean_cache`, `end_process`, `git_cleanup` |
+
+Grills and JIRA tickets run as omp sessions in the project's main checkout and return at once with their pane – follow them
+with `wait_session`, `read_session` and `answer_question`:
+
+- `grill_start {slug, n?, key?, mode?, advisor?, model?, effort?}` – grills a ticket (`/skill:lul-workr-grill-jira-ticket`, or
+  `-auto-grill-` with `mode: "auto"`); the GitHub issue `n`, the JIRA `key` or both – a key alone works before any GitHub issue
+  exists. At most one live grill per ticket.
+- `grill_status {slug?}` – the grills on the machine with status, pane and their progress through the 7 steps.
+- `jira_ticket_create {slug, description, model?, effort?}` – turns a raw description into a ticket of the project's JIRA
+  project (`/skill:lul-workr-jira-ticket`) with the JIRA access stored under Settings › Zugänge.
+
+`model` is an omp model (`anthropic/claude-opus-5-5` or just `claude-opus-5-5`, see `list_models` kind `omp`), `effort` omp's
+thinking level (`auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`); without them the session starts with omp's defaults.
+
 ## Apps
 
 | | |

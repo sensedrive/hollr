@@ -713,7 +713,7 @@ async function gate(): Promise<number> {
       return 0;
     }
     case "sandcastle": {
-      // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queue-set|queue-add|queue-remove|preview|start|advance|track-stop|release|stop|grill-start|setup-*|branch-checkout(s)|upkeep-*}
+      // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queue-set|queue-add|queue-remove|preview|start|advance|track-stop|release|stop|grill-start|ticket-create|setup-*|branch-checkout(s)|upkeep-*}
       try {
         const req = JSON.parse((await readStdinLine(256 * 1024)) || "{}") as SandcastleRequest;
         // op and slug only: setup-files-read answers and setup-files-write carries file contents (env secrets)
@@ -728,6 +728,7 @@ async function gate(): Promise<number> {
             "queue-add",
             "queue-remove",
             "grill-start",
+            "ticket-create",
             "setup-clone",
             "setup-files-read",
             "setup-files-write",
@@ -740,7 +741,7 @@ async function gate(): Promise<number> {
         )
           log(
             "gate",
-            `sandcastle ${req.op}${req.slug ? ` ${req.slug}` : ""}${req.op === "grill-start" ? ` #${String(req.n)}` : ""}${typeof req.track === "string" ? ` Spur ${req.track}` : ""}${req.op === "advance" && req.force === true ? " force" : ""}${req.op === "branch-checkout" && typeof req.branch === "string" ? ` ${req.branch}` : ""}`,
+            `sandcastle ${req.op}${req.slug ? ` ${req.slug}` : ""}${req.op === "grill-start" ? ` ${req.n !== undefined && req.n !== null ? `#${String(req.n)}` : String(req.key ?? "")}` : ""}${typeof req.track === "string" ? ` Spur ${req.track}` : ""}${req.op === "advance" && req.force === true ? " force" : ""}${req.op === "branch-checkout" && typeof req.branch === "string" ? ` ${req.branch}` : ""}`,
           );
         const op = req.op ?? "";
         const handler = (SETUP_OPS as readonly string[]).includes(op)
