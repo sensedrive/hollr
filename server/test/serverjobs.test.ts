@@ -6,7 +6,6 @@ import { dirname, join } from "node:path";
 import { type CleanJob, JobQueue } from "../src/cleanupjobs";
 import { jobBase } from "../src/sandcastlesetup";
 import { type JobsRequest, type ServerJob, serverJobs } from "../src/serverjobs";
-import { files as toolFiles } from "../src/tools";
 
 // one machine whose stores hold a job of every kind; nothing runs: no worker is started (no cli)
 const root = mkdtempSync(join(tmpdir(), "hollr-jobs-"));
@@ -113,10 +112,11 @@ beforeAll(async () => {
   put(`${install}.json`, { pid: gone.pid, startedAt: STARTED });
   put(`${install}.exit`, "0\n");
   put(`${install}.log`, "Done in 4s\n");
-  const omp = toolFiles("omp");
-  put(omp.pid, String(gone.pid));
-  put(omp.exit, "1\n");
-  put(omp.log, "downloading\nerror: no space left on device\n");
+  // where tools.ts keeps an update's pid, exit code and log
+  const omp = join(root, ".local", "state", "hollr", "tools", "omp");
+  put(`${omp}.pid`, String(gone.pid));
+  put(`${omp}.exit`, "1\n");
+  put(`${omp}.log`, "downloading\nerror: no space left on device\n");
 });
 
 afterAll(() => {

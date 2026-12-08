@@ -133,7 +133,8 @@ thinking level (`auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max
 machines): the omp model and thinking level Hollr starts its own sessions with, per role – `grill`, `autoGrill`, `ticket`
 (`jira_ticket_create`), `sandcastleSession` (the session that drives a run), `sandcastleAgents` (the run's build agents when
 its config names no agent) – and the auto-grill `advisor`. Precedence everywhere: the value in the call > this setting >
-omp's default (build agents: the project's default agent). A call's `model` replaces only the model, its `effort` only the level.
+omp's default (build agents: the project's default agent). A call's `model` replaces only the model, its `effort` only the
+level; left out, the setting decides, and `null` asks for omp's default (`advisor: null`: no advisor) even where a setting exists.
 
 Slow work runs as background jobs on the server: the cleanup, setup, upkeep and update tools queue or start one and return
 at once. `list_jobs` shows them all – kind, id, what they do, state, progress and a failure's output tail –, `read_job` a
@@ -142,7 +143,8 @@ tool update is retried by starting it again.
 
 - `sandcastle_queue_set {slug, tracks?, tickets?, config?, order?}` – the project's run plan on this machine: `tracks`
   („Spuren“) as `{id, segments, auto}`, each segment a list of issue numbers that become one run and one pull request, the
-  first one active; the list replaces the stored tracks. `sandcastle_advance` starts a track's active segment.
+  first one active; the list replaces the stored tracks. `sandcastle_advance` starts a track's active segment. A `config`
+  with an `agent` pins the build agents; without one every start follows the machine's `sandcastleAgents` model.
 - `setup_*` bring a repo onto the machine for Sandcastle runs (checklist, clone, the untracked setup files, install),
   `branch_checkout` opens a pull request's branch as a worktree space, `upkeep_*` keep a project current (state, migration
   to the lul-workr bundle as a pull request, pull, sandbox image). `setup_files_read` returns file contents with env

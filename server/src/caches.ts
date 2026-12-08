@@ -382,6 +382,13 @@ async function runJob(job: CleanJob): Promise<void> {
 
 const jobs = new JobQueue("caches", runJob);
 
+/** The clearing jobs as the apps see them (a job whose worker died has failed); queued ones get a worker. */
+export const liveJobs = (now: number, cli: string[], spawn: Spawn): CleanJob[] =>
+  jobs.live(now, cli, spawn);
+
+/** What `retry` / `dismiss` take for a job's key: the cache's (or Mole job's) id. */
+export const jobRef = (key: string) => ({ id: key.replace(/^cache:/, "") });
+
 export interface CachesRequest {
   op?: "scan" | "rescan" | "refresh" | "clean" | "mole" | "retry" | "dismiss" | "work";
   /** clean, retry, dismiss: the cache's id (`bun`, `brew` …); mole: `mole-install` · `mole-purge` · `mole-clean` */

@@ -4,17 +4,31 @@
  * steps and the tool updates. Nothing is stored here: every job is read from its own store as the apps see it, a
  * job's whole output comes from that store, and `retry` / `dismiss` are the store's own gate ops.
  */
-import { readFileSync, statSync } from "node:fs";
 import { hostname } from "node:os";
-import { type ArtifactsRequest, artifacts } from "./artifacts";
-import { type CachesRequest, cachesGate } from "./caches";
-import { alive, JobQueue, type Spawn, tail } from "./cleanupjobs";
-import { type DockerRequest, dockerGate } from "./docker";
-import { type GitCleanRequest, gitclean } from "./gitclean";
+import {
+  type ArtifactsRequest,
+  liveJobs as artifactJobs,
+  jobRef as artifactRef,
+  artifacts,
+} from "./artifacts";
+import {
+  type CachesRequest,
+  liveJobs as cacheJobs,
+  jobRef as cacheRef,
+  cachesGate,
+} from "./caches";
+import { type Spawn, tail } from "./cleanupjobs";
+import {
+  type DockerRequest,
+  dockerGate,
+  liveJobs as dockerJobs,
+  jobRef as dockerRef,
+} from "./docker";
+import { type GitCleanRequest, liveJobs as gitJobs, parseKey as gitRef, gitclean } from "./gitclean";
 import { type ProcsRequest, liveJobs as procJobs, procs } from "./procs";
 import { projectCache, spawnDetached } from "./sandcastle";
 import { jobBase, jobState, type SetupJob, validSlug } from "./sandcastlesetup";
-import { tail as logTail, TOOL_NAMES, files as toolFiles } from "./tools";
+import { tail as logTail, TOOL_NAMES, toolJob } from "./tools";
 import { type WorktreesRequest, liveJobs as worktreeJobs, worktrees } from "./worktrees";
 
 export const JOB_KINDS = [
@@ -81,8 +95,6 @@ const ALL_LINES = Number.MAX_SAFE_INTEGER;
 const MAX_OUTPUT = 150_000;
 const MAX_SLUGS = 60;
 
-const iso = (ms: number) => new Date(ms).toISOString();
-
 /** A job of one of the queues: a file per job with its phase, the output's tail in `error`. */
 function queueEntry(
   kind: StoreKind,
@@ -99,7 +111,7 @@ function queueEntry(
       label,
       state,
       ...(state === "running" ? { progress: j.phase } : {}),
-      startedAt: iso(j.startedAt),
+      startedAt: new Date(j.startedAt).toISOString(),
       ...(state === "failed" ? { error: tail(j.error ?? "", TAIL_LINES) } : {}),
     },
     output: () => j.error ?? "",
@@ -107,15 +119,12 @@ function queueEntry(
   };
 }
 
-/** What each cleanupjobs queue's retry / dismiss take, from the job's key. */
-const QUEUE_REF = {
-  artifacts: (key: string) => ({ root: key.replace(/^artifacts:/, "") }),
-  docker: (key: string) => ({ key }),
-  caches: (key: string) => ({ id: key.replace(/^cache:/, "") }),
-  gitclean: (key: string) => {
-    const [kind, repo, ...name] = key.split("|");
-    return { kind, repo, name: name.join("|") };
-  },
+/** The cleanupjobs queues: each store's own view of its jobs, and what its retry / dismiss take for a job's key. */
+const QUEUES = {
+  artifacts: { live: artifactJobs, ref: artifactRef },
+  docker: { live: dockerJobs, ref: dockerRef },
+  caches: { live: cacheJobs, ref: cacheRef },
+  gitclean: { live: gitJobs, ref: gitRef },
 };
 
 /** The jobs of one store, as its own view shows them (a job whose worker died has failed). */
@@ -142,10 +151,9 @@ function storeEntries(kind: StoreKind | "tools", ctx: Ctx): Entry[] {
     case "tools":
       return toolEntries();
     default:
-      // read only: the worker `live` starts for a queued job is `hollr gate <kind>`, which has the runner
-      return new JobQueue(kind, () => Promise.reject(new Error("no runner")))
+      return QUEUES[kind]
         .live(ctx.now, ctx.cli, ctx.spawn)
-        .map((j) => queueEntry(kind, j.key, j.label, j, QUEUE_REF[kind](j.key)));
+        .map((j) => queueEntry(kind, j.key, j.label, j, QUEUES[kind].ref(j.key)));
   }
 }
 
@@ -187,35 +195,23 @@ function stepEntries(slugs: string[]): Entry[] {
 function toolEntries(): Entry[] {
   const out: Entry[] = [];
   for (const name of TOOL_NAMES) {
-    const f = toolFiles(name);
-    let pid: number;
-    let startedAt: string;
-    try {
-      pid = Number(readFileSync(f.pid, "utf8"));
-      startedAt = iso(statSync(f.pid).mtimeMs);
-    } catch {
-      continue;
-    }
-    let exit: number | undefined;
-    try {
-      exit = Number(readFileSync(f.exit, "utf8").trim());
-    } catch {}
-    const running = exit === undefined && alive(pid);
+    const j = toolJob(name);
+    if (!j.startedAt) continue;
     // gone without an exit code: killed (reboot, OOM) – as a setup step reports it
-    const code = running ? undefined : (exit ?? -1);
+    const code = j.running ? undefined : (j.exit ?? -1);
     const failed = code !== undefined && code !== 0;
     out.push({
       job: {
         kind: "tools",
         id: name,
         label: `Werkzeug installieren / aktualisieren: ${name}`,
-        state: running ? "running" : failed ? "failed" : "done",
-        ...(running ? { progress: logTail(f.log, 1) } : {}),
-        startedAt,
+        state: j.running ? "running" : failed ? "failed" : "done",
+        ...(j.running ? { progress: logTail(j.logFile, 1) } : {}),
+        startedAt: j.startedAt,
         ...(code !== undefined ? { exit: code } : {}),
-        ...(failed ? { error: logTail(f.log, TAIL_LINES) ?? "" } : {}),
+        ...(failed ? { error: logTail(j.logFile, TAIL_LINES) ?? "" } : {}),
       },
-      output: () => logTail(f.log, ALL_LINES) ?? "",
+      output: () => logTail(j.logFile, ALL_LINES) ?? "",
     });
   }
   return out;

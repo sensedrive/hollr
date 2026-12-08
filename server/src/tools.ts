@@ -2,7 +2,7 @@
  * Install / update the tools Hollr builds on (herdr, omp, Claude Code, Codex, lul-workr, hollr itself)
  * from the app. Fixed commands only; each runs detached with a log the app polls.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type Lang, tr } from "./i18n";
@@ -164,7 +164,7 @@ export interface ToolState {
   latestError?: string;
 }
 
-export function files(name: ToolName) {
+function files(name: ToolName) {
   const dir = STATE();
   return {
     log: join(dir, `${name}.log`),
@@ -346,6 +346,31 @@ export async function latestVersions(
   return v;
 }
 
+export interface ToolJob {
+  running: boolean;
+  /** the exit code once it finished; absent while it runs, and when it went without one (killed) */
+  exit?: number;
+  /** ISO; null: this tool was never installed or updated from Hollr */
+  startedAt: string | null;
+  /** its log (`tail` reads it) */
+  logFile: string;
+}
+
+/** The last install / update of a tool: whether it runs, how it ended, where its log is. */
+export function toolJob(name: ToolName): ToolJob {
+  const f = files(name);
+  const running = alive(f.pid) && !existsSync(f.exit);
+  let exit: number | undefined;
+  try {
+    exit = Number(readFileSync(f.exit, "utf8").trim());
+  } catch {}
+  let startedAt: string | null = null;
+  try {
+    startedAt = statSync(f.pid).mtime.toISOString();
+  } catch {}
+  return { running, exit: running ? undefined : exit, startedAt, logFile: f.log };
+}
+
 export function toolStates(
   currentHollr: string,
   latest: Partial<Record<ToolName, string>> = {},
@@ -353,13 +378,8 @@ export function toolStates(
   latestErrorFor?: () => { error?: string },
 ): ToolState[] {
   return TOOL_NAMES.map((name) => {
-    const f = files(name);
+    const job = toolJob(name);
     const v = version(name, currentHollr);
-    const running = alive(f.pid) && !existsSync(f.exit);
-    let exit: number | undefined;
-    try {
-      exit = Number(readFileSync(f.exit, "utf8").trim());
-    } catch {}
     const target = latest[name];
     const latestError =
       name === "lul-workr" && !target
@@ -373,9 +393,9 @@ export function toolStates(
       updateAvailable: Boolean(v && target && newer(target, v)),
       ...(latestError ? { latestError } : {}),
       installed: v !== undefined,
-      running,
-      exit: running ? undefined : exit,
-      log: running || exit !== undefined ? tail(f.log) : undefined,
+      running: job.running,
+      exit: job.exit,
+      log: job.running || job.exit !== undefined ? tail(job.logFile) : undefined,
     };
   });
 }
