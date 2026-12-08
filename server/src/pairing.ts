@@ -46,11 +46,22 @@ export function authorizedKeysPath(): string {
   return Bun.env.HOLLR_AUTHORIZED_KEYS ?? join(homedir(), ".ssh", "authorized_keys");
 }
 
+/** sshd's single-quoted argument (authorized_keys `command=`). */
+const quoteArg = (s: string) => `'${s.replace(/'/g, "")}'`;
+
 /** Absolute command sshd should run for this binary (compiled) or dev script. */
 export function selfCommand(): string {
   const main = Bun.main;
-  const q = (s: string) => `'${s.replace(/'/g, "")}'`;
-  return main.endsWith(".ts") ? `${q(process.execPath)} ${q(main)}` : q(process.execPath);
+  return main.endsWith(".ts")
+    ? `${quoteArg(process.execPath)} ${quoteArg(main)}`
+    : quoteArg(process.execPath);
+}
+
+/** The installed hollr – install.sh ($HOME/.local/bin), the updater and the watcher's service all use it; undefined
+ *  when there is none (a checkout or a build used on its own). */
+export function installedHollr(): string | undefined {
+  const bin = join(Bun.env.HOME || homedir(), ".local", "bin", "hollr");
+  return existsSync(bin) ? bin : undefined;
 }
 
 function sshString(data: Uint8Array): Buffer {
@@ -192,7 +203,11 @@ export function enroll(pairingId: string, devicePublicLine: string, name: string
  */
 export function deviceOptions(): string {
   const permits = ["localhost", "127.0.0.1", "[::1]"].map((h) => `permitopen="${h}:*"`);
-  return ["restrict", "port-forwarding", ...permits, `command="${selfCommand()} gate"`].join(",");
+  // the installed hollr, not whichever copy runs: a build, a checkout or `hollr mcp` from elsewhere would otherwise
+  // repoint every paired device at itself – and lock them out once it is deleted
+  const installed = installedHollr();
+  const hollr = installed ? quoteArg(installed) : selfCommand();
+  return ["restrict", "port-forwarding", ...permits, `command="${hollr} gate"`].join(",");
 }
 
 /** Brings device keys paired with older versions to the current options (idempotent). */

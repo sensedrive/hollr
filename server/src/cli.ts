@@ -69,6 +69,7 @@ import {
   buildPayload,
   endConfirmation,
   enroll,
+  installedHollr,
   listDevices,
   newBootstrapKey,
   PAIRING_TTL_SEC,
@@ -1408,9 +1409,11 @@ async function main(argv: string[]): Promise<number> {
       if (args[0] === "config") {
         const os = await import("node:os");
         const ts = tailscaleInfo();
+        // clients keep this entry: the installed hollr, which updates keep current – not a build that runs it once
+        const installed = installedHollr();
         console.log(
           mcpConfigText({
-            cli: hollrCli(),
+            cli: installed ? [installed] : hollrCli(),
             user: os.userInfo().username,
             host:
               ts.state === "Running" && ts.dnsName ? ts.dnsName.replace(/\.$/, "") : os.hostname(),

@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { encodeFrame, encodeJson, FRAME_AUDIO, FRAME_JSON, FrameDecoder } from "../src/frames";
 import { Herdr, toAgent } from "../src/herdr";
 import { SpeakerCapture, speakerCaptureCommand } from "../src/macaudio";
@@ -98,6 +106,34 @@ describe("pairing", () => {
     expect(readFileSync(file, "utf8")).toStartWith("ssh-ed25519 AAAAother user@laptop\n");
     expect(upgradeDeviceKeys()).toBe(0);
     expect(listDevices().map((d) => d.name)).toEqual(["Old Phone"]);
+  });
+
+  test("device keys run the installed hollr, whichever copy writes them", () => {
+    const home = join(dir, "home");
+    const installed = join(home, ".local", "bin", "hollr");
+    mkdirSync(dirname(installed), { recursive: true });
+    writeFileSync(installed, "", { mode: 0o755 });
+    const realHome = Bun.env.HOME;
+    Bun.env.HOME = home;
+    try {
+      const file = Bun.env.HOLLR_AUTHORIZED_KEYS ?? "";
+      // paired while a build ran the gate: its own path in the forced command
+      writeFileSync(
+        file,
+        `restrict,port-forwarding,permitopen="localhost:*",permitopen="127.0.0.1:*",permitopen="[::1]:*",command="'/tmp/build/hollr-darwin-arm64' gate" ${newBootstrapKey().publicLine} hollr-device:abcd Phone\n`,
+      );
+      expect(upgradeDeviceKeys()).toBe(1);
+      expect(upgradeDeviceKeys()).toBe(0);
+      const { id } = addBootstrap(newBootstrapKey().publicLine);
+      enroll(id, newBootstrapKey().publicLine, "Pad");
+      const commands = readFileSync(file, "utf8")
+        .split("\n")
+        .filter((l) => l.includes("hollr-device:"))
+        .map((l) => l.match(/command="([^"]+)"/)?.[1]);
+      expect(commands).toEqual([`'${installed}' gate`, `'${installed}' gate`]);
+    } finally {
+      Bun.env.HOME = realHome;
+    }
   });
 
   test("expired bootstrap is rejected", () => {
