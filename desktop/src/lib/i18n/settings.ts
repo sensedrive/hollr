@@ -199,6 +199,8 @@ export default {
     "Runs & Grills calmer: one line per entry, colour only where something waits or runs; Sandcastle entries can no longer be hidden. In the run plan a track is „free“ again after its run.",
   "Optisch nachgebessert: Update-Hinweis, schmale Fenster, Inbox wenn eine Maschine nicht erreichbar ist.":
     "Visual touch-ups: update notice, narrow windows, Inbox when a machine is unreachable.",
+  "herdr startet mit Hollr: Nach dem Anmelden, nach einem Neustart und nach jedem Hollr-Update bringt Hollr den herdr-Server hoch, wenn er nicht läuft – und wieder, wenn er wegbleibt. Braucht Hollr 0.68.9 auf dem Rechner.":
+    "herdr starts with Hollr: after logging in, after a restart and after every Hollr update, Hollr brings the herdr server up when it isn't running – and again when it stays gone. Needs Hollr 0.68.9 on the machine.",
   "Recto-Links öffnen auf dem Rechner, auf dem du klickst: Die App schickt sie nicht mehr über die Verbindung zum Server, sondern direkt an Hollr auf diesem Mac, ohne Rückfrage. Braucht Hollr 0.68.7 auf diesem Mac.":
     "Recto links open on the computer you click them on: the app no longer sends them over the connection to the server but straight to Hollr on this Mac, without asking. Needs Hollr 0.68.7 on this Mac.",
   "Recto-Links: „hollr recto link <datei>“ schreibt einen Link auf einen Entwurf, der auf jedem Mac mit Hollr an derselben Stelle in Recto öffnet – im Checkout dieses Rechners, egal wo er liegt. „recto <ordner>“ öffnet ein Projekt aus dem Terminal. Braucht Hollr 0.68.7 auf dem Rechner.":

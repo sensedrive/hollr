@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 130,
+    version: "0.68.9",
+    date: "08.12.2026",
+    items: [
+      { icon: "🐑", text: "herdr startet mit Hollr: Nach dem Anmelden, nach einem Neustart und nach jedem Hollr-Update bringt Hollr den herdr-Server hoch, wenn er nicht läuft – und wieder, wenn er wegbleibt. Braucht Hollr 0.68.9 auf dem Rechner." },
+    ],
+  },
+  {
     build: 129,
     version: "0.68.8",
     date: "07.12.2026",
