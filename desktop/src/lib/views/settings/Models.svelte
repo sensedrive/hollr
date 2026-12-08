@@ -3,6 +3,7 @@
   // sessions and Sandcastle runs with (`settings` gate, server/src/settings.ts). Per machine, never synced: with
   // several paired machines the switch on top picks the one shown (first the current one). Every change is saved at
   // once as a patch of that one role; the row then shows what the gate stored.
+  import { SvelteSet } from "svelte/reactivity";
   import { gate, type ModelList } from "$lib/api";
   import Icon from "$lib/components/git/Icon.svelte";
   import ModelDialog from "$lib/components/ModelDialog.svelte";
@@ -23,8 +24,8 @@
   let rows = $state<Record<string, Row>>({});
   /** `${server}|${slot}` → the gate's refusal of the last change there */
   let errors = $state<Record<string, string>>({});
-  /** `${server}|${slot}` being saved */
-  let saving = $state<string | null>(null);
+  /** every `${server}|${slot}` being saved – saves of different rows overlap */
+  const saving = new SvelteSet<string>();
   let reloading = $state(false);
   /** the role whose model picker is open */
   let picking = $state<ModelRole | null>(null);
@@ -61,7 +62,7 @@
 
   async function save(id: string, slot: Slot, patch: ModelSettingsPatch) {
     const key = `${id}|${slot}`;
-    saving = key;
+    saving.add(key);
     delete errors[key];
     try {
       const { settings } = await setModelSettings(id, patch);
@@ -70,13 +71,19 @@
     } catch (e) {
       errors[key] = errText(e);
     }
-    saving = null;
+    saving.delete(key);
   }
 
   function pickModel(role: ModelRole, model: string | null, level?: string) {
     const current = stored(server)?.models[role];
     picking = null;
     if (current) void save(server, role, rolePatch(role, current, { model, level: level ?? null }));
+  }
+
+  /** the picker asked omp anew: the marks of this view follow the same list */
+  function listReloaded(id: string, omp: ModelList) {
+    const r = rows[id];
+    if (r && "omp" in r) r.omp = omp;
   }
 
   /** afterwards the control shows what is stored – after a refusal the old value */
@@ -150,16 +157,19 @@
             {#if gone}<span class="small warn">{t("omp bietet dieses Modell hier nicht mehr an – Hollr startet damit keine Sitzung.")}</span>{/if}
             {#if errors[key]}<span class="small bad">{errors[key]}</span>{/if}
           </div>
-          <button class="pick model" class:unset={!choice.model} disabled={saving === key} aria-label={t("Modell")} title={choice.model ?? undefined}
+          <button class="pick model" class:unset={!choice.model} disabled={saving.has(key)} aria-label={t("Modell")} title={choice.model ?? undefined}
             onclick={() => (picking = role)}>
             <span class="grow ellipsis" class:mono={!!choice.model}>{choice.model ?? t(emptyModelLabel(role))}</span>
             <Icon name="chevronD" size={14} />
           </button>
-          <select class="level" class:unset={!choice.level} aria-label={omp.levelName} value={choice.level ?? ""}
-            disabled={saving === key || levelLocked(role, choice)} onchange={(e) => changeLevel(role, e.currentTarget)}>
-            <option value="">{t("Standard")}</option>
-            {#each levelChoices(omp.levels, choice.level) as l (l)}<option value={l}>{l}</option>{/each}
-          </select>
+          <span class="level field">
+            <select class:unset={!choice.level} aria-label={omp.levelName} value={choice.level ?? ""}
+              disabled={saving.has(key) || levelLocked(role, choice)} onchange={(e) => changeLevel(role, e.currentTarget)}>
+              <option value="">{t("Standard")}</option>
+              {#each levelChoices(omp.levels, choice.level) as l (l)}<option value={l}>{l}</option>{/each}
+            </select>
+            <Icon name="chevronD" size={14} />
+          </span>
         </div>
         {#if role === "autoGrill"}
           {@const advisorKey = `${server}|advisor`}
@@ -170,7 +180,7 @@
               {#if errors[advisorKey]}<span class="small bad">{errors[advisorKey]}</span>{/if}
             </div>
             <input class="advisor mono" value={settings.advisor ?? ""} maxlength="60" spellcheck="false" autocomplete="off"
-              disabled={saving === advisorKey} onchange={(e) => changeAdvisor(e.currentTarget)} />
+              disabled={saving.has(advisorKey)} onchange={(e) => changeAdvisor(e.currentTarget)} />
           </label>
         {/if}
       {/each}
@@ -180,9 +190,10 @@
 
 {#if picking}
   {@const role = picking}
-  {@const choice = stored(server)?.models[role]}
-  <ModelDialog {server} kind="omp" instant model={choice?.model ?? undefined} level={choice?.level ?? undefined}
-    defaultLabel={t(emptyModelLabel(role))} onClose={() => (picking = null)}
+  {@const id = server}
+  {@const choice = stored(id)?.models[role]}
+  <ModelDialog server={id} kind="omp" instant model={choice?.model ?? undefined} level={choice?.level ?? undefined}
+    defaultLabel={t(emptyModelLabel(role))} onClose={() => (picking = null)} onReload={(list) => listReloaded(id, list)}
     onPick={(model, level) => pickModel(role, model, level)} onPickDefault={(level) => pickModel(role, null, level)} />
 {/if}
 
@@ -205,18 +216,19 @@
   .model { width: 250px; flex: none; box-sizing: border-box; }
   .level { width: 112px; flex: none; box-sizing: border-box; }
   /* drawn like the model field beside it, not as the webview's native menu button */
-  select.level { appearance: none; -webkit-appearance: none; cursor: pointer; padding: 0 28px 0 12px; font-size: 13px;
-    background: var(--raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237d8491' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center; }
+  .field { position: relative; display: inline-flex; }
+  .field select { appearance: none; -webkit-appearance: none; cursor: pointer; width: 100%; padding: 0 28px 0 12px; font-size: 13px; }
+  .field :global(svg) { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+  .field:has(select:disabled) :global(svg) { opacity: .45; }
   .pick { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; width: 250px; flex: none; box-sizing: border-box;
     min-height: 36px; padding: 0 10px 0 12px; border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--border); font-size: 12px; }
   .pick:hover:not(:disabled), .pick:focus-visible { border-color: var(--accent); }
   .pick:disabled, select:disabled, input:disabled { opacity: .45; cursor: default; }
-  .pick :global(svg) { color: var(--dim); flex: none; }
+  .pick :global(svg), .field :global(svg) { color: var(--dim); flex: none; }
   .pick.unset { color: var(--muted); font-size: 13px; }
   select.unset { color: var(--muted); }
   .advisor { width: 370px; flex: none; box-sizing: border-box; font-size: 12px; }
   .pill.gone { height: 18px; border: 0; background: color-mix(in srgb, var(--orange) 14%, transparent); color: var(--orange); }
-  .muted { color: var(--muted); }
   .warn { color: var(--orange); }
   .bad { color: var(--red); }
 </style>

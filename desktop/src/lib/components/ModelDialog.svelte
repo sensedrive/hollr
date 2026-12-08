@@ -8,7 +8,7 @@
   import { t } from "../i18n";
   import Modal from "./Modal.svelte";
 
-  let { server, kind, current, onClose, onPick, pickLabel, model: initialModel, level: initialLevel, onPickDefault, defaultLabel, instant = false }: {
+  let { server, kind, current, onClose, onPick, pickLabel, model: initialModel, level: initialLevel, onPickDefault, defaultLabel, onReload, instant = false }: {
     server: string; kind: string; current?: string; onClose: () => void;
     onPick: (model: string, level?: string) => void | Promise<void>; pickLabel?: string;
     /** preselected model / level */
@@ -16,6 +16,8 @@
     /** offers "no model" as the first choice – for new sessions and Settings › Modelle; `defaultLabel` names it
      *  (default: "Standard des Agents") */
     onPickDefault?: (level?: string) => void; defaultLabel?: string;
+    /** the list the agent returned when asked anew („Liste neu laden“) – for a caller that shows it too */
+    onReload?: (list: ModelList) => void;
     /** a click on a model picks it right away (no confirm button) */
     instant?: boolean;
   } = $props();
@@ -43,7 +45,8 @@
 
   async function load(refresh = false) {
     try {
-      list = refresh ? await api.gate<ModelList>(server, `models ${kind} refresh`) : await api.models(server, kind);
+      if (refresh) onReload?.((list = await api.gate<ModelList>(server, `models ${kind} refresh`)));
+      else list = await api.models(server, kind);
       error = "";
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
