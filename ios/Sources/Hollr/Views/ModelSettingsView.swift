@@ -133,8 +133,8 @@ struct ModelSettingsView: View {
             if let settings {
                 if status == nil, omp?.models.isEmpty ?? true {
                     Section {
-                        notice(String(localized: "omp hat keine Modelle gemeldet."), reload: true,
-                               detail: String(localized: "Gespeicherte Werte bleiben lesbar."))
+                        notice(String(localized: "omp hat auf diesem Rechner keine Modelle geliefert. Die gespeicherten Werte bleiben."),
+                               reload: true)
                     }
                     .listRowBackground(Theme.card)
                 }
@@ -218,18 +218,20 @@ struct ModelSettingsView: View {
         return Button {
             picking = role
         } label: {
-            HStack(spacing: Gap.m) {
-                Text("Modell").font(Typo.md.weight(.medium)).foregroundStyle(Theme.fg)
-                Spacer(minLength: Gap.s)
-                VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: Gap.m) {
+                    Text("Modell").font(Typo.md.weight(.medium)).foregroundStyle(Theme.fg)
+                    Spacer(minLength: Gap.s)
                     Text(stored?.name ?? role.emptyTitle)
                         .font(stored.map { $0.name == choice.model ? Typo.monoSmall : Typo.md } ?? Typo.md)
                         .foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle)
-                    if stored?.unavailable == true {
-                        Text("nicht mehr verfügbar").font(Typo.sm).foregroundStyle(Theme.warn)
-                    }
+                    if stored?.unavailable == true { Pill(text: String(localized: "nicht verfügbar"), tint: Theme.warn) }
+                    IconView(.chevronRight, size: 12).foregroundStyle(Theme.dim)
                 }
-                IconView(.chevronRight, size: 12).foregroundStyle(Theme.dim)
+                if stored?.unavailable == true {
+                    Text("omp bietet dieses Modell hier nicht mehr an – Hollr startet damit keine Sitzung.")
+                        .font(Typo.sm).foregroundStyle(Theme.warn)
+                }
             }
             .contentShape(Rectangle())
         }
@@ -248,12 +250,9 @@ struct ModelSettingsView: View {
         }
     }
 
-    private func notice(_ text: String, reload: Bool, detail: String? = nil) -> some View {
+    private func notice(_ text: String, reload: Bool) -> some View {
         HStack(spacing: Gap.m) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(text).font(Typo.md.weight(.semibold)).foregroundStyle(reload ? Theme.warn : Theme.muted)
-                if let detail { Text(detail).font(Typo.sm).foregroundStyle(Theme.muted) }
-            }
+            Text(text).font(Typo.md).foregroundStyle(reload ? Theme.warn : Theme.muted)
             Spacer(minLength: Gap.s)
             if reload {
                 Button("Neu laden") { Task { await load() } }.buttonStyle(.hollr(.primary, small: true))
