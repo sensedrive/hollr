@@ -56,7 +56,8 @@ curl -fsSL https://raw.githubusercontent.com/sensedrive/hollr/main/install.sh | 
 ```
 
 The installer only adds what's missing and is safe to re-run (that's the update). It sets up PulseAudio (apt, dnf, yum, pacman,
-zypper or apk), herdr, omp, the `hollr` binary, a herdr plugin and a small watcher service for push notifications.
+zypper or apk), herdr, omp, the `hollr` binary, a herdr plugin and a small watcher service for push notifications. The
+watcher also brings herdr's server up with Hollr: at login or boot, after an update, and again when it stays gone.
 Linux x64/arm64 and macOS arm64 are supported.
 
 Then:

@@ -1,6 +1,7 @@
 /**
- * `hollr watch`: long-running watcher (systemd --user) that turns herdr agent state
- * changes into push notifications – waiting for you, finished, failed.
+ * `hollr watch`: long-running watcher (systemd --user, launchd) that turns herdr agent state
+ * changes into push notifications – waiting for you, finished, failed. It also brings herdr's
+ * server up with it (herdrserver.ts): at its start and when herdr stays gone.
  */
 
 import { existsSync } from "node:fs";
@@ -15,6 +16,7 @@ import { usageLimits } from "./spaces";
 import { paneTimeline } from "./claudelog";
 import { prune, UsageRecorder } from "./usagehistory";
 import { autopilot } from "./sandcastle";
+import { HerdrKeeper } from "./herdrserver";
 import { serveRectoLinks } from "./recto";
 
 interface Seen {
@@ -203,14 +205,19 @@ export async function runWatch(): Promise<number> {
   prune();
   // Recto links (http://127.0.0.1:47811/recto/…) open the design on this machine
   const rectoLinks = serveRectoLinks((msg) => log("watch", msg));
+  // herdr comes up with Hollr (login, boot, an update restarting the watcher)
+  const keeper = new HerdrKeeper();
+  await keeper.ensure();
   let stopping = false;
   for (const sig of ["SIGTERM", "SIGINT"] as const)
     process.on(sig, () => {
       stopping = true;
     });
   while (!stopping) {
+    let reached = false;
     try {
       const agents = await herdr.agents();
+      reached = true;
       recorder.tick(agents.filter((a) => a.status === "working").map((a) => a.kind || "agent"));
       if (Date.now() >= nextLimits) {
         nextLimits = Date.now() + 600_000;
@@ -269,6 +276,7 @@ export async function runWatch(): Promise<number> {
     } catch (err) {
       log("watch", `poll failed: ${err instanceof Error ? err.message : err}`);
     }
+    await keeper.polled(reached);
     await Bun.sleep(POLL_MS);
   }
   recorder.flush();
