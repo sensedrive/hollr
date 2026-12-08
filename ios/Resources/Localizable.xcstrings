@@ -17289,26 +17289,6 @@
         }
       }
     },
-    "omp hat keine Modelle gemeldet.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "omp reported no models."
-          }
-        }
-      }
-    },
-    "Gespeicherte Werte bleiben lesbar.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stored values stay readable."
-          }
-        }
-      }
-    },
     "Thinking": {
       "localizations": {
         "en": {
@@ -17325,16 +17305,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Thinking only applies once a model is chosen."
-          }
-        }
-      }
-    },
-    "nicht mehr verfügbar": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "no longer available"
           }
         }
       }
@@ -17365,6 +17335,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "No machine paired."
+          }
+        }
+      }
+    },
+    "nicht verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "not available"
+          }
+        }
+      }
+    },
+    "omp bietet dieses Modell hier nicht mehr an – Hollr startet damit keine Sitzung.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "omp no longer offers this model here – Hollr starts no session with it."
+          }
+        }
+      }
+    },
+    "omp hat auf diesem Rechner keine Modelle geliefert. Die gespeicherten Werte bleiben.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "omp returned no models on this machine. The stored values stay."
           }
         }
       }
