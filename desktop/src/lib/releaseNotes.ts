@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 132,
+    version: "0.69.1",
+    date: "08.12.2026",
+    items: [
+      { icon: "🔑", text: "Gekoppelte Geräte bleiben verbunden: Ein hollr, das nicht installiert ist – ein Build, ein Checkout oder „hollr mcp“ von anderswo –, stellt ihre SSH-Schlüssel nicht mehr auf sich selbst um; sie laufen immer über das installierte hollr. „hollr mcp config“ nennt ebenfalls das installierte. Braucht Hollr 0.69.1 auf dem Rechner." },
+    ],
+  },
+  {
     build: 131,
     version: "0.69.0",
     date: "08.12.2026",
