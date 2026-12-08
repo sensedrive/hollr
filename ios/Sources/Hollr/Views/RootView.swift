@@ -460,13 +460,14 @@ struct RootView: View {
     }
 
     #if DEBUG
-    /// `-hollrTab <name>`: start on that page (settings, speech, plugins, chats, spaces, agents, search, more, inbox)
+    /// `-hollrTab <name>`: start on that page (settings, speech, models, plugins, chats, spaces, agents, search, more, inbox)
     private func debugTab(_ name: String?) {
         guard let name else { return }
         if nextShell {
             var path = NavigationPath()
             switch name {
             case "settings", "speech": path.append(MoreRoute.settings)
+            case "models": path.append(MoreRoute.models)
             case "plugins": path.append(SettingsRoute.plugins)
             case "chats": path.append(MoreRoute.chats)
             case "agents": path.append(MoreRoute.sessions)

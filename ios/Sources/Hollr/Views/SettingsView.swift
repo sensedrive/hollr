@@ -78,6 +78,9 @@ struct SettingsView: View {
                 NavigationLink { IntegrationsView() } label: {
                     Label("Integrationen", systemImage: "key")
                 }
+                NavigationLink { ModelSettingsView() } label: {
+                    Label("Modelle", icon: .cpu)
+                }
             }
             Section {
                 NavigationLink(value: SettingsRoute.plugins) {

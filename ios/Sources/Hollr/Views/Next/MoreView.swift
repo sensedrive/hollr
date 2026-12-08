@@ -17,6 +17,7 @@ enum MoreRoute: Hashable {
     case snippets
     case notifications
     case integrations
+    case models
     case news
     case tips
 }
@@ -132,6 +133,9 @@ struct MoreView: View {
             NavigationLink(value: MoreRoute.integrations) {
                 MoreRow(title: String(localized: "Zugänge"), icon: .key, tint: Theme.yellow)
             }
+            NavigationLink(value: MoreRoute.models) {
+                MoreRow(title: String(localized: "Modelle"), icon: .cpu, tint: Theme.purple)
+            }
         } header: {
             SectionHeader(title: String(localized: "Einstellungen"))
         }
@@ -182,6 +186,7 @@ struct MoreView: View {
         case .snippets: SnippetSettingsView()
         case .notifications: PushSettingsView()
         case .integrations: IntegrationsView()
+        case .models: ModelSettingsView()
         case .news: ReleaseNotesView()
         case .tips: TipsTour(tips: Tips.all)
         }
