@@ -15,7 +15,7 @@ export const SETTINGS_FILE = "settings.json";
  * - `ticket`: the session of `ticket-create`
  * - `sandcastleSession`: the omp session that drives `/skill:lul-workr-run-sandcastle` (`start`, `advance`)
  * - `sandcastleAgents`: the build agents of a run that names no agent – `custom` omp with this model; the level
- *   reaches the loop as `SANDCASTLE_THINKING`
+ *   goes with the model (also for a config that names exactly it) and reaches the loop as `SANDCASTLE_THINKING`
  */
 export const MODEL_ROLES = [
   "grill",

@@ -2877,25 +2877,29 @@ function sessionAgent(
 
 /**
  * A start's run config with what it leaves out filled in: without an agent, this machine's model for the build
- * agents (Settings › Modelle: `custom` omp with that model, its level as `thinking`), else the project's default
- * agent; without a parallelism, the project's.
+ * agents (Settings › Modelle: `custom` omp with that model), else the project's default agent; without a
+ * parallelism, the project's. `thinking`: the machine's level for the build agents – it goes with the machine's
+ * model, so it also holds for a stored or given config that builds with exactly that model (a board config that
+ * changed only the parallelism or the test server keeps it).
  */
 function runConfigOf(
   raw: Record<string, unknown> | null | undefined,
   project: Project,
 ): { config: Record<string, unknown>; thinking: string | null } {
   const config = { ...raw };
-  let thinking: string | null = null;
+  const own = loadSettings().models.sandcastleAgents;
   if (config.agent === undefined || config.agent === null || config.agent === "") {
-    const own = loadSettings().models.sandcastleAgents;
-    if (own.model) {
-      Object.assign(config, { agent: "custom", provider: "omp", model: own.model });
-      thinking = own.level;
-    } else config.agent = project.defaults.agent;
+    if (own.model) Object.assign(config, { agent: "custom", provider: "omp", model: own.model });
+    else config.agent = project.defaults.agent;
   }
   if (config.parallel === undefined || config.parallel === null)
     config.parallel = project.defaults.parallel;
-  return { config, thinking };
+  const machineModel =
+    !!own.model &&
+    config.agent === "custom" &&
+    config.provider === "omp" &&
+    String(config.model ?? "").trim() === own.model;
+  return { config, thinking: machineModel ? own.level : null };
 }
 
 const DESCRIPTION_MAX = 20_000;

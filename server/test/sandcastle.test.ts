@@ -1788,6 +1788,21 @@ describe("grills", () => {
       expect(own.prompt).toStartWith("/skill:lul-workr-run-sandcastle shop opus-5 1 ");
       expect(own.session).toEqual({ model: opus, level: "low" });
       expect(own.agents).toEqual({ agent: "opus-5", provider: null, model: null, thinking: null });
+      // a config that builds with the machine's model keeps the machine's level (the board changed only the
+      // parallelism); another omp model does not get it
+      const agentsOf = async (model: string) =>
+        (
+          (await sandcastle(
+            {
+              op: "preview",
+              slug: SLUG,
+              config: { agent: "custom", provider: "omp", model, parallel: 1 },
+            },
+            run,
+          )) as { agents: { thinking: string | null } }
+        ).agents.thinking;
+      expect(await agentsOf(opus)).toBe("medium");
+      expect(await agentsOf(gpt)).toBeNull();
 
       // the start hands the session its model and the loop the build agents' level
       const started = (await sandcastle({ op: "start", slug: SLUG }, run)) as {
