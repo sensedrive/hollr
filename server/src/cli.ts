@@ -339,6 +339,8 @@ async function gate(): Promise<number> {
       "machines",
       // stdin carries tokens: only the op and name are logged below
       "secrets",
+      // read whenever a start form or the settings open; a change is logged below
+      "settings",
       // polled by the open „Worktrees“ page while it scans; remove / prune log themselves (worktrees.ts)
       "worktrees",
       // polled by the open „Aufräumen“ tabs; removals and clearing log themselves (docker.ts, caches.ts)
@@ -1165,7 +1167,7 @@ async function gate(): Promise<number> {
     default:
       json({
         error: "not_allowed",
-        hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | brain | plugins | links | secrets | sandcastle | shared | machines | pairlink",
+        hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | brain | plugins | links | secrets | settings | sandcastle | shared | machines | pairlink",
       });
       return 2;
   }
