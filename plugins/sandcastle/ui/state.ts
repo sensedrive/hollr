@@ -2,8 +2,8 @@
  * Shared state of the views plus the last-known data in localStorage, so a reopened board paints at once from the
  * previous answers and only then catches up with the network (no blocking spinner after the first paint).
  */
-import { api, apiKeepalive } from "./api";
-import type { BoardData, JiraBoardData, Project, QueueState, Server, Status } from "./types";
+import { api, apiKeepalive, machineModels } from "./api";
+import type { BoardData, JiraBoardData, MachineModels, Project, QueueState, Server, StartOverride, Status } from "./types";
 
 /** Laufplan (default), the JIRA tickets, the lul-workr versions, and the run logs (reached from Story-Details). */
 export type View = "plan" | "tickets" | "versions" | "runs";
@@ -35,6 +35,11 @@ export const state = {
   grillSel: null as { server: string; id: string } | null,
   /** machines whose gate answered „Unbekannte Operation“ for `advance` (older hollr) */
   oldGates: new Set<string>(),
+  /** server id → the machine's models as last answered (gate `settings`); null: its hollr has no such gate */
+  machineModels: new Map<string, MachineModels | null>(),
+  /** server id → the model and level picked in „Lauf einstellen“ for the session of that machine's next start of
+   *  `slug` from this board – one start, never stored */
+  runSessions: new Map<string, StartOverride & { slug: string }>(),
   /** JIRA tickets of the selected project with their GitHub family and drift */
   jira: null as JiraBoardData | null,
   /** no JIRA access stored on this machine (409 jira-missing) */
@@ -70,6 +75,13 @@ export function laneServers(): Server[] {
 }
 
 export const serverLabel = (id: string) => state.servers.find((s) => s.id === id)?.label ?? id;
+
+/** Asks a machine for its models (a start form opens) and keeps the answer as the last known one. */
+export async function reloadMachineModels(server: string): Promise<MachineModels | null> {
+  const m = await machineModels(server);
+  state.machineModels.set(server, m);
+  return m;
+}
 
 // ---- render hook (app.ts) and cache
 

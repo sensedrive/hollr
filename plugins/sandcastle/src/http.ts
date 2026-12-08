@@ -48,8 +48,9 @@ export interface Ctx {
 }
 
 /** Gate commands /api/host/gate passes on – the same allowlist the manifest gives the Hollr relay (`tools`: the
- *  Versionen view reads and updates lul-workr like the Werkzeuge screen). */
-const HOST_GATE: Record<string, true> = { sandcastle: true, tools: true };
+ *  Versionen view reads and updates lul-workr like the Werkzeuge screen; `settings`: the start forms read this
+ *  machine's models). */
+const HOST_GATE: Record<string, true> = { sandcastle: true, tools: true, settings: true };
 
 async function json(req: Request): Promise<Record<string, unknown>> {
   try {

@@ -83,12 +83,63 @@ export interface RunConfig {
   branch?: string;
 }
 
-/** `preview`: the skill line a start would send; scope = stories/issues of a loop without queue mode, else null. */
+/**
+ * `preview`: the skill line a start would send; scope = stories/issues of a loop without queue mode, else null.
+ * `session` (what the driving omp session would start with; empty = omp's defaults) and `agents` (the build agents;
+ * `thinking` = the level from the machine's setting) are missing with a hollr from before the `settings` gate.
+ */
 export interface RunPreview {
   prompt: string;
   queueMode: boolean;
   order: number[];
   scope: number[] | null;
+  session?: { model?: string; level?: string };
+  agents?: { agent: string; provider: string | null; model: string | null; thinking: string | null };
+}
+
+// ---- gate `settings`: this machine's omp models (Settings › Modelle), per machine and not synced
+
+export type ModelRole = "grill" | "autoGrill" | "ticket" | "sandcastleSession" | "sandcastleAgents";
+
+/** null = not set: omp's default (`sandcastleAgents`: the project's default agent) */
+export interface ModelChoice {
+  model: string | null;
+  level: string | null;
+}
+
+export interface MachineSettings {
+  models: Record<ModelRole, ModelChoice>;
+  /** auto-grill: the advisor a start without one consults */
+  advisor: string | null;
+  updatedAt: string | null;
+}
+
+/** omp's models and thinking levels on a machine – the pickers' choices; `models` is empty when omp did not answer */
+export interface ModelList {
+  kind: string;
+  models: { id: string; name: string; group: string }[];
+  levels: string[];
+  levelName: string;
+  canSwitch: boolean;
+  fast?: string;
+}
+
+/** `settings` `get` with `omp: true` */
+export interface MachineModels {
+  settings: MachineSettings;
+  omp?: ModelList;
+}
+
+/** The model and level a user picked for one start, on top of the machine's setting; "" = not picked. */
+export interface StartOverride {
+  model: string;
+  effort: string;
+}
+
+/** What a start (`grill-start`, `advance`, `preview`) carries for its session: only what was picked. */
+export interface SessionFields {
+  model?: string;
+  effort?: string;
 }
 
 export interface Run {
