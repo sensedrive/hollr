@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 131,
+    version: "0.69.0",
+    date: "08.12.2026",
+    items: [
+      { icon: "🔌", text: "Hollr als MCP-Server: Claude Code, omp, Cursor und andere Agenten steuern Hollr über „hollr mcp“ – Sitzungen starten, prompten und abwarten, Fragen beantworten, Spaces, Git, Sandcastle-Läufe und Aufräumen. „hollr mcp config“ zeigt die fertigen Einträge, auch für andere Rechner über SSH. Braucht Hollr 0.69.0 auf dem Rechner." },
+    ],
+  },
+  {
     build: 130,
     version: "0.68.9",
     date: "08.12.2026",

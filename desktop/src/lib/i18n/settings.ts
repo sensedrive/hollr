@@ -199,6 +199,8 @@ export default {
     "Runs & Grills calmer: one line per entry, colour only where something waits or runs; Sandcastle entries can no longer be hidden. In the run plan a track is „free“ again after its run.",
   "Optisch nachgebessert: Update-Hinweis, schmale Fenster, Inbox wenn eine Maschine nicht erreichbar ist.":
     "Visual touch-ups: update notice, narrow windows, Inbox when a machine is unreachable.",
+  "Hollr als MCP-Server: Claude Code, omp, Cursor und andere Agenten steuern Hollr über „hollr mcp“ – Sitzungen starten, prompten und abwarten, Fragen beantworten, Spaces, Git, Sandcastle-Läufe und Aufräumen. „hollr mcp config“ zeigt die fertigen Einträge, auch für andere Rechner über SSH. Braucht Hollr 0.69.0 auf dem Rechner.":
+    "Hollr as an MCP server: Claude Code, omp, Cursor and other agents control Hollr through „hollr mcp“ – start, prompt and wait on sessions, answer questions, spaces, git, Sandcastle runs and cleanup. „hollr mcp config“ shows the ready-made entries, also for other machines over SSH. Needs Hollr 0.69.0 on the machine.",
   "herdr startet mit Hollr: Nach dem Anmelden, nach einem Neustart und nach jedem Hollr-Update bringt Hollr den herdr-Server hoch, wenn er nicht läuft – und wieder, wenn er wegbleibt. Braucht Hollr 0.68.9 auf dem Rechner.":
     "herdr starts with Hollr: after logging in, after a restart and after every Hollr update, Hollr brings the herdr server up when it isn't running – and again when it stays gone. Needs Hollr 0.68.9 on the machine.",
   "Recto-Links öffnen auf dem Rechner, auf dem du klickst: Die App schickt sie nicht mehr über die Verbindung zum Server, sondern direkt an Hollr auf diesem Mac, ohne Rückfrage. Braucht Hollr 0.68.7 auf diesem Mac.":
