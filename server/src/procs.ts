@@ -1147,7 +1147,7 @@ function alive(pid: number | undefined): boolean {
 }
 
 /** the jobs as the app sees them: old done ones go, an ending one whose worker died fails */
-function liveJobs(now: number): ProcJob[] {
+export function liveJobs(now: number): ProcJob[] {
   let names: string[] = [];
   try {
     names = readdirSync(jobsDir()).filter((n) => n.endsWith(".json"));

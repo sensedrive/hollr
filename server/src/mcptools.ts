@@ -1,12 +1,17 @@
 /**
  * The tools `hollr mcp` offers (mcp.ts): each one a `hollr gate` command – the same path, checks, log and error codes
- * the apps use. Only `read_session` (shortens the timeline) and `wait_session` (polls herdr) add logic of their own.
+ * the apps use. Only `read_session` (shortens the timeline), `wait_session` (polls herdr) and `hollr_status` (several
+ * gate commands, cut down to what is going on) add logic of their own.
  */
 import { z } from "zod";
 import { type Kind, KINDS } from "./gitclean";
 import { type Grill, KEY_RE } from "./grills";
-import type { Agent } from "./herdr";
+import type { Agent, TreeWorkspace } from "./herdr";
 import { OMP_LEVELS } from "./models";
+import type { Run, RunRecord, TrackLock } from "./sandcastle";
+import { SETUP_FILES } from "./sandcastlesetup";
+import { DISMISS_KINDS, JOB_KINDS, RETRY_KINDS, type ServerJob } from "./serverjobs";
+import type { UsageLimit } from "./spaces";
 import type { AskQuestion, TimelineItem, ToolCall } from "./timeline";
 import { TOOL_NAMES } from "./tools";
 import { cut } from "./wire";
@@ -86,6 +91,8 @@ const runConfig = z
   );
 
 const START_MS = 180_000;
+/** one part of hollr_status: a part that hangs must not hold the others back */
+const STATUS_MS = 30_000;
 
 /** the omp session a grill, ticket or run starts with */
 const ompModel = model.describe(
@@ -105,6 +112,71 @@ const modelChoice = z
   .nullable()
   .optional();
 const jiraKey = z.string().regex(KEY_RE).describe("JIRA key, e.g. TENDR-1070");
+const repoSlug = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/)
+  .describe("GitHub repo as owner/repo – a slug from sandcastle_projects, or a repo to set up");
+const branch = z
+  .string()
+  .regex(/^[\w][\w./-]{0,120}$/)
+  .describe("branch name, e.g. a pull request's head branch");
+const issueNumber = z.number().int().positive();
+const setupFile = z.enum(SETUP_FILES);
+const jobId = z.string().min(1).max(1500).describe("job id from list_jobs");
+
+/** one track („Spur“) of sandcastle_queue_set */
+const track = z.object({
+  id: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,32}$/)
+    .describe(
+      "the track's id, unique in the project (the board counts 1, 2 …); a track that stays keeps its id",
+    ),
+  segments: z
+    .array(z.array(issueNumber).max(100))
+    .max(100)
+    .describe(
+      "the track's runs in order, each a list of GitHub issue numbers that become one run and one pull request; segments[0] is the active one (running, or next to run). An issue stands in one segment of one track only: a repeat is dropped, so is an empty segment",
+    ),
+  auto: z
+    .boolean()
+    .default(false)
+    .describe(
+      "start the next segment by itself when the track's run has ended; a failed run halts the track and turns this off",
+    ),
+  halt: z
+    .object({ reason: z.string().min(1).max(500) })
+    .nullable()
+    .optional()
+    .describe("why the track halted; null clears it, left out it stays as stored"),
+});
+/** per-issue test flags of sandcastle_queue_set */
+const ticketFlags = z.object({
+  deploy: z.boolean().optional().describe("put up the test stack"),
+  testnote: z.boolean().optional().describe("write test instructions (implies deploy)"),
+  video: z.boolean().optional().describe("record a screencast (implies testnote)"),
+});
+/** a queue-set config is validated complete: nothing is filled in from the settings */
+const queueConfig = z.object({
+  agent: z
+    .string()
+    .min(1)
+    .max(80)
+    .describe(
+      "an agent key of the project from sandcastle_projects, or custom (then provider and model)",
+    ),
+  provider: z.enum(["claudeCode", "cursor", "omp"]).optional().describe("agent custom only"),
+  model: model.optional().describe("agent custom only: the model id"),
+  parallel: z.number().int().min(1).describe("how many issues are built at the same time"),
+  test: z
+    .enum(["none", "note", "instructions", "video"])
+    .optional()
+    .describe(
+      "what follows the pull request: none (default), note (test server), instructions (+ test instructions), video (+ screencast)",
+    ),
+  split: z.enum(["batch", "single"]).optional().describe("default batch"),
+  branch: branch.optional().describe("target branch; default: the project's default branch"),
+});
 
 /** `cmd a b` from validated tokens. */
 const cmd = (...parts: Array<string | number>) => parts.join(" ");
@@ -274,6 +346,92 @@ export function grillSummary(g: Grill) {
     steps,
     startedAt: g.startedAt ?? undefined,
     updatedAt: g.updatedAt ?? undefined,
+  });
+}
+
+// ---- hollr_status ----
+
+/** ended runs hollr_status still names */
+const ENDED_RUNS = 3;
+
+/** Every pane of the tree in one flat list. */
+function sessionList(tree: { workspaces?: TreeWorkspace[] }) {
+  return (tree.workspaces ?? []).flatMap((w) =>
+    w.tabs.flatMap((t) =>
+      t.panes.map((p) =>
+        defined({
+          pane: p.pane,
+          kind: p.agent ?? "shell",
+          status: p.status,
+          cwd: p.cwd,
+          label: w.tabs.length > 1 && t.label ? `${w.label} › ${t.label}` : w.label,
+          title: p.agent ? cut(p.title, 80) : undefined,
+        }),
+      ),
+    ),
+  );
+}
+
+function runSummary(r: Run) {
+  // merged and queued issues are in the counts of `progress`
+  const open = r.issues.filter((i) => i.phase !== "merged" && i.phase !== "queued");
+  return defined({
+    id: r.id,
+    slug: r.slug ?? undefined,
+    project: r.project,
+    status: r.status,
+    source: r.source,
+    pane: r.pane ?? undefined,
+    track: r.track?.id,
+    branch: r.branch,
+    startedAt: r.startedAt ?? undefined,
+    endedAt: r.endedAt ?? undefined,
+    progress: r.progress,
+    pr: r.pr ?? undefined,
+    issues: open.length
+      ? open.map((i) => defined({ n: i.n, phase: i.phase, reason: i.reason ?? undefined }))
+      : undefined,
+    doing: r.agent?.doing ?? undefined,
+  });
+}
+
+/** The sandcastle gate's `status` without logs, flows and what is finished. */
+function sandcastleSummary(s: {
+  machine?: { host?: string };
+  runs?: Run[];
+  lock?: RunRecord | null;
+  tracks?: { slug: string; id: string; lock: TrackLock }[];
+  grills?: Grill[];
+}) {
+  const runs = s.runs ?? [];
+  const ended = runs
+    .filter((r) => r.status === "ended")
+    .sort((a, b) => (b.endedAt ?? "").localeCompare(a.endedAt ?? ""));
+  const grills = s.grills ?? [];
+  const live = grills.filter((g) => g.status !== "done" && g.status !== "ended");
+  return defined({
+    host: s.machine?.host,
+    lock: s.lock ? { slug: s.lock.slug, pane: s.lock.pane, startedAt: s.lock.startedAt } : null,
+    runs: [...runs.filter((r) => r.status !== "ended"), ...ended.slice(0, ENDED_RUNS)].map(
+      runSummary,
+    ),
+    endedRunsOmitted: ended.length > ENDED_RUNS ? ended.length - ENDED_RUNS : undefined,
+    tracks: (s.tracks ?? []).map((t) =>
+      defined({
+        slug: t.slug,
+        id: t.id,
+        pane: t.lock.pane,
+        issues: t.lock.order,
+        startedAt: t.lock.startedAt,
+        endedAt: t.lock.endedAt ?? undefined,
+        endReason: t.lock.endReason ?? undefined,
+      }),
+    ),
+    grills: live.map((g) => {
+      const { steps: _, ...summary } = grillSummary(g);
+      return summary;
+    }),
+    grillsFinished: grills.length - live.length || undefined,
   });
 }
 
@@ -746,6 +904,38 @@ export const TOOLS: ToolDef[] = [
 
   // server
   tool({
+    name: "hollr_status",
+    group: "server",
+    title: "Hollr status",
+    description:
+      "What is going on on this machine, in one call: `sessions` (every pane with its kind – omp, claude, codex or shell –, status, folder, its space's label and the agent's title), `sandcastle` (the run lock, the runs with status and progress – the live ones and the last ended –, the tracks' runs, the live grills with their progress), `jobs` (the background jobs that run or failed, as list_jobs) and `usage` (the coding plans' limits, `used` from 0 to 1). Compact – no logs, nothing finished long ago: read_session, sandcastle_status, grill_status, list_jobs and usage_limits have the details. A part that could not be read is {error} in its place.",
+    input: z.object({}),
+    readOnly: true,
+    run: async (_, ctx) => {
+      const part = async <T>(command: string, body: unknown, shape: (reply: T) => unknown) => {
+        try {
+          return shape((await ctx.gate(command, body, { timeoutMs: STATUS_MS })) as T);
+        } catch (err) {
+          // the client went away: nobody is left to report a part to
+          if (ctx.signal.aborted) throw err;
+          return { error: err instanceof Error ? err.message : String(err) };
+        }
+      };
+      const [sessions, sandcastle, jobs, usage] = await Promise.all([
+        part("tree", undefined, sessionList),
+        part("sandcastle", { op: "status" }, sandcastleSummary),
+        part("jobs", { op: "list" }, (r: { jobs?: ServerJob[] }) =>
+          (r.jobs ?? []).filter((j) => j.state !== "done"),
+        ),
+        part("usage", undefined, (r: { limits?: UsageLimit[]; fetchedAt?: number }) => ({
+          limits: r.limits ?? [],
+          fetchedAt: r.fetchedAt,
+        })),
+      ]);
+      return { sessions, sandcastle, jobs, usage };
+    },
+  }),
+  tool({
     name: "server_info",
     group: "server",
     title: "Server info",
@@ -837,6 +1027,60 @@ export const TOOLS: ToolDef[] = [
     readOnly: false,
     run: (a, ctx) => ctx.gate("tools", { op: "run", name: a.name, lang: "de" }),
   }),
+  tool({
+    name: "list_jobs",
+    group: "server",
+    title: "List jobs",
+    description:
+      "This machine's background jobs – the slow work Hollr runs on the server once it was confirmed: cleanup (kind worktrees, artifacts = build folders, docker, caches, gitclean, procs = ending processes), the Sandcastle setup steps (kind setup: clone, install) and upkeep steps (kind upkeep: migrate, pull, image) per repo, and tool updates (kind tools). Each job has its id, a label saying what it does, state (running, done, failed), `progress` while it runs (the queue's step – queued, running … – or the last line of its log) and, when it failed, the tail of its output in `error`. Lists the running and failed ones; a finished cleanup job is gone, the last run of a step or tool update stays on record and shows with finished: true. A clone of a repo this machine does not know yet shows only with its slug in `slugs`.",
+    input: z.object({
+      finished: z.boolean().default(false).describe("also list finished jobs still on record"),
+      slugs: z
+        .array(repoSlug)
+        .max(60)
+        .optional()
+        .describe("repos whose setup jobs to look for besides this machine's projects"),
+    }),
+    readOnly: true,
+    run: async (a, ctx) => {
+      const r = (await ctx.gate("jobs", { op: "list", slugs: a.slugs })) as {
+        jobs?: ServerJob[];
+      };
+      const jobs = r.jobs ?? [];
+      return { ...r, jobs: a.finished ? jobs : jobs.filter((j) => j.state !== "done") };
+    },
+  }),
+  tool({
+    name: "read_job",
+    group: "server",
+    title: "Read job output",
+    description:
+      "One background job (kind and id from list_jobs) with everything that was kept of its output: the whole log of a setup or upkeep step or a tool update (the last 150,000 characters of a longer one, `truncated` then), for a cleanup job what its failure left – a cleanup job that runs has no output yet.",
+    input: z.object({ kind: z.enum(JOB_KINDS), id: jobId }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate("jobs", { op: "output", kind: a.kind, id: a.id }),
+  }),
+  tool({
+    name: "retry_job",
+    group: "server",
+    title: "Retry job",
+    description:
+      "Runs a failed cleanup job again (kind and id from list_jobs) with what was confirmed for it – checked again like a new one, queued, and back at once; list_jobs shows it. Only the cleanup kinds have a retry of their own. A failed setup or upkeep step or tool update is retried by starting the same request again: setup_clone, setup_install, upkeep_migrate (goes on where it failed), upkeep_pull, upkeep_image, update_tool; a process that did not end: end_process again, with signal KILL.",
+    input: z.object({ kind: z.enum(RETRY_KINDS), id: jobId }),
+    readOnly: false,
+    destructive: true,
+    run: (a, ctx) => ctx.gate("jobs", { op: "retry", kind: a.kind, id: a.id }),
+  }),
+  tool({
+    name: "dismiss_job",
+    group: "server",
+    title: "Dismiss job",
+    description:
+      "Drops a failed cleanup job (kind and id from list_jobs) from its entry without running it again; what it should have removed stays. For the cleanup kinds, and for a procs job that is over. Setup and upkeep steps and tool updates keep their last result until they run again.",
+    input: z.object({ kind: z.enum(DISMISS_KINDS), id: jobId }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("jobs", { op: "dismiss", kind: a.kind, id: a.id }),
+  }),
 
   // sandcastle
   tool({
@@ -897,6 +1141,31 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ slug, issues }),
     readOnly: false,
     run: (a, ctx) => ctx.gate("sandcastle", { op: "queue-remove", slug: a.slug, remove: a.issues }),
+  }),
+  tool({
+    name: "sandcastle_queue_set",
+    group: "sandcastle",
+    title: "Set Sandcastle queue",
+    description:
+      "Sets the project's run plan on this machine and returns the stored queue (as sandcastle_queue). Each field given replaces the stored one, a field left out stays. `tracks` are the board's tracks („Spuren“): the list replaces every stored track, so call sandcastle_queue first and send all that should stay; sandcastle_advance starts a track's active segment. `tickets` is merged into the stored per-issue test flags. `config` are this machine's run settings for the project's tracks, complete – nothing is filled in from get_settings; null puts them back to the defaults (get_settings' build-agent model, else the project's). `order` is the plain queue a run without tracks builds, what sandcastle_queue_add and sandcastle_queue_remove edit.",
+    input: z.object({
+      slug,
+      order: z
+        .array(issueNumber)
+        .max(500)
+        .optional()
+        .describe("the plain queue: GitHub issue numbers in build order"),
+      tickets: z
+        .record(z.string().regex(/^\d+$/), ticketFlags.nullable())
+        .optional()
+        .describe(
+          "test flags per issue, key = issue number: {deploy, testnote, video}; null removes that issue's flags",
+        ),
+      tracks: z.array(track).max(50).optional(),
+      config: queueConfig.nullable().optional(),
+    }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "queue-set", ...a }),
   }),
   tool({
     name: "sandcastle_preview",
@@ -1034,6 +1303,150 @@ export const TOOLS: ToolDef[] = [
     }),
     readOnly: false,
     run: (a, ctx) => ctx.gate("sandcastle", { op: "ticket-create", ...a }, { timeoutMs: START_MS }),
+  }),
+
+  // sandcastle: setup, checkouts, upkeep
+  tool({
+    name: "setup_check",
+    group: "sandcastle",
+    title: "Sandcastle setup check",
+    description:
+      "Whether a repo is ready for Sandcastle runs on this machine: where its checkout is (or where setup_clone would put it), a checklist (cloned, Docker, GitHub CLI, Node, package manager, agent CLI, dependencies, the untracked setup files, the central sandcastle.env, queue support) whose items carry ok, detail and the step that mends them (`fix` clone → setup_clone, files → setup_files_write, install → setup_install), and the clone and install jobs with state and log tail. `expect` names the setup files that have to be there (default: all three).",
+    input: z.object({ slug: repoSlug, expect: z.array(setupFile).optional() }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "setup-check", ...a }),
+  }),
+  tool({
+    name: "setup_clone",
+    group: "sandcastle",
+    title: "Clone repo",
+    description:
+      "Starts cloning a GitHub repo into this machine's projects folder as a background job and returns at once with the target path and the job; setup_check shows it, so does list_jobs with the slug in `slugs`. Never over an existing folder. Over SSH when this machine's checkouts use SSH, else with gh.",
+    input: z.object({ slug: repoSlug }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "setup-clone", slug: a.slug }),
+  }),
+  tool({
+    name: "setup_files",
+    group: "sandcastle",
+    title: "Setup files",
+    description:
+      "Which of the untracked setup files (.lul-workr.json, .env, .sandcastle/.env) the repo's checkout has: size, whether a file carries secrets, and the names of its secret-looking keys – never a value.",
+    input: z.object({ slug: repoSlug }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "setup-files", slug: a.slug }),
+  }),
+  tool({
+    name: "setup_files_read",
+    group: "sandcastle",
+    title: "Read setup files",
+    description:
+      "The contents of setup files of the repo's checkout (.lul-workr.json, .env, .sandcastle/.env, up to 64 KiB each) – to carry them to another machine's setup_files_write. They hold env secrets: read them only for a move the user asked for, and never quote them.",
+    input: z.object({ slug: repoSlug, paths: z.array(setupFile).min(1) }),
+    // changes nothing, but its answer is the files' contents, env secrets included: not a reading tool, so
+    // `hollr mcp --read-only` never hands them out
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "setup-files-read", ...a }),
+  }),
+  tool({
+    name: "setup_files_write",
+    group: "sandcastle",
+    title: "Write setup files",
+    description:
+      "Writes setup files into the repo's checkout on this machine: the env files with mode 600, .lul-workr.json (valid JSON whose repo.slug is this repo) with 644. A file that exists is refused unless overwrite: true – then it is replaced and its old content is lost. Every file is checked before the first one is written.",
+    input: z.object({
+      slug: repoSlug,
+      files: z
+        .array(z.object({ path: setupFile, content: z.string().max(64 * 1024) }))
+        .min(1)
+        .max(SETUP_FILES.length),
+      overwrite: z.boolean().default(false).describe("replace files that exist"),
+    }),
+    readOnly: false,
+    destructive: true,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "setup-files-write", ...a }),
+  }),
+  tool({
+    name: "setup_install",
+    group: "sandcastle",
+    title: "Install dependencies",
+    description:
+      "Starts installing the checkout's dependencies with its lockfile's package manager (frozen lockfile) as a background job and returns at once with the job; setup_check and list_jobs show it.",
+    input: z.object({ slug: repoSlug }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "setup-install", slug: a.slug }),
+  }),
+  tool({
+    name: "branch_checkouts",
+    group: "sandcastle",
+    title: "Checkouts of a branch",
+    description:
+      "The checkouts of a branch of the project on this machine: path, its open space (`ws`) if it has one, and whether it is the project's main checkout.",
+    input: z.object({ slug, branch }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "branch-checkouts", ...a }),
+  }),
+  tool({
+    name: "branch_checkout",
+    group: "sandcastle",
+    title: "Check out branch",
+    description:
+      "Opens a branch of the project (a pull request's, say) as a worktree space and returns {ws, pane, path, existed, note?}. A checkout of the branch that exists is opened, never a second one made; otherwise the branch is fetched from origin and a worktree created. A checkout it opens or makes gets the main checkout's setup files, and its dependency install starts in its pane. Nothing is deleted or reset: a local branch is only fast-forwarded to origin, one that went its own way is checked out as it is (`note` says so).",
+    input: z.object({ slug, branch }),
+    readOnly: false,
+    run: (a, ctx) =>
+      ctx.gate("sandcastle", { op: "branch-checkout", ...a }, { timeoutMs: START_MS }),
+  }),
+  tool({
+    name: "upkeep_state",
+    group: "sandcastle",
+    title: "Sandcastle upkeep state",
+    description:
+      "What each lul-workr project on this machine needs next: `check` (lul-workr's project check: mode bundle, forked or none, the required and installed version, problems, warnings), `image` (why the sandbox image has to be built; null = current), `git` (branch, clean, default branch), the jobs of its steps (clone, migrate, pull, image) with state and log tail, and the pull request its last migration opened. `slugs` adds repos this machine may lack, with where a clone would go. Takes a few seconds per project.",
+    input: z.object({ slugs: z.array(repoSlug).max(60).optional() }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "upkeep-state", slugs: a.slugs }),
+  }),
+  tool({
+    name: "upkeep_preview",
+    group: "sandcastle",
+    title: "Preview migration",
+    description:
+      "What migrating a forked project to the lul-workr bundle would change: each file it adds, changes or removes with its diff against the checkout, and the base it would start from. Nothing is written into the project.",
+    input: z.object({ slug: repoSlug }),
+    readOnly: true,
+    run: (a, ctx) =>
+      ctx.gate("sandcastle", { op: "upkeep-preview", slug: a.slug }, { timeoutMs: START_MS }),
+  }),
+  tool({
+    name: "upkeep_migrate",
+    group: "sandcastle",
+    title: "Migrate to the bundle",
+    description:
+      "Starts migrating a forked project to the lul-workr bundle as a background job and returns at once with the job: in a worktree of its own on branch lul-workr/migrate-bundle, pushed and opened as a pull request – never a commit on the default branch. upkeep_state shows the job and its pull request, list_jobs the job; started again after a failure it goes on where it stopped. Call upkeep_preview first.",
+    input: z.object({ slug: repoSlug }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "upkeep-migrate", slug: a.slug }),
+  }),
+  tool({
+    name: "upkeep_pull",
+    group: "sandcastle",
+    title: "Pull project",
+    description:
+      "Starts `git pull --ff-only` in the project's main checkout as a background job and returns at once with the job; upkeep_state and list_jobs show it. Refused unless the checkout is clean and on its default branch.",
+    input: z.object({ slug: repoSlug }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "upkeep-pull", slug: a.slug }),
+  }),
+  tool({
+    name: "upkeep_image",
+    group: "sandcastle",
+    title: "Build sandbox image",
+    description:
+      "Starts building the project's sandbox image (`lul-workr image build`: the base image, then the project's) as a background job and returns at once with the job; upkeep_state and list_jobs show it. Bundle projects only, and Docker has to run.",
+    input: z.object({ slug: repoSlug }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "upkeep-image", slug: a.slug }),
   }),
 
   // cleanup

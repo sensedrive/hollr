@@ -1248,7 +1248,7 @@ function kickWorker(cli: string[], spawn: Spawn): void {
 
 /** The jobs as the apps see them: a removal whose worker died (restart, crash) or that hangs turns into a failure,
  *  queued ones without a worker get one. */
-function liveJobs(now: number, cli: string[], spawn: Spawn): WorktreeJob[] {
+export function liveJobs(now: number, cli: string[], spawn: Spawn): WorktreeJob[] {
   const jobs = readJobs().map((j) => {
     if (j.phase !== "removing" || (alive(j.pid) && now - j.at < STALE_MS)) return j;
     const failed: WorktreeJob = {

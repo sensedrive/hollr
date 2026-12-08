@@ -142,6 +142,7 @@ import { type CachesRequest, cachesGate } from "./caches";
 import { type DockerRequest, dockerGate } from "./docker";
 import { type GitCleanRequest, gitclean } from "./gitclean";
 import { type ProcsRequest, procs } from "./procs";
+import { type JobsRequest, serverJobs } from "./serverjobs";
 import { type WorktreesRequest, worktrees } from "./worktrees";
 
 export const VERSION = "0.69.1";
@@ -350,6 +351,8 @@ async function gate(): Promise<number> {
       "procs",
       // polled by the open „Git“ tab; every delete logs itself (gitclean.ts)
       "gitclean",
+      // read by `hollr mcp` (hollr_status, list_jobs); retry / dismiss are logged below
+      "jobs",
     ].includes(cmd)
   )
     log("gate", original);
@@ -1076,6 +1079,18 @@ async function gate(): Promise<number> {
       const req = JSON.parse((await readStdinLine()) || "{}") as GitCleanRequest;
       try {
         json(await gitclean(req, { cli: hollrCli() }));
+      } catch (err) {
+        json({ error: err instanceof Error ? err.message : String(err) });
+      }
+      return 0;
+    }
+    case "jobs": {
+      // every background job of this machine in one list (serverjobs.ts): {"op": list (default) | output | retry | dismiss}
+      const req = JSON.parse((await readStdinLine()) || "{}") as JobsRequest;
+      if (req.op === "retry" || req.op === "dismiss")
+        log("gate", `jobs ${req.op} ${req.kind ?? ""} ${req.id ?? ""}`);
+      try {
+        json(await serverJobs(req, { cli: hollrCli() }));
       } catch (err) {
         json({ error: err instanceof Error ? err.message : String(err) });
       }
