@@ -20,7 +20,7 @@
   type Crumb = { label: string; hue?: string; agent?: string; strong?: boolean; go?: () => void };
   const SETTINGS: Record<string, string> = {
     design: "Design", dictation: "Diktat", speech: "Vorlesen", live: "Live", servers: "Server & Geräte",
-    integrations: "Zugänge", notes: "Neuigkeiten", about: "Über",
+    integrations: "Zugänge", models: "Modelle", notes: "Neuigkeiten", about: "Über",
   };
 
   const crumbs = $derived.by((): Crumb[] => {
