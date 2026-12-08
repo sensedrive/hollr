@@ -65,9 +65,10 @@ export async function gateCall(
 }
 
 const INSTRUCTIONS = `Hollr controls the herdr sessions (coding agents and terminals) on this machine.
+hollr_status tells in one call what is going on: sessions, Sandcastle runs and grills, background jobs, usage limits.
 IDs: a pane id like w1:p2 comes from list_sessions, a space id from list_spaces.
 Typical flow: list_sessions → start_session or send_prompt → wait_session → read_session; when the status is blocked, answer_question (or read_screen + send_keys for a dialog).
-Cleanup and run tools queue background jobs and return at once; cleanup_scan and sandcastle_status show their progress.`;
+Cleanup, setup, upkeep and run tools queue background jobs and return at once; list_jobs shows every job with its progress and failures (read_job its output), sandcastle_status the runs.`;
 
 const HINTS: Record<string, string> = {
   not_found: "the pane no longer exists – call list_sessions",

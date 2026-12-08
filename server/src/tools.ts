@@ -164,7 +164,7 @@ export interface ToolState {
   latestError?: string;
 }
 
-function files(name: ToolName) {
+export function files(name: ToolName) {
   const dir = STATE();
   return {
     log: join(dir, `${name}.log`),
