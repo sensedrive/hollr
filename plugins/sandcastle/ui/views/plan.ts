@@ -47,10 +47,25 @@ import {
   readyLists,
   trackLabel,
 } from "../plan";
-import { agentOptions, agentsLevel, agentText, agentValue, choiceText, MACHINE_MARK, previewFacts, sessionFields, startChoice, storedRunConfig, withAgent } from "../startmodels";
+import {
+  agentOptions,
+  agentsLevel,
+  agentText,
+  agentValue,
+  builtAgent,
+  choiceText,
+  defaultFormConfig,
+  MACHINE_MARK,
+  previewFacts,
+  runConfigPatch,
+  sessionFields,
+  startChoice,
+  storedRunConfig,
+  withAgent,
+} from "../startmodels";
 import { currentProject, errorText, hooks, prefGet, prefSet, projectOn, reloadMachineModels, state, toast } from "../state";
 import { hasStep, TEST_STEPS, toggleStep } from "../testLevel";
-import type { Project, Run, RunConfig, RunTest, TicketFlags } from "../types";
+import type { Project, Run, RunTest, StoredRunConfig, TicketFlags } from "../types";
 import { machineSwitchModal } from "./machineswitch";
 import { menuRow, popover } from "./menu";
 import { type ModelPick, modelPart } from "./modelpick";
@@ -808,20 +823,21 @@ const AFTER_PR: Readonly<Record<Exclude<RunTest, "none">, { label: string; title
 /**
  * „So baut <Rechner>“ (Recto „Lauf einstellen“, sandcastle-neu-4 with the machine's models): build agents,
  * parallelism, what follows the PR, and the model of the run's session. The machine is asked for its models when the
- * form opens; one with an older hollr answers none, and the form is the one from before them.
+ * form opens; one with an older hollr answers none, and the form is the one from before them. No agent is pinned
+ * unless the user picks one here (or one is stored): parallelism or the test server alone never store the model.
  */
 function settingsPopover(server: string, anchor: Element): void {
   const p = projectOn(server) ?? currentProject();
   if (!p) return;
   const label = state.servers.find((s) => s.id === server)?.label ?? server;
   const stored = state.queues.get(server)?.config ?? null;
-  let cfg: RunConfig = { ...runConfigOf(server) };
-  /** the user changed the form: the machine's answer no longer replaces what it shows */
-  let touched = false;
+  let cfg: StoredRunConfig = { ...(stored ?? defaultFormConfig(p)) };
   const agents = p.agents.length ? p.agents : [{ key: p.defaults.agent, label: p.defaults.agent, harness: "", model: "" }];
   const locked = p.testServer?.ok === false;
   if (locked) cfg.test = "none";
   const models = () => state.machineModels.get(server) ?? null;
+  // a hollr without the `settings` gate wants a complete config: its agent is stored as before
+  const legacy = () => state.noSettingsGate.has(server);
   const was = runSessionOf(server);
   const session: ModelPick = { pick: { model: was?.model ?? "", effort: was?.effort ?? "" }, open: !!was };
   const body = h("div", { class: "sc-settings" });
@@ -838,7 +854,6 @@ function settingsPopover(server: string, anchor: Element): void {
         title,
         disabled,
         onclick: () => {
-          touched = true;
           pickIt();
           paint();
         },
@@ -846,7 +861,6 @@ function settingsPopover(server: string, anchor: Element): void {
       text,
     );
   const setParallel = (n: number) => {
-    touched = true;
     cfg.parallel = Math.min(PARALLEL_MAX, Math.max(1, n));
     paint();
   };
@@ -854,13 +868,13 @@ function settingsPopover(server: string, anchor: Element): void {
     const m = models();
     const options = agentOptions(agents, cfg, m);
     const harnesses = [...new Set(options.map((o) => o.harness))];
-    const harness = options.find((o) => o.value === agentValue(cfg))?.harness ?? harnesses[0] ?? "";
+    const harness = options.find((o) => o.value === agentValue(cfg, p, m))?.harness ?? harnesses[0] ?? "";
     const select = h("select", { "aria-label": "Modell" }, ...options.filter((o) => o.harness === harness).map((o) => h("option", { value: o.value }, o.label)));
-    select.value = agentValue(cfg);
+    select.value = agentValue(cfg, p, m);
     // the machine's level goes with the machine's model only
     const level = h("p", { class: "sc-dim small" });
     const paintLevel = () => {
-      const l = agentsLevel(cfg, m);
+      const l = agentsLevel(builtAgent(cfg, p, m), m);
       level.hidden = !l;
       level.textContent = l ? `${MACHINE_MARK} · Thinking ${l}` : "";
     };
@@ -868,7 +882,6 @@ function settingsPopover(server: string, anchor: Element): void {
     select.addEventListener("change", () => {
       const o = options.find((x) => x.value === select.value);
       if (!o) return;
-      touched = true;
       cfg = withAgent(cfg, o.agent);
       paintLevel();
     });
@@ -936,14 +949,14 @@ function settingsPopover(server: string, anchor: Element): void {
   };
   async function apply(): Promise<void> {
     const m = models();
-    const next = storedRunConfig({ ...cfg, split: "batch" }, p, m);
-    // nothing of its own stored and nothing to store: the server keeps filling in
+    const next = storedRunConfig({ ...cfg, split: "batch" }, p, legacy());
+    // nothing of its own stored and nothing to store: the defaults stay
     if (!(next === null && stored === null) && !(await saveConfig(server, next))) return;
     const pick = sessionFields(m, session.pick);
     if (m && (pick.model || pick.effort)) {
-      state.runSessions.set(server, { model: pick.model ?? "", effort: pick.effort ?? "", slug: state.slug });
+      state.runSessionPicks.set(server, { model: pick.model ?? "", effort: pick.effort ?? "", slug: state.slug });
       toast(`Nächster Start auf ${label}: Lauf-Sitzung mit ${choiceText(startChoice(m, "sandcastleSession", session.pick), m.omp)}`, "info");
-    } else state.runSessions.delete(server);
+    } else state.runSessionPicks.delete(server);
     close();
   }
   async function showCommand(): Promise<void> {
@@ -952,7 +965,7 @@ function settingsPopover(server: string, anchor: Element): void {
     facts.hidden = true;
     const next = machineOf(server)?.tracks.flatMap((t) => t.segments.filter((s) => !s.started)).find(Boolean);
     try {
-      const r = await sc.preview(server, state.slug, { ...cfg, split: "batch" }, next?.stories.flatMap((s) => s.ns) ?? [], sessionFields(models(), session.pick));
+      const r = await sc.preview(server, state.slug, runConfigPatch({ ...cfg, split: "batch" }, p, legacy()), next?.stories.flatMap((s) => s.ns) ?? [], sessionFields(models(), session.pick));
       preview.textContent = r.prompt;
       const rows = previewFacts(r, agents, models()?.omp);
       facts.hidden = !rows.length;
@@ -964,8 +977,6 @@ function settingsPopover(server: string, anchor: Element): void {
   paint();
   close = popover(anchor, body, { title: h("header", { class: "sc-pop-title" }, h("b", {}, `So baut ${label}`), h("span", { class: "sc-dim" }, isNarrow() ? "gilt ab dem nächsten Start" : "ab dem nächsten Start")) });
   reloadMachineModels(server).then(() => {
-    // the machine's answer is the form's start as long as nothing is stored and the user changed nothing
-    if (!stored && !touched) cfg = { ...runConfigOf(server), test: cfg.test };
     paint();
     // the track's config line follows the same answer
     hooks.render();

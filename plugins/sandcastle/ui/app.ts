@@ -261,7 +261,7 @@ async function loadServers(): Promise<void> {
     const list = await servers();
     // data of machines no longer paired (or ids from the other channel) would show as ghost lanes
     const ids = new Set(list.map((s) => s.id));
-    for (const m of [state.statuses, state.machineProjects, state.queues, state.statusErrors, state.machineModels, state.runSessions])
+    for (const m of [state.statuses, state.machineProjects, state.queues, state.statusErrors, state.machineModels, state.runSessionPicks])
       for (const k of m.keys()) if (!ids.has(k)) m.delete(k);
     state.servers = list;
     cacheSet("servers", list);

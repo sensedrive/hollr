@@ -23,10 +23,10 @@ import {
   tracksPatch,
   unlink,
 } from "./plan";
-import { defaultRunConfig, sessionFields } from "./startmodels";
+import { runConfigOn, sessionFields } from "./startmodels";
 import { currentProject, errorText, hooks, projectOn, state, toast } from "./state";
 import { openChildren } from "./tickets";
-import type { AdvanceResult, Column, Issue, JiraTicket, QueueState, RunConfig, StartOverride, TicketFlags } from "./types";
+import type { AdvanceResult, Column, Issue, JiraTicket, QueueState, RunConfig, RunConfigPatch, StartOverride, TicketFlags } from "./types";
 
 interface Snapshot {
   issues: Issue[] | undefined;
@@ -244,16 +244,16 @@ function blocked(m: PlanMachine): string | null {
 }
 
 /**
- * The settings a start uses: the machine's own (queue file), else the server's fill-in – the machine's build-agent
- * model (Settings › Modelle), else the project's default agent.
+ * The settings a start uses: the machine's own (queue file), else the project's defaults. Where no agent is pinned,
+ * the one every start fills in – the machine's build-agent model (Settings › Modelle), else the project's default.
  */
 export function runConfigOf(server: string): RunConfig {
-  return state.queues.get(server)?.config ?? defaultRunConfig(projectOn(server) ?? currentProject(), state.machineModels.get(server) ?? null);
+  return runConfigOn(state.queues.get(server)?.config, projectOn(server) ?? currentProject(), state.machineModels.get(server) ?? null);
 }
 
 /** The Lauf-Sitzung pick waiting for the machine's next start of the shown repo („Lauf einstellen“); null: none. */
 export function runSessionOf(server: string): StartOverride | null {
-  const pick = state.runSessions.get(server);
+  const pick = state.runSessionPicks.get(server);
   return pick && pick.slug === state.slug ? pick : null;
 }
 
@@ -270,7 +270,7 @@ export async function advanceTrack(server: string, track: string, force = false)
     const pick = runSessionOf(server);
     const r = await sc.advance(server, slug, track, force, sessionFields(state.machineModels.get(server) ?? null, pick));
     // the pick was for this start
-    if (r.started && pick) state.runSessions.delete(server);
+    if (r.started && pick) state.runSessionPicks.delete(server);
     if (!r.started && r.reason && r.reason !== "leer")
       toast(r.reason === "busy" ? `Auf dieser Spur von ${label} läuft schon ein Lauf.` : `${label}: ${r.reason}`, "info");
     return r;
@@ -441,8 +441,8 @@ export async function stopTrack(server: string, track: string): Promise<void> {
 
 /**
  * The machine's run settings for this project („So baut …“), from its next start on; null: none of its own – the
- * server fills them in.
+ * project's defaults. Without an agent none is pinned.
  */
-export function saveConfig(server: string, config: RunConfig | null): Promise<boolean> {
+export function saveConfig(server: string, config: RunConfigPatch | null): Promise<boolean> {
   return planWrite([{ server, patch: { config } }]);
 }

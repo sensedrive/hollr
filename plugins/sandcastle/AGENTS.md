@@ -19,8 +19,11 @@
   sets it to „gebaut“. Nothing drawn stays invisible as „probably done“.
 - Data contracts: server gate `sandcastle` (`server/src/sandcastle.ts`) for per-machine runs, run tracks („Spuren“,
   queue files with `tracks`), logs and setup; gate `settings` (`server/src/settings.ts`, read only: `get` with `omp`)
-  for this machine's models – asked once per machine and page and again whenever a start form opens, never polled; a
-  machine whose hollr has no such gate shows the forms from before it, without a message;
+  for this machine's models – asked once per machine and page and again whenever a start form opens, never polled.
+  Only the answer `not_allowed` is a hollr without the gate: its forms are the ones from before it, without a
+  message, and „Lauf einstellen“ stores a complete config there. A call that fails otherwise is repeated once
+  without omp's list (settings alone: the pick has no suggestions and no levels); a machine that still says
+  nothing shows no model rows and keeps what it said before;
   and the Versionen steps (`server/src/sandcastleupkeep.ts`: `upkeep-state`,
   `-preview`, `-migrate`, `-pull`, `-image`; cloning is `setup-clone`, lul-workr itself gate `tools`); this plugin's
   server does GitHub and JIRA only (the migration PR by its branch: `/api/upkeep/pulls`). Versionen steps start only on
@@ -75,7 +78,7 @@ start the machine makes by itself (the next segment of a track) does not get it.
 | sandcastle-neu-iphone | Angehalten | gebaut |
 | sandcastle-neu-iphone | Story-Menü | gebaut (long press without moving opens it; long press and move drags) |
 | sandcastle-neu-iphone | Zwei Spuren | gebaut |
-| sandcastle-neu-4 | Lauf einstellen · Modelle | gebaut (the machine's build-agent model is one more choice under the „omp“ chip and the form's start while the machine stores no settings of its own; unchanged, „Übernehmen“ stores none, so the run follows a later change of the setting; the track's line reads „omp · <Modell> · n parallel“) |
+| sandcastle-neu-4 | Lauf einstellen · Modelle | gebaut (the machine's build-agent model is one more choice under the „omp“ chip, „<Modell> · Vorgabe dieses Rechners“, and the form's start while no agent is pinned; it pins nothing – „Übernehmen“ stores an agent only when the user picked one here or one was stored, so parallelism or „Nach dem PR“ alone let the run follow a later change of the setting, and the defaults entirely store no config; a pinned model that happens to be the machine's is listed by its plain name; the track's line reads „omp · <Modell> · n parallel“) |
 | sandcastle-neu-4 | Lauf einstellen · Sitzung für diesen Start | gebaut (a toast confirms the pick on „Übernehmen“; „Befehl anzeigen“ adds „Lauf-Sitzung“ and „Bau-Agenten“ as the gate's `preview` resolved them; the popover moves up when it grows) |
 | sandcastle-neu-4 | iPhone · Maschine einstellen · Modelle | gebaut |
 | sandcastle-tickets | Tickets · Übersicht | gebaut (Abweichung: Backlog and Done are folded only as an example; in the app the user folds columns, saved per project) |
@@ -100,7 +103,7 @@ start the machine makes by itself (the next segment of a track) does not get it.
 | sandcastle-details-2 | iPhone · Ticket-Details · nicht gegrillt | gebaut (the advisor wraps to its own line) |
 | sandcastle-details-2 | iPhone · Issue-Details | gebaut |
 | sandcastle-details-2 | Ticket-Details · Auschecken | gebaut (on phones the menu is a bottom sheet) |
-| sandcastle-details-3 | Ticket-Details · nicht gegrillt · Modelle | gebaut (one line per button – „Grillen“ and „Auto-Grillen“ are two settings; the machine's advisor is the select's empty choice „<Modell> · Vorgabe dieses Rechners“ in place of „ohne“ – a start that names none gets it anyway) |
+| sandcastle-details-3 | Ticket-Details · nicht gegrillt · Modelle | gebaut (one line per button – „Grillen“ and „Auto-Grillen“ are two settings; on a machine with an advisor the select opens with „<Modell> · Vorgabe dieses Rechners“ – the start names none – and offers „ohne“ next to it, which starts without one; elsewhere „ohne“ is the first choice as before) |
 | sandcastle-details-3 | Ticket-Details · nicht gegrillt · Modell für diesen Start | gebaut (one pick serves both buttons) |
 | sandcastle-details-3 | iPhone · Ticket-Details · nicht gegrillt · Modelle | gebaut |
 | next-overlays-3 | Chat · Ticket als Overlay | gebaut (the page's peek mode: only the details panel, its own ✕ hidden – the host drawer has it) |
