@@ -8,13 +8,14 @@
   import { t } from "../i18n";
   import Modal from "./Modal.svelte";
 
-  let { server, kind, current, onClose, onPick, pickLabel, model: initialModel, level: initialLevel, onPickDefault, instant = false }: {
+  let { server, kind, current, onClose, onPick, pickLabel, model: initialModel, level: initialLevel, onPickDefault, defaultLabel, instant = false }: {
     server: string; kind: string; current?: string; onClose: () => void;
     onPick: (model: string, level?: string) => void | Promise<void>; pickLabel?: string;
     /** preselected model / level */
     model?: string; level?: string;
-    /** offers "Standard des Agents" (no model) – for new sessions */
-    onPickDefault?: (level?: string) => void;
+    /** offers "no model" as the first choice – for new sessions and Settings › Modelle; `defaultLabel` names it
+     *  (default: "Standard des Agents") */
+    onPickDefault?: (level?: string) => void; defaultLabel?: string;
     /** a click on a model picks it right away (no confirm button) */
     instant?: boolean;
   } = $props();
@@ -60,7 +61,7 @@
     const models = list?.models ?? [];
     const q = search.trim().toLowerCase();
     const out: Item[] = [];
-    if (!q && onPickDefault) out.push({ key: "default", name: t("Standard des Agents"), group: "" });
+    if (!q && onPickDefault) out.push({ key: "default", name: defaultLabel ?? t("Standard des Agents"), group: "" });
     if (!q)
       for (const id of recentIds(kind)) {
         const m = models.find((x) => x.id === id);
