@@ -12,7 +12,9 @@
     "build": "bun run scripts/build.ts"
   },
   "dependencies": {
-    "qrcode": "1.5.4"
+    "@modelcontextprotocol/server": "2.4.0",
+    "qrcode": "1.5.4",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.4",

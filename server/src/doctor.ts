@@ -5,6 +5,7 @@ import { herdrBin } from "./herdr";
 import { MAC_SETUP, MIC_DEVICE, macAudioMissing, SPEAKER_DEVICE } from "./macaudio";
 import { tailscaleInfo, tailscaleSteps } from "./network";
 import { authorizedKeysPath, hostKeyFingerprint, listDevices } from "./pairing";
+import { probeMcp } from "./mcp";
 import { pulseAvailable } from "./pulse";
 
 interface Check {
@@ -272,8 +273,16 @@ async function sshListening(): Promise<boolean> {
   }
 }
 
-export async function runDoctor(): Promise<number> {
+export async function runDoctor(cli: string[]): Promise<number> {
   const checks = await collectChecks();
+  // not in collectChecks: sysinfo.ts calls that on every app poll, a spawn costs too much there
+  const probe = await probeMcp(cli);
+  checks.push({
+    name: "MCP (hollr mcp)",
+    ok: "tools" in probe,
+    detail: "tools" in probe ? `${probe.tools} Werkzeuge (nur lesend geprüft)` : probe.error,
+    fix: "hollr mcp config",
+  });
   let failed = 0;
   for (const c of checks) {
     console.log(`${c.ok ? "✅" : "❌"} ${c.name.padEnd(28)} ${c.detail}`);

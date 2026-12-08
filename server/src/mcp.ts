@@ -1,0 +1,266 @@
+/**
+ * `hollr mcp`: Hollr as an MCP server over stdio, for Claude Code, omp, Cursor, Claude Desktop and other agents –
+ * locally, or as `ssh user@host hollr mcp` over the user's own SSH access. Every tool runs one `hollr gate`
+ * command as a child process (mcptools.ts): the apps' path, so checks, log and error codes stay the same, and
+ * nothing but the SDK writes to this process's stdout.
+ */
+import type { Subprocess } from "bun";
+import { McpServer } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { Herdr } from "./herdr";
+import { log } from "./log";
+import { GateError, TOOLS, type ToolCtx } from "./mcptools";
+import { cut, wireJson } from "./wire";
+
+export { GateError };
+
+/** gate children still running: killed when the client goes away */
+const running = new Set<Subprocess>();
+
+/** One `hollr gate <command>` as a child process; resolves with its JSON reply. */
+export async function gateCall(
+  cli: string[],
+  command: string,
+  body?: unknown,
+  opts: { timeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<unknown> {
+  if (opts.signal?.aborted) throw new GateError("cancelled");
+  const proc = Bun.spawn([...cli, "gate"], {
+    env: { ...Bun.env, SSH_ORIGINAL_COMMAND: command, HOLLR_GATE_PATH: "1", BUN_BE_BUN: undefined },
+    stdin: body === undefined ? "ignore" : new Blob([`${wireJson(body)}\n`]),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  running.add(proc);
+  let stopped: "timeout" | "cancelled" | undefined;
+  const stop = (why: "timeout" | "cancelled") => {
+    stopped ??= why;
+    proc.kill();
+  };
+  const timer = setTimeout(() => stop("timeout"), opts.timeoutMs ?? 120_000);
+  const onAbort = () => stop("cancelled");
+  opts.signal?.addEventListener("abort", onAbort);
+  try {
+    const [out, err] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
+    const code = await proc.exited;
+    if (stopped) throw new GateError(stopped);
+    const line = out.split("\n").find((l) => l.trim());
+    let reply: unknown;
+    try {
+      reply = line === undefined ? undefined : JSON.parse(line);
+    } catch {}
+    if (reply === undefined)
+      throw new GateError("gate_failed", err.trim().slice(-500) || `exit ${code}`);
+    if (reply && typeof reply === "object" && "error" in reply && typeof reply.error === "string")
+      throw new GateError(reply.error);
+    return reply;
+  } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener("abort", onAbort);
+    running.delete(proc);
+  }
+}
+
+const INSTRUCTIONS = `Hollr controls the herdr sessions (coding agents and terminals) on this machine.
+IDs: a pane id like w1:p2 comes from list_sessions, a space id from list_spaces.
+Typical flow: list_sessions → start_session or send_prompt → wait_session → read_session; when the status is blocked, answer_question (or read_screen + send_keys for a dialog).
+Cleanup and run tools queue background jobs and return at once; cleanup_scan and sandcastle_status show their progress.`;
+
+const HINTS: Record<string, string> = {
+  not_found: "the pane no longer exists – call list_sessions",
+  bad_pane: "invalid pane id",
+  agent_blocked:
+    "the agent waits on a question or dialog – read_session shows it, answer_question answers it",
+  agent_not_ready: "the agent is still starting – try again in a few seconds",
+  no_question: "the agent is not asking anything right now",
+  stale_question: "another question is open by now – call read_session again",
+  no_session: "this pane has no session log",
+  timeout: "hollr gate did not answer in time",
+  cancelled: "cancelled by the client",
+};
+
+const MAX_TEXT = 200_000;
+
+export interface McpOptions {
+  cli: string[];
+  version: string;
+  readOnly: boolean;
+}
+
+function buildServer(opts: McpOptions): McpServer {
+  const server = new McpServer(
+    { name: "hollr", version: opts.version },
+    { instructions: INSTRUCTIONS },
+  );
+  for (const def of TOOLS) {
+    if (opts.readOnly && !def.readOnly) continue;
+    server.registerTool(
+      def.name,
+      {
+        title: def.title,
+        description: def.description,
+        inputSchema: def.input,
+        annotations: {
+          readOnlyHint: def.readOnly,
+          destructiveHint: def.destructive === true,
+          openWorldHint: false,
+        },
+      },
+      async (args, ctx) => {
+        const a = args as Record<string, unknown>;
+        // the target only: prompts and commit messages never go into the log
+        if (!def.readOnly)
+          log("mcp", `${def.name} ${a.pane ?? a.ws ?? a.slug ?? a.path ?? a.repo ?? ""}`);
+        const signal = ctx.mcpReq.signal;
+        const toolCtx: ToolCtx = {
+          gate: (c, b, o) => gateCall(opts.cli, c, b, { ...o, signal }),
+          agents: () => new Herdr().agents(),
+          signal,
+        };
+        try {
+          const text = wireJson(await def.run(a, toolCtx));
+          return {
+            content: [
+              {
+                type: "text",
+                text:
+                  text.length > MAX_TEXT
+                    ? `${cut(text, MAX_TEXT)}\n… (truncated, ${text.length} chars)`
+                    : text,
+              },
+            ],
+          };
+        } catch (err) {
+          const text =
+            err instanceof GateError
+              ? HINTS[err.code]
+                ? `${err.code}: ${HINTS[err.code]}`
+                : err.message
+              : err instanceof Error
+                ? err.message
+                : String(err);
+          return { isError: true, content: [{ type: "text", text }] };
+        }
+      },
+    );
+  }
+  return server;
+}
+
+/** Serves MCP on stdin/stdout until the client closes stdin (or SIGTERM/SIGINT). */
+export async function runMcp(opts: McpOptions): Promise<number> {
+  log("mcp", `start${opts.readOnly ? " (read-only)" : ""}`);
+  const handle = serveStdio(() => buildServer(opts), {
+    onerror: (e) => log("mcp", `error ${e.message}`),
+  });
+  const shutdown = async () => {
+    await handle.close().catch(() => {});
+    for (const p of running) p.kill();
+    log("mcp", "end");
+  };
+  for (const sig of ["SIGTERM", "SIGINT"] as const)
+    process.once(sig, () => {
+      void shutdown().then(() => process.exit(0));
+    });
+  const stdinDone = Promise.withResolvers<void>();
+  process.stdin.once("end", stdinDone.resolve);
+  process.stdin.once("close", stdinDone.resolve);
+  await stdinDone.promise;
+  await shutdown();
+  return 0;
+}
+
+/** argv as a shell reads it back (the client's shell, or the remote one behind ssh). */
+const shellArg = (a: string) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`);
+
+/** `hollr mcp config`: ready-made entries for the user's tools, local and over SSH. */
+export function mcpConfigText(o: {
+  cli: string[];
+  user: string;
+  host: string;
+  readOnly: boolean;
+}): string {
+  const cmd = o.cli[0] ?? "hollr";
+  const args = [...o.cli.slice(1), "mcp", ...(o.readOnly ? ["--read-only"] : [])];
+  const local = [cmd, ...args].map(shellArg);
+  const name = `hollr-${o.host.replace(/[^A-Za-z0-9-]/g, "-")}`;
+  const sshArgs = ["-o", "BatchMode=yes", `${o.user}@${o.host}`, ...local];
+  return `Hollr als MCP-Server – Einträge für deine Tools
+
+Auf diesem Rechner
+  Claude Code:  claude mcp add hollr -- ${local.join(" ")}
+  JSON (Cursor, Claude Desktop, omp, .mcp.json):
+  ${JSON.stringify({ mcpServers: { hollr: { command: cmd, args } } })}
+
+Von einem anderen Rechner (über deinen SSH-Zugang, Schlüssel ohne Passwortabfrage)
+  Claude Code:  claude mcp add ${name} -- ssh ${sshArgs.map(shellArg).join(" ")}
+  JSON:
+  ${JSON.stringify({ mcpServers: { [name]: { command: "ssh", args: sshArgs } } })}
+
+Nur lesen: hollr mcp config --read-only`;
+}
+
+/** `hollr doctor`: starts `hollr mcp --read-only`, asks for its tools like a client does. */
+export async function probeMcp(
+  cli: string[],
+  timeoutMs = 8000,
+): Promise<{ tools: number } | { error: string }> {
+  const proc = Bun.spawn([...cli, "mcp", "--read-only"], {
+    env: { ...Bun.env, BUN_BE_BUN: undefined },
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const send = (msg: unknown) => proc.stdin.write(`${JSON.stringify(msg)}\n`);
+  const timeout = Promise.withResolvers<{ error: string }>();
+  const timer = setTimeout(
+    () => timeout.resolve({ error: `keine Antwort nach ${timeoutMs / 1000} s` }),
+    timeoutMs,
+  );
+  try {
+    send({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "hollr-doctor", version: "1.0.0" },
+      },
+    });
+    send({ jsonrpc: "2.0", method: "notifications/initialized" });
+    send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+    await proc.stdin.flush();
+    const read = async (): Promise<{ tools: number } | { error: string }> => {
+      const decoder = new TextDecoder();
+      let buf = "";
+      for await (const chunk of proc.stdout) {
+        buf += decoder.decode(chunk, { stream: true });
+        for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          let msg: { id?: unknown; result?: { tools?: unknown[] }; error?: { message?: string } };
+          try {
+            msg = JSON.parse(line);
+          } catch {
+            return { error: `keine JSON-Antwort: ${cut(line, 200)}` };
+          }
+          if (msg.id !== 2) continue;
+          if (msg.error) return { error: msg.error.message ?? "Fehler" };
+          return { tools: msg.result?.tools?.length ?? 0 };
+        }
+      }
+      return { error: "hollr mcp hat sich ohne Antwort beendet" };
+    };
+    return await Promise.race([read(), timeout.promise]);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  } finally {
+    clearTimeout(timer);
+    proc.kill();
+  }
+}

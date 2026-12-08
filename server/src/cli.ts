@@ -7,6 +7,8 @@
  *   hollr devices                                           list paired phones
  *   hollr revoke <id|name>                                  remove a phone
  *   hollr doctor                                            check the server setup
+ *   hollr mcp [--read-only]                                 MCP server (stdio) for other tools
+ *   hollr mcp config [--read-only]                          client entries (Claude Code, Cursor …)
  *   hollr version
  *
  * Called by sshd for paired phones (forced command):
@@ -25,6 +27,7 @@ import { runDoctor } from "./doctor";
 import { jobDetail } from "./jobs";
 import { listSkills } from "./skills";
 import { cut, wireJson } from "./wire";
+import { mcpConfigText, runMcp } from "./mcp";
 import { miniLines } from "./minimap";
 import { runEvents } from "./events";
 import { CHUNK_LIMIT, paneContext, readChunk, readPath } from "./file";
@@ -255,17 +258,40 @@ async function agentOrError(herdr: Herdr, pane: string) {
   }
 }
 
-async function gate(): Promise<number> {
-  // forced SSH commands get a minimal PATH (and Bun hands children the PATH it started with):
-  // restart once with the places installers use, Homebrew on macOS included
+/** `{pane}` of a freshly created session, after sending it `prompt` (if any) once it takes prompts; the session
+ *  stays when the prompt fails – `{pane, promptError}` says why. */
+async function withFirstPrompt(herdr: Herdr, pane: string, prompt: unknown) {
+  if (typeof prompt !== "string" || !prompt) return { pane };
+  try {
+    await promptWhenReady(herdr, pane, prompt);
+    return { pane };
+  } catch (err) {
+    const promptError =
+      err instanceof HerdrError ? err.code : err instanceof Error ? err.message : String(err);
+    log("gate", `first prompt ${pane} failed: ${promptError}`);
+    return { pane, promptError };
+  }
+}
+
+/** The PATH with the places installers use (Homebrew on macOS included) when one of them exists but is missing –
+ *  forced SSH commands and `ssh host hollr mcp` start with a minimal PATH; undefined when nothing is missing. */
+function installerPath(): string | undefined {
   const home = Bun.env.HOME ?? "";
   const want = [`${home}/.local/bin`, `${home}/.bun/bin`, "/opt/homebrew/bin", "/usr/local/bin"];
   const path = (Bun.env.PATH ?? "/usr/bin:/bin").split(":");
-  if (!Bun.env.HOLLR_GATE_PATH && want.some((d) => !path.includes(d) && existsSync(d))) {
+  return want.some((d) => !path.includes(d) && existsSync(d))
+    ? [...want, ...path].join(":")
+    : undefined;
+}
+
+async function gate(): Promise<number> {
+  // Bun hands children the PATH it started with: restart once with the installers' places
+  const PATH = Bun.env.HOLLR_GATE_PATH ? undefined : installerPath();
+  if (PATH) {
     // compiled binary: execPath is hollr itself; `bun src/cli.ts`: execPath is bun + the script
     const script = Bun.argv[1]?.startsWith("/$bunfs/") ? [] : [Bun.argv[1] ?? ""];
     const child = Bun.spawn([process.execPath, ...script, ...Bun.argv.slice(2)], {
-      env: { ...Bun.env, PATH: [...want, ...path].join(":"), HOLLR_GATE_PATH: "1" },
+      env: { ...Bun.env, PATH, HOLLR_GATE_PATH: "1" },
       stdin: "inherit",
       stdout: "inherit",
       stderr: "inherit",
@@ -385,31 +411,40 @@ async function gate(): Promise<number> {
       json({ kinds: installedKinds() });
       return 0;
     case "new": {
-      const req = JSON.parse((await readStdinLine()) || "{}") as NewChatRequest;
+      // {"prompt"} (optional): the first prompt, sent once the agent takes prompts
+      const req = JSON.parse((await readStdinLine()) || "{}") as NewChatRequest & {
+        prompt?: string;
+      };
       if (!installedKinds().includes(req.kind)) {
         json({ error: `${req.kind} ist auf diesem Server nicht installiert.` });
         return 2;
       }
+      let pane: string;
       try {
-        json({ pane: await newChat(herdr, execHerdr, req) });
+        pane = await newChat(herdr, execHerdr, req);
       } catch (err) {
         // an answer either way: an empty reply reads as "no pane" in the apps
         log("gate", `new failed: ${err}`);
         json({ error: err instanceof Error ? err.message : String(err) });
+        return 0;
       }
+      json(await withFirstPrompt(herdr, pane, req.prompt));
       return 0;
     }
     case "chats": {
-      // chats without a project (chats.ts): {"op":"list"} · {"op":"new", model?, level?, label?, focus?} ·
-      // {"op":"resume", "id", focus?} → {workspace?, chats} / {pane} / {error}
+      // chats without a project (chats.ts): {"op":"list"} · {"op":"new", model?, level?, label?, focus?, prompt?} ·
+      // {"op":"resume", "id", focus?} → {workspace?, chats} / {pane, promptError?} / {error}
       const req = JSON.parse((await readStdinLine()) || "{}") as OpenChatRequest & {
         op?: string;
         id?: string;
+        prompt?: string;
       };
       try {
         if (req.op === "new") {
           log("gate", "chats new");
-          json({ pane: await newChatInChats(herdr, execHerdr, req) });
+          json(
+            await withFirstPrompt(herdr, await newChatInChats(herdr, execHerdr, req), req.prompt),
+          );
         } else if (req.op === "resume") {
           log("gate", `chats resume ${req.id ?? ""}`);
           json({ pane: await resumeChat(herdr, execHerdr, String(req.id ?? ""), req) });
@@ -1044,8 +1079,19 @@ async function gate(): Promise<number> {
       try {
         await herdr.prompt(pane, voice === true ? wrapVoiceRequest(text) : text);
       } catch (err) {
+        // herdr's refusal as a code (agent_not_ready, not_found …) – the apps say it in their language
+        if (!(err instanceof HerdrError && err.code === "agent_blocked")) {
+          json({
+            error:
+              err instanceof HerdrError
+                ? err.code
+                : err instanceof Error
+                  ? err.message
+                  : String(err),
+          });
+          return 1;
+        }
         // herdr refuses prompts while the agent waits – omp's open question takes the text as its answer
-        if (!(err instanceof HerdrError && err.code === "agent_blocked")) throw err;
         try {
           await answerWithText(herdr, pane, text);
         } catch (e) {
@@ -1356,7 +1402,27 @@ async function main(argv: string[]): Promise<number> {
       return removed.length ? 0 : 1;
     }
     case "doctor":
-      return runDoctor();
+      return runDoctor(hollrCli());
+    case "mcp": {
+      const readOnly = args.includes("--read-only");
+      if (args[0] === "config") {
+        const os = await import("node:os");
+        const ts = tailscaleInfo();
+        console.log(
+          mcpConfigText({
+            cli: hollrCli(),
+            user: os.userInfo().username,
+            host:
+              ts.state === "Running" && ts.dnsName ? ts.dnsName.replace(/\.$/, "") : os.hostname(),
+            readOnly,
+          }),
+        );
+        return 0;
+      }
+      // `ssh host hollr mcp` starts with a minimal PATH; the gate children inherit this one
+      process.env.PATH = installerPath() ?? process.env.PATH;
+      return runMcp({ cli: hollrCli(), version: VERSION, readOnly });
+    }
     case "watch":
       return runWatch();
     case "push": {
@@ -1430,6 +1496,8 @@ async function main(argv: string[]): Promise<number> {
   hollr watch                                                   Wächter (läuft als systemd-Dienst)
   hollr plugin link|unlink|list|stop|update …                   Plugins verwalten
   hollr session new --kind K --cwd D --label L [--prompt T]     neue Agent-Sitzung in herdr
+  hollr mcp [--read-only]                                       MCP-Server (stdio) für andere Tools
+  hollr mcp config [--read-only]                                Einträge für Claude Code, Cursor …
   hollr recto [pfad|link] · link · bild · check · fenster       Recto öffnen, Links schreiben (hollr recto help)`);
       return cmd === "help" || cmd === "--help" ? 0 : 2;
   }

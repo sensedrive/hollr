@@ -863,6 +863,44 @@ describe("gate", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("prompt answers herdr's refusal as a code", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hollr-gate-"));
+    try {
+      const herdr = join(dir, "herdr");
+      writeFileSync(
+        herdr,
+        `#!/bin/sh
+case "$1 $2" in
+  "agent list") echo '{"result":{"agents":[{"pane_id":"w1:p1","agent":"omp","agent_status":"idle"}]}}' ;;
+  *) echo '{"error":{"code":"agent_not_ready","message":"x"}}' >&2; exit 1 ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      const proc = Bun.spawn([process.execPath, join(import.meta.dir, "../src/cli.ts"), "gate"], {
+        env: {
+          PATH: Bun.env.PATH ?? "/usr/bin:/bin",
+          HOME: dir,
+          HOLLR_GATE_PATH: "1",
+          HERDR_BIN_PATH: herdr,
+          HOLLR_AUTHORIZED_KEYS: join(dir, "authorized_keys"),
+          HOLLR_STATE_DIR: dir,
+          XDG_STATE_HOME: dir,
+          XDG_CONFIG_HOME: dir,
+          SSH_ORIGINAL_COMMAND: "prompt w1:p1",
+        },
+        stdin: new Blob(['{"text":"hi"}\n']),
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const out = await new Response(proc.stdout).text();
+      expect(await proc.exited).toBe(1);
+      expect(JSON.parse(out)).toEqual({ error: "agent_not_ready" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("addresses", () => {
