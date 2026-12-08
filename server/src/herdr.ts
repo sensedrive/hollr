@@ -431,12 +431,13 @@ export async function focusCreated(
 const PANE_BUSY_ATTEMPTS = 12;
 
 /** `opts.args`: extra agent arguments the gate's own request can't carry (a chat's `--resume=<file>`, chats.ts);
- *  `opts.timeout`: herdr's wait for the agent (a big resumed session takes omp a while to load). */
+ *  `opts.timeout`: herdr's wait for the agent (a big resumed session takes omp a while to load);
+ *  `opts.env`: extra environment of the session (a Sandcastle run's `SANDCASTLE_THINKING`, sandcastle.ts). */
 export async function newChat(
   herdr: Herdr,
   exec: Exec,
   req: NewChatRequest,
-  opts: { args?: string[]; timeout?: number } = {},
+  opts: { args?: string[]; timeout?: number; env?: Record<string, string> } = {},
 ): Promise<string> {
   if (req.kind !== "shell" && !AGENT_KINDS.includes(req.kind))
     throw new HerdrError("bad_kind", `Unbekannter Agent ${req.kind}`);
@@ -459,6 +460,7 @@ export async function newChat(
   if (label) args.push("--label", label);
   // JIRA access for the skills and tools in the session (Settings › Zugänge, secrets.ts)
   args.push(...sessionEnvArgs());
+  for (const [k, v] of Object.entries(opts.env ?? {})) args.push("--env", `${k}=${v}`);
   const created = (await exec(args)) as {
     root_pane?: { pane_id?: string };
     pane?: { pane_id?: string };

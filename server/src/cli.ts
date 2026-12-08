@@ -50,6 +50,7 @@ import { runLive } from "./live";
 import { linksForCwd, paneCwd } from "./links";
 import { LOG_FILE, log } from "./log";
 import { listModels, switchCommand } from "./models";
+import { type SettingsRequest, settings } from "./settings";
 import {
   addressesFor,
   IPHONE_TAILSCALE_HINT,
@@ -708,6 +709,21 @@ async function gate(): Promise<number> {
       else if (req.op === "delete") log("gate", `secrets delete ${req.name}`);
       try {
         json(await secrets(req));
+      } catch (err) {
+        json({ error: err instanceof Error ? err.message : String(err) });
+      }
+      return 0;
+    }
+    case "settings": {
+      // this machine's settings (settings.ts): {"op": "get", "omp"?: true} | {"op": "set", "models"?: {…}, "advisor"?: …}
+      try {
+        const req = JSON.parse((await readStdinLine()) || "{}") as SettingsRequest;
+        if (req.op === "set")
+          log(
+            "gate",
+            `settings set ${[...Object.keys(req.models ?? {}), ...(req.advisor !== undefined ? ["advisor"] : [])].join(",")}`,
+          );
+        json(settings(req));
       } catch (err) {
         json({ error: err instanceof Error ? err.message : String(err) });
       }

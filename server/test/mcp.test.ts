@@ -178,6 +178,36 @@ describe("grill and JIRA tools", () => {
     expect(() => def.input.parse({ slug: "s", description: "" })).toThrow();
   });
 
+  test("get_settings / set_settings: the settings gate; a run starts without a config of its own", async () => {
+    const get = await call("get_settings", {});
+    expect(get.def.readOnly).toBe(true);
+    expect(get.calls[0]).toMatchObject({ command: "settings", body: { op: "get", omp: false } });
+    const set = await call("set_settings", {
+      models: { grill: { model: "claude-opus-5-5", level: "high" }, ticket: null },
+      advisor: null,
+    });
+    expect(set.def.readOnly).toBe(false);
+    expect(set.calls[0]).toMatchObject({
+      command: "settings",
+      body: {
+        op: "set",
+        models: { grill: { model: "claude-opus-5-5", level: "high" }, ticket: null },
+        advisor: null,
+      },
+    });
+    // checked by the schema: omp's thinking levels
+    expect(() => set.def.input.parse({ models: { grill: { level: "huge" } } })).toThrow();
+
+    const start = await call("sandcastle_start", { slug: "acme/shop", effort: "low" });
+    expect(start.calls).toEqual([
+      {
+        command: "sandcastle",
+        body: { op: "start", slug: "acme/shop", config: {}, effort: "low" },
+        opts: { timeoutMs: 180_000 },
+      },
+    ]);
+  });
+
   test("grill_status: the grills op, each grill with its progress", async () => {
     const steps = [
       "Ticket gelesen",

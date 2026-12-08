@@ -82,18 +82,28 @@ const force = z.boolean().default(false);
 const runConfig = z
   .record(z.string(), z.unknown())
   .describe(
-    "run settings: agent (an agent key of the project from sandcastle_projects, or custom – then also provider and model), parallel (integer ≥ 1), branch (optional target branch), test (none | note | instructions | video, default none), split (batch | single)",
+    "run settings, each optional: agent (an agent key of the project from sandcastle_projects, or custom – then also provider and model; default: this machine's build-agent model from get_settings, else the project's default agent), parallel (integer ≥ 1, default: the project's), branch (target branch), test (none | note | instructions | video, default none), split (batch | single)",
   );
 
 const START_MS = 180_000;
 
-/** the omp session a grill or ticket session starts with */
+/** the omp session a grill, ticket or run starts with */
 const ompModel = model.describe(
-  "omp model for the session: its id (anthropic/claude-opus-5-5) or name (claude-opus-5-5), see list_models kind omp; default: omp's default",
+  "omp model for the session: its id (anthropic/claude-opus-5-5) or name (claude-opus-5-5), see list_models kind omp; default: this machine's setting (get_settings), else omp's default",
 );
 const effort = z
   .enum(OMP_LEVELS)
-  .describe("omp thinking level for the session (--thinking); default: omp's default");
+  .describe(
+    "omp thinking level for the session (--thinking); default: this machine's setting (get_settings), else omp's default",
+  );
+/** one role of set_settings */
+const modelChoice = z
+  .object({
+    model: model.nullable().optional().describe("omp model id or name, see get_settings omp"),
+    level: z.enum(OMP_LEVELS).nullable().optional().describe("omp thinking level"),
+  })
+  .nullable()
+  .optional();
 const jiraKey = z.string().regex(KEY_RE).describe("JIRA key, e.g. TENDR-1070");
 
 /** `cmd a b` from validated tokens. */
@@ -763,6 +773,42 @@ export const TOOLS: ToolDef[] = [
     run: (a, ctx) => ctx.gate(cmd("usage", "history", a.days)),
   }),
   tool({
+    name: "get_settings",
+    group: "server",
+    title: "Settings",
+    description:
+      "This machine's settings: the omp model and thinking level per role that Hollr starts its own sessions with when a call names none – grill, autoGrill, ticket (jira_ticket_create), sandcastleSession (the session that drives a run), sandcastleAgents (the run's build agents when its config names no agent: custom omp with this model) – and the auto-grill advisor. A null model or level means omp's default (sandcastleAgents: the project's default agent). `omp: true` adds omp's models and thinking levels to choose from.",
+    input: z.object({ omp: z.boolean().default(false) }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate("settings", { op: "get", omp: a.omp }),
+  }),
+  tool({
+    name: "set_settings",
+    group: "server",
+    title: "Change settings",
+    description:
+      "Changes this machine's settings (get_settings) and returns them. A patch: a role given replaces that role – null or an empty object puts it back to the default –, a role left out stays. Models are checked against omp's list on this machine and stored by id. From then on every grill, ticket and run started without its own model or effort uses them, from the apps, the board and MCP alike.",
+    input: z.object({
+      models: z
+        .object({
+          grill: modelChoice,
+          autoGrill: modelChoice,
+          ticket: modelChoice,
+          sandcastleSession: modelChoice,
+          sandcastleAgents: modelChoice,
+        })
+        .optional(),
+      advisor: z
+        .string()
+        .regex(/^[\w.:/-]{1,60}$/)
+        .nullable()
+        .optional()
+        .describe("the advisor model an auto-grill consults when its start names none; null: none"),
+    }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("settings", { op: "set", ...a }),
+  }),
+  tool({
     name: "list_ports",
     group: "server",
     title: "List ports",
@@ -857,8 +903,14 @@ export const TOOLS: ToolDef[] = [
     group: "sandcastle",
     title: "Sandcastle preview",
     description:
-      "What a run with this config would do (tracks, tickets, checks) – without starting it. `tickets` defaults to the queue.",
-    input: z.object({ slug, config: runConfig, tickets: issues.optional() }),
+      "What a run with this config would do – the skill line, the tickets, and the models its session and build agents would get – without starting it. `tickets` defaults to the queue.",
+    input: z.object({
+      slug,
+      config: runConfig.default({}),
+      tickets: issues.optional(),
+      model: ompModel.optional(),
+      effort: effort.optional(),
+    }),
     readOnly: true,
     run: (a, ctx) => ctx.gate("sandcastle", { op: "preview", ...a }),
   }),
@@ -867,19 +919,32 @@ export const TOOLS: ToolDef[] = [
     group: "sandcastle",
     title: "Start Sandcastle run",
     description:
-      "Starts a Sandcastle run in its own session and returns at once; sandcastle_status shows its progress. Call sandcastle_preview first.",
-    input: z.object({ slug, config: runConfig, tickets: issues.optional() }),
+      "Starts a Sandcastle run in its own omp session and returns at once; sandcastle_status shows its progress. Call sandcastle_preview first. `model` / `effort` are the session's; the build agents come from `config`.",
+    input: z.object({
+      slug,
+      config: runConfig.default({}),
+      tickets: issues.optional(),
+      model: ompModel.optional(),
+      effort: effort.optional(),
+    }),
     readOnly: false,
-    run: (a, ctx) => ctx.gate("sandcastle", { op: "start", ...a }),
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "start", ...a }, { timeoutMs: START_MS }),
   }),
   tool({
     name: "sandcastle_advance",
     group: "sandcastle",
     title: "Advance Sandcastle track",
-    description: "Moves a track of the running run on to its next stage.",
-    input: z.object({ slug, track: z.string().min(1).max(200), force: z.boolean().default(false) }),
+    description:
+      "Moves a track of the running run on to its next stage. `model` / `effort` are those of the session it starts.",
+    input: z.object({
+      slug,
+      track: z.string().min(1).max(200),
+      force: z.boolean().default(false),
+      model: ompModel.optional(),
+      effort: effort.optional(),
+    }),
     readOnly: false,
-    run: (a, ctx) => ctx.gate("sandcastle", { op: "advance", ...a }),
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "advance", ...a }, { timeoutMs: START_MS }),
   }),
   tool({
     name: "sandcastle_stop_track",

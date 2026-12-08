@@ -39,6 +39,7 @@ import { type Agent, execHerdr, Herdr, newChat, promptWhenReady } from "./herdr"
 import { checkModelChoice, listModels, type ModelList } from "./models";
 import { which } from "./tools";
 import { satisfies } from "./semver";
+import { loadSettings, type ModelRole } from "./settings";
 import { labelOrigin, loadSpaceState, recordTidy, type SpaceOrigin } from "./spaceorigins";
 import { groupOf, herdrSpaces, manageSpace } from "./spaces";
 import { planTidy, type PrState, prKey, runStartLabel, type TidyPlan } from "./spacetidy";
@@ -273,7 +274,8 @@ export interface SandcastleRequest {
   key?: unknown;
   mode?: unknown;
   advisor?: unknown;
-  /** grill-start / ticket-create: the omp model (id or name from `models omp`) and thinking level */
+  /** start / advance / grill-start / ticket-create: the omp model (id or name from `models omp`) and thinking
+   *  level of the session they open; absent: this machine's setting for it (settings.ts), else omp's default */
   model?: unknown;
   effort?: unknown;
   /** ticket-create: the raw description `/skill:lul-workr-jira-ticket` turns into a ticket */
@@ -2364,10 +2366,12 @@ async function ghQueued(p: Project): Promise<number[] | null> {
   }
 }
 
-/** The model and thinking level a session Hollr starts begins with; absent = omp's defaults. */
+/** The model and thinking level a session Hollr starts begins with; absent = omp's defaults. `env`: extra
+ *  environment of the session (a run's `SANDCASTLE_THINKING` for the loop it starts). */
 export interface SessionAgent {
   model?: string;
   level?: string;
+  env?: Record<string, string>;
 }
 
 async function heardSession(
@@ -2379,15 +2383,20 @@ async function heardSession(
 ): Promise<string> {
   const herdr = new Herdr();
   // in the background: a start from the phone must not pull the Mac's herdr to that tab
-  const pane = await newChat(herdr, execHerdr, {
-    kind: "omp",
-    cwd,
-    label,
-    focus: false,
-    origin,
-    ...(agent.model ? { model: agent.model } : {}),
-    ...(agent.level ? { level: agent.level } : {}),
-  });
+  const pane = await newChat(
+    herdr,
+    execHerdr,
+    {
+      kind: "omp",
+      cwd,
+      label,
+      focus: false,
+      origin,
+      ...(agent.model ? { model: agent.model } : {}),
+      ...(agent.level ? { level: agent.level } : {}),
+    },
+    { env: agent.env },
+  );
   await promptWhenReady(herdr, pane, prompt);
   return pane;
 }
@@ -2405,7 +2414,8 @@ async function planRun(
   /** a track's segment: a fixed scope of exactly these issues, never the loop's queue mode */
   segment?: number[],
 ) {
-  const cfg = validateConfig(req.config ?? {}, project);
+  const { config, thinking } = runConfigOf(req.config, project);
+  const cfg = validateConfig(config, project);
   if (project.engine !== "sandcastle")
     throw new Error(`Projekt ${project.name} nutzt den Motor ${project.engine}, nicht Sandcastle.`);
   // bundle mode: the same skill line – the skill sees the mode and runs `lul-workr sandcastle run`, which refuses a
@@ -2438,6 +2448,7 @@ async function planRun(
     const scope = fixedScope(segment, await (deps.issueParents ?? ghParents)(project, segment));
     return {
       cfg: run,
+      thinking,
       queueMode: false,
       order: segment,
       scope,
@@ -2467,6 +2478,7 @@ async function planRun(
     : fixedScope(order, await (deps.issueParents ?? ghParents)(project, order));
   return {
     cfg,
+    thinking,
     queueMode,
     order,
     scope: scope ?? null,
@@ -2474,17 +2486,31 @@ async function planRun(
   };
 }
 
-/** The exact skill line a start with this config and these tickets would send – nothing is started or written. */
+/** The exact skill line a start with this config and these tickets would send, and the model and level its
+ *  session and build agents would get from the call or this machine's settings – nothing is started or written. */
 async function previewRun(req: SandcastleRequest, deps: Deps) {
   const project = projectBySlug(await projectCache(deps), req.slug);
-  const { prompt, queueMode, order, scope } = await planRun(project, req, deps, false);
-  return { prompt, queueMode, order, scope };
+  const { prompt, queueMode, order, scope, cfg, thinking } = await planRun(
+    project,
+    req,
+    deps,
+    false,
+  );
+  return {
+    prompt,
+    queueMode,
+    order,
+    scope,
+    session: sessionAgent(req, deps, "sandcastleSession"),
+    agents: { agent: cfg.agent, provider: cfg.provider, model: cfg.model, thinking },
+  };
 }
 
 async function startRun(req: SandcastleRequest, deps: Deps) {
   const cache = await projectCache(deps);
   const project = projectBySlug(cache, req.slug);
-  validateConfig(req.config ?? {}, project);
+  validateConfig(runConfigOf(req.config, project).config, project);
+  const session = sessionAgent(req, deps, "sandcastleSession");
   const release = takeStartLock();
   try {
     const agents = deps.agents !== undefined ? deps.agents : await herdrAgents();
@@ -2494,7 +2520,7 @@ async function startRun(req: SandcastleRequest, deps: Deps) {
     const current = evaluateLock(cache, agents, flowsOf);
     if (current.active && current.lock)
       throw new Error(`Auf diesem Rechner läuft schon ein Lauf (${current.lock.project}).`);
-    const { cfg, prompt, scope, order } = await planRun(project, req, deps, true);
+    const { cfg, prompt, scope, order, thinking } = await planRun(project, req, deps, true);
     // before the session starts: its events must not predate the run
     const startedAt = new Date().toISOString();
     // named after its tickets; the tidy pass adds the PR once there is one (spacetidy.ts)
@@ -2503,6 +2529,8 @@ async function startRun(req: SandcastleRequest, deps: Deps) {
       runStartLabel(project.name, scope ?? order),
       prompt,
       "sandcastle",
+      // the build agents' level reaches the loop the session starts (lul-workr's engine reads it)
+      thinking ? { ...session, env: { SANDCASTLE_THINKING: thinking } } : session,
     );
     const lock: RunRecord = {
       id: String(Date.parse(startedAt)),
@@ -2642,7 +2670,9 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
           test: cfg.test,
           branch: cfg.branch,
         }
-      : { agent: project.defaults.agent, parallel: project.defaults.parallel, test: "none" };
+      : // no choice of the board's own: this machine's build-agent model, else the project's defaults (runConfigOf)
+        { test: "none" };
+    const session = sessionAgent(req, deps, "sandcastleSession");
     const planned = await planRun(
       project,
       { op: "advance", slug: project.slug, config },
@@ -2652,7 +2682,7 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
     );
     // always set for a segment (fixed scope)
     const scope = planned.scope ?? segment;
-    const { cfg: runCfg, prompt } = planned;
+    const { cfg: runCfg, prompt, thinking } = planned;
     // before the session starts: its flow must not predate the run
     const startedAt = new Date().toISOString();
     const pane = await (deps.startSession ?? heardSession)(
@@ -2660,6 +2690,7 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
       runStartLabel(project.name, scope),
       prompt,
       "sandcastle",
+      thinking ? { ...session, env: { SANDCASTLE_THINKING: thinking } } : session,
     );
     const lock: TrackLock = {
       id: String(Date.parse(startedAt)),
@@ -2747,7 +2778,9 @@ async function startGrill(
   const cache = await projectCache(deps);
   const project = projectBySlug(cache, req.slug);
   const g = validateGrillRequest(req);
-  const agent = sessionAgent(req, deps);
+  // an auto-grill that names no advisor consults this machine's (Settings › Modelle)
+  if (g.mode === "auto") g.advisor ??= loadSettings().advisor;
+  const agent = sessionAgent(req, deps, g.mode === "auto" ? "autoGrill" : "grill");
   const ticket = g.n !== null ? `#${g.n}` : (g.key ?? "");
   const release = takeStartLock(
     `grill-start-${sha1(`${project.slug}${g.n !== null ? `#${g.n}` : `|${g.key}`}`).slice(0, 12)}.lock`,
@@ -2825,13 +2858,44 @@ async function listGrills(req: SandcastleRequest, deps: Deps): Promise<{ grills:
   return { grills: slug === null ? grills : grills.filter((g) => g.slug === slug) };
 }
 
-/** A request's `model` / `effort` for the omp session it starts, checked against omp's list on this machine;
- *  asks omp only when one is set. */
-function sessionAgent(req: SandcastleRequest, deps: Deps): SessionAgent {
+/** The model and thinking level of the omp session a request starts: its own `model` / `effort`, else this
+ *  machine's setting for the role (Settings › Modelle), else omp's defaults. Checked against omp's list on this
+ *  machine, which is asked only when one is set. */
+function sessionAgent(
+  req: SandcastleRequest,
+  deps: Deps,
+  role: Exclude<ModelRole, "sandcastleAgents">,
+): SessionAgent {
+  const own = loadSettings().models[role];
   const empty = (v: unknown) => v === undefined || v === null || v === "";
-  if (empty(req.model) && empty(req.effort)) return {};
+  const model = empty(req.model) ? own.model : req.model;
+  const level = empty(req.effort) ? own.level : req.effort;
+  if (empty(model) && empty(level)) return {};
   const list = (deps.ompModels ?? (() => listModels("omp")))();
-  return checkModelChoice(list, { model: req.model, level: req.effort });
+  return checkModelChoice(list, { model, level });
+}
+
+/**
+ * A start's run config with what it leaves out filled in: without an agent, this machine's model for the build
+ * agents (Settings › Modelle: `custom` omp with that model, its level as `thinking`), else the project's default
+ * agent; without a parallelism, the project's.
+ */
+function runConfigOf(
+  raw: Record<string, unknown> | null | undefined,
+  project: Project,
+): { config: Record<string, unknown>; thinking: string | null } {
+  const config = { ...raw };
+  let thinking: string | null = null;
+  if (config.agent === undefined || config.agent === null || config.agent === "") {
+    const own = loadSettings().models.sandcastleAgents;
+    if (own.model) {
+      Object.assign(config, { agent: "custom", provider: "omp", model: own.model });
+      thinking = own.level;
+    } else config.agent = project.defaults.agent;
+  }
+  if (config.parallel === undefined || config.parallel === null)
+    config.parallel = project.defaults.parallel;
+  return { config, thinking };
 }
 
 const DESCRIPTION_MAX = 20_000;
@@ -2861,7 +2925,7 @@ async function createTicket(
     throw new Error(`Die Beschreibung ist zu lang (höchstens ${DESCRIPTION_MAX} Zeichen).`);
   if (!project.jira.projectKey)
     throw new Error(`${project.name} hat kein JIRA-Projekt in .lul-workr.json (/lul-workr-setup).`);
-  const agent = sessionAgent(req, deps);
+  const agent = sessionAgent(req, deps, "ticket");
   // the skill researches the code: it should see what is on the server, not a stale main
   const note = await (deps.fastForward ?? fastForward)(project.root);
   const label = ticketLabel(description);
@@ -3090,6 +3154,7 @@ export async function sandcastle(req: SandcastleRequest, deps: Deps = {}): Promi
         order: req.order,
         tickets: req.tickets,
         tracks: req.tracks,
+        // the board's own choice for the project: complete, nothing is filled in from the settings
         config: config ? validateConfig(config, project) : config,
       });
     }
