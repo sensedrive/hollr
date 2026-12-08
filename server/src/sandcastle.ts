@@ -36,7 +36,7 @@ import {
 import { type Flow, flowLive, flowPr, readFlows } from "./flows";
 import { parseEntry } from "./sessionlog";
 import { type Agent, execHerdr, Herdr, newChat, promptWhenReady } from "./herdr";
-import { checkModelChoice, listModels, type ModelList } from "./models";
+import { checkModelChoice, listModels, type ModelList, RUN_MODEL_RE } from "./models";
 import { which } from "./tools";
 import { satisfies } from "./semver";
 import { loadSettings, type ModelRole } from "./settings";
@@ -269,13 +269,14 @@ export interface SandcastleRequest {
   track?: unknown;
   /** advance: start even though the last run left the active segment undone */
   force?: unknown;
-  /** grill-start */
+  /** grill-start; `advisor` absent: this machine's (settings.ts), null: none */
   n?: unknown;
   key?: unknown;
   mode?: unknown;
   advisor?: unknown;
   /** start / advance / grill-start / ticket-create: the omp model (id or name from `models omp`) and thinking
-   *  level of the session they open; absent: this machine's setting for it (settings.ts), else omp's default */
+   *  level of the session they open; absent: this machine's setting for it (settings.ts), else omp's default;
+   *  null: omp's default even where a setting exists */
   model?: unknown;
   effort?: unknown;
   /** ticket-create: the raw description `/skill:lul-workr-jira-ticket` turns into a ticket */
@@ -901,12 +902,16 @@ export function normalizeFlags(v: unknown): TicketFlags | null {
   return { deploy: f.deploy === true || testnote, testnote, video };
 }
 
+/** A machine's stored run settings. `agent` null: not pinned – each start builds with this machine's build-agent
+ *  model (Settings › Modelle), else the project's default agent, so a later change of the setting still counts. */
+export type StoredRunConfig = Omit<RunConfig, "agent"> & { agent: string | null };
+
 export interface QueueState {
   /** legacy: what the loop builds in queue mode (old boards); the Laufplan never writes it */
   order: number[];
   tickets: Record<string, TicketFlags>;
   /** this machine's run settings for the project (all its tracks); null: the project's defaults */
-  config: RunConfig | null;
+  config: StoredRunConfig | null;
   /** the board's run tracks („Spuren“) */
   tracks: Track[];
 }
@@ -925,7 +930,7 @@ function queueOf(data: Record<string, unknown>): QueueState {
     // validated when it was set
     config:
       typeof config === "object" && config !== null && !Array.isArray(config)
-        ? (config as RunConfig)
+        ? (config as StoredRunConfig)
         : null,
     tracks: tracksOf(data.tracks),
   };
@@ -987,7 +992,7 @@ function storeQueue(gitCommonDir: string, data: Record<string, unknown>, q: Queu
  */
 export function writeQueue(
   gitCommonDir: string,
-  patch: { order?: unknown; tickets?: unknown; config?: RunConfig | null; tracks?: unknown },
+  patch: { order?: unknown; tickets?: unknown; config?: StoredRunConfig | null; tracks?: unknown },
 ): QueueState {
   const now = new Date().toISOString();
   return withQueueLock(gitCommonDir, () => {
@@ -2199,7 +2204,6 @@ export const AGENT_PRESETS = [
   "cursor-composer",
 ];
 export const PROVIDERS = ["claudeCode", "cursor", "omp"];
-const MODEL_RE = /^[\w.:/-]{1,80}$/;
 
 export function validateConfig(raw: Record<string, unknown>, project: Project): RunConfig {
   const agent = String(raw.agent ?? "");
@@ -2211,7 +2215,7 @@ export function validateConfig(raw: Record<string, unknown>, project: Project): 
     model = String(raw.model ?? "").trim();
     if (!PROVIDERS.includes(provider))
       throw new Error(`Unbekannter Anbieter „${provider}“ (${PROVIDERS.join(", ")}).`);
-    if (!MODEL_RE.test(model))
+    if (!RUN_MODEL_RE.test(model))
       throw new Error("Modell: nur Buchstaben, Ziffern und . : / - _ (höchstens 80 Zeichen).");
   } else if (!known.includes(agent))
     throw new Error(`Unbekannter Agent „${agent}“ (${known.join(", ")}).`);
@@ -2529,8 +2533,7 @@ async function startRun(req: SandcastleRequest, deps: Deps) {
       runStartLabel(project.name, scope ?? order),
       prompt,
       "sandcastle",
-      // the build agents' level reaches the loop the session starts (lul-workr's engine reads it)
-      thinking ? { ...session, env: { SANDCASTLE_THINKING: thinking } } : session,
+      runSession(session, thinking),
     );
     const lock: RunRecord = {
       id: String(Date.parse(startedAt)),
@@ -2670,7 +2673,7 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
           test: cfg.test,
           branch: cfg.branch,
         }
-      : // no choice of the board's own: this machine's build-agent model, else the project's defaults (runConfigOf)
+      : // no choice of the board's own; a stored one without an agent is filled in the same way (runConfigOf)
         { test: "none" };
     const session = sessionAgent(req, deps, "sandcastleSession");
     const planned = await planRun(
@@ -2690,7 +2693,7 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
       runStartLabel(project.name, scope),
       prompt,
       "sandcastle",
-      thinking ? { ...session, env: { SANDCASTLE_THINKING: thinking } } : session,
+      runSession(session, thinking),
     );
     const lock: TrackLock = {
       id: String(Date.parse(startedAt)),
@@ -2778,8 +2781,9 @@ async function startGrill(
   const cache = await projectCache(deps);
   const project = projectBySlug(cache, req.slug);
   const g = validateGrillRequest(req);
-  // an auto-grill that names no advisor consults this machine's (Settings › Modelle)
-  if (g.mode === "auto") g.advisor ??= loadSettings().advisor;
+  // an auto-grill that names no advisor consults this machine's (Settings › Modelle); null asks for none
+  if (g.mode === "auto" && (req.advisor === undefined || req.advisor === ""))
+    g.advisor = loadSettings().advisor;
   const agent = sessionAgent(req, deps, g.mode === "auto" ? "autoGrill" : "grill");
   const ticket = g.n !== null ? `#${g.n}` : (g.key ?? "");
   const release = takeStartLock(
@@ -2858,22 +2862,26 @@ async function listGrills(req: SandcastleRequest, deps: Deps): Promise<{ grills:
   return { grills: slug === null ? grills : grills.filter((g) => g.slug === slug) };
 }
 
-/** The model and thinking level of the omp session a request starts: its own `model` / `effort`, else this
- *  machine's setting for the role (Settings › Modelle), else omp's defaults. Checked against omp's list on this
- *  machine, which is asked only when one is set. */
+/** The model and thinking level of the omp session a request starts: its own `model` / `effort`; absent, this
+ *  machine's setting for the role (Settings › Modelle); null, omp's default even where a setting exists. Checked
+ *  against omp's list on this machine, which is asked only when one is set. */
 function sessionAgent(
   req: SandcastleRequest,
   deps: Deps,
   role: Exclude<ModelRole, "sandcastleAgents">,
 ): SessionAgent {
   const own = loadSettings().models[role];
-  const empty = (v: unknown) => v === undefined || v === null || v === "";
-  const model = empty(req.model) ? own.model : req.model;
-  const level = empty(req.effort) ? own.level : req.effort;
-  if (empty(model) && empty(level)) return {};
+  const model = req.model === undefined || req.model === "" ? own.model : req.model;
+  const level = req.effort === undefined || req.effort === "" ? own.level : req.effort;
+  if (model === null && level === null) return {};
   const list = (deps.ompModels ?? (() => listModels("omp")))();
   return checkModelChoice(list, { model, level });
 }
+
+/** A run's session with the build agents' thinking level for the loop it starts (lul-workr's engine reads
+ *  `SANDCASTLE_THINKING` from its environment). */
+const runSession = (session: SessionAgent, thinking: string | null): SessionAgent =>
+  thinking ? { ...session, env: { SANDCASTLE_THINKING: thinking } } : session;
 
 /**
  * A start's run config with what it leaves out filled in: without an agent, this machine's model for the build
@@ -2900,6 +2908,15 @@ function runConfigOf(
     config.provider === "omp" &&
     String(config.model ?? "").trim() === own.model;
   return { config, thinking: machineModel ? own.level : null };
+}
+
+/** A `queue-set` config, checked. Without an agent it is stored without one: every start then fills it in anew
+ *  (runConfigOf), so the machine's build-agent model is followed, not pinned. */
+function storedConfig(raw: Record<string, unknown>, project: Project): StoredRunConfig {
+  const cfg = validateConfig(runConfigOf(raw, project).config, project);
+  return raw.agent === undefined || raw.agent === null || raw.agent === ""
+    ? { ...cfg, agent: null, provider: null, model: null }
+    : cfg;
 }
 
 const DESCRIPTION_MAX = 20_000;
@@ -3158,8 +3175,7 @@ export async function sandcastle(req: SandcastleRequest, deps: Deps = {}): Promi
         order: req.order,
         tickets: req.tickets,
         tracks: req.tracks,
-        // the board's own choice for the project: complete, nothing is filled in from the settings
-        config: config ? validateConfig(config, project) : config,
+        config: config ? storedConfig(config, project) : config,
       });
     }
     case "advance":

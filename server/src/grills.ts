@@ -82,7 +82,8 @@ const RECORD_KEEP = 14 * DAY;
 const RECORD_MAX = 200;
 
 export const KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
-const ADVISOR_RE = /^[\w.:/-]{1,60}$/;
+/** the form of an auto-grill's advisor model (`--advisor=`) */
+export const ADVISOR_RE = /^[\w.:/-]{1,60}$/;
 /** the session label – the link between Hollr's views and the board */
 export const GRILL_LABEL_RE = /^(Auto-)?Grill (?:([A-Z][A-Z0-9]+-\d+) · )?#(\d+)$/;
 const GRILL_LABEL_KEY_ONLY_RE = /^(Auto-)?Grill ([A-Z][A-Z0-9]+-\d+)$/;

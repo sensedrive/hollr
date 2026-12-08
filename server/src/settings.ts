@@ -6,7 +6,9 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir } from "./hiddenspaces";
-import { checkModelChoice, listModels, type ModelList } from "./models";
+import { ADVISOR_RE } from "./grills";
+import { checkModelChoice, listModels, type ModelList, RUN_MODEL_RE } from "./models";
+import { withStateLock } from "./shared";
 
 export const SETTINGS_FILE = "settings.json";
 
@@ -55,11 +57,6 @@ export interface SettingsReply {
   omp?: ModelList;
 }
 
-/** the form of a `grill-start` advisor (grills.ts) */
-const ADVISOR_RE = /^[\w.:/-]{1,60}$/;
-/** what a Sandcastle run config accepts as a model (sandcastle.ts validateConfig) */
-const AGENT_MODEL_RE = /^[\w.:/-]{1,80}$/;
-
 const file = () => join(stateDir(), SETTINGS_FILE);
 const text = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
@@ -91,55 +88,66 @@ export function settings(
   models: () => ModelList = () => listModels("omp"),
   now = Date.now(),
 ): SettingsReply {
-  const current = loadSettings();
   const op: string = req.op;
   switch (req.op) {
     case "get":
-      return req.omp === true ? { settings: current, omp: models() } : { settings: current };
+      return req.omp === true
+        ? { settings: loadSettings(), omp: models() }
+        : { settings: loadSettings() };
     case "set": {
-      const next: Settings = { ...current, models: { ...current.models } };
       const patch = req.models ?? {};
       if (typeof patch !== "object" || Array.isArray(patch))
         throw new Error("models muss ein Objekt je Rolle sein.");
       const unknown = Object.keys(patch).filter((k) => !MODEL_ROLES.includes(k as ModelRole));
       if (unknown.length)
         throw new Error(`Unbekannte Rolle „${unknown[0]}“ (${MODEL_ROLES.join(", ")}).`);
-      // asked once, and only when a role carries a value to check
+      // checked before the lock: omp is asked once, and only when a role carries a value (it can take seconds)
+      const roles: Partial<Record<ModelRole, ModelChoice>> = {};
       let list: ModelList | undefined;
       for (const role of MODEL_ROLES) {
         if (!(role in patch)) continue;
         const want = patch[role] ?? {};
-        // nothing given: the role goes back to the default, and omp is not asked
+        // nothing given: the role goes back to the default
         if (![want.model, want.level].some((v) => v !== undefined && v !== null && v !== "")) {
-          next.models[role] = { model: null, level: null };
+          roles[role] = { model: null, level: null };
           continue;
         }
         list ??= models();
         const got = checkModelChoice(list, want);
         if (role === "sandcastleAgents") {
           if (!got.model) throw new Error("Für die Bau-Agenten braucht die Stufe ein Modell.");
-          if (!AGENT_MODEL_RE.test(got.model))
+          if (!RUN_MODEL_RE.test(got.model))
             throw new Error(
               "Bau-Agenten: das Modell darf nur Buchstaben, Ziffern und . : / - _ enthalten (höchstens 80 Zeichen).",
             );
         }
-        next.models[role] = { model: got.model ?? null, level: got.level ?? null };
+        roles[role] = { model: got.model ?? null, level: got.level ?? null };
       }
-      if (req.advisor !== undefined) {
-        const advisor = req.advisor === null || req.advisor === "" ? null : String(req.advisor);
-        if (advisor !== null && !ADVISOR_RE.test(advisor))
-          throw new Error("Advisor: nur Buchstaben, Ziffern und . : / - _ (höchstens 60 Zeichen).");
-        next.advisor = advisor;
-      }
-      // an unchanged patch writes nothing
-      if (
-        JSON.stringify([next.models, next.advisor]) !==
-        JSON.stringify([current.models, current.advisor])
-      ) {
-        next.updatedAt = new Date(now).toISOString();
-        save(next);
-      }
-      return { settings: next };
+      const advisor =
+        req.advisor === undefined || req.advisor === null || req.advisor === ""
+          ? null
+          : String(req.advisor);
+      if (advisor !== null && !ADVISOR_RE.test(advisor))
+        throw new Error("Advisor: nur Buchstaben, Ziffern und . : / - _ (höchstens 60 Zeichen).");
+      // two patches at once (two apps, two set_settings calls) each change their own roles: neither is lost
+      const busy = "Die Einstellungen werden gerade geschrieben – bitte erneut versuchen.";
+      return withStateLock(SETTINGS_FILE, busy, () => {
+        const current = loadSettings();
+        const next: Settings = {
+          ...current,
+          models: { ...current.models, ...roles },
+          advisor: req.advisor === undefined ? current.advisor : advisor,
+        };
+        // an unchanged patch writes nothing
+        if (
+          JSON.stringify([next.models, next.advisor]) !==
+          JSON.stringify([current.models, current.advisor])
+        ) {
+          next.updatedAt = new Date(now).toISOString();
+          save(next);
+        }
+        return { settings: next };
+      });
     }
     default:
       throw new Error(`Unbekannte Operation „${op}“.`);

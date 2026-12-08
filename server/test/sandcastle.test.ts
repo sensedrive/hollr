@@ -1803,6 +1803,31 @@ describe("grills", () => {
         ).agents.thinking;
       expect(await agentsOf(opus)).toBe("medium");
       expect(await agentsOf(gpt)).toBeNull();
+      // null asks for omp's default although the machine has a setting; an empty string counts as absent
+      const sessionOf = async (extra: Record<string, unknown>) =>
+        ((await sandcastle({ op: "preview", slug: SLUG, ...extra }, run)) as { session: unknown })
+          .session;
+      expect(await sessionOf({ model: null, effort: null })).toEqual({});
+      expect(await sessionOf({ model: null })).toEqual({ level: "low" });
+      expect(await sessionOf({ model: "", effort: "" })).toEqual({ model: gpt, level: "low" });
+
+      // a stored run config without an agent stays unpinned: it follows the machine's model, level included
+      const stored = (await sandcastle(
+        { op: "queue-set", slug: SLUG, config: { parallel: 3, test: "none" } },
+        run,
+      )) as { config: unknown };
+      expect(stored.config).toMatchObject({ agent: null, provider: null, model: null, parallel: 3 });
+      settings({ op: "set", models: { sandcastleAgents: { model: gpt, level: "max" } } }, deps.ompModels);
+      const pinned = (await sandcastle(
+        { op: "queue-set", slug: SLUG, config: { agent: "opus-5", parallel: 1 } },
+        run,
+      )) as { config: unknown };
+      expect(pinned.config).toMatchObject({ agent: "opus-5", parallel: 1 });
+      await sandcastle({ op: "queue-set", slug: SLUG, config: null }, run);
+      settings(
+        { op: "set", models: { sandcastleAgents: { model: opus, level: "medium" } } },
+        deps.ompModels,
+      );
 
       // the start hands the session its model and the loop the build agents' level
       const started = (await sandcastle({ op: "start", slug: SLUG }, run)) as {
@@ -1820,6 +1845,13 @@ describe("grills", () => {
         origin: "sandcastle",
         agent: { model: gpt, level: "low", env: { SANDCASTLE_THINKING: "medium" } },
       });
+      // an auto-grill that asks for no advisor and omp's defaults gets neither from the machine
+      await grill({ key: "SHOP-65", mode: "auto", advisor: null, model: null, effort: null });
+      expect(sessions[6]).toEqual({
+        cwd: shop,
+        label: "Auto-Grill SHOP-65",
+        prompt: "/skill:lul-workr-auto-grill-jira-ticket SHOP-65",
+      });
 
       // a model omp no longer offers is refused before any session opens
       writeFileSync(
@@ -1829,7 +1861,7 @@ describe("grills", () => {
       await expect(grill({ key: "SHOP-64", mode: "interactive" })).rejects.toThrow(
         "Modell „gone/model“ gibt es für omp",
       );
-      expect(sessions).toHaveLength(6);
+      expect(sessions).toHaveLength(7);
     } finally {
       settings({ op: "set", models: Object.fromEntries(roles.map((r) => [r, null])), advisor: null });
     }
