@@ -17208,6 +17208,166 @@
           }
         }
       }
+    },
+    "Modelle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Models"
+          }
+        }
+      }
+    },
+    "Auto-Grill": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto grill"
+          }
+        }
+      }
+    },
+    "JIRA-Ticket": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIRA ticket"
+          }
+        }
+      }
+    },
+    "Sandcastle · Lauf-Sitzung": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sandcastle · run session"
+          }
+        }
+      }
+    },
+    "Sandcastle · Bau-Agenten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sandcastle · build agents"
+          }
+        }
+      }
+    },
+    "Vorgabe des Projekts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project default"
+          }
+        }
+      }
+    },
+    "omp-Standard": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "omp default"
+          }
+        }
+      }
+    },
+    "Mit welchem omp-Modell Hollr Grills, Tickets und Sandcastle-Läufe auf diesem Rechner startet. Eine Angabe beim Start geht vor.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Which omp model Hollr starts grills, tickets and Sandcastle runs with on this machine. A value given at the start wins."
+          }
+        }
+      }
+    },
+    "omp hat keine Modelle gemeldet.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "omp reported no models."
+          }
+        }
+      }
+    },
+    "Gespeicherte Werte bleiben lesbar.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stored values stay readable."
+          }
+        }
+      }
+    },
+    "Thinking": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thinking"
+          }
+        }
+      }
+    },
+    "Thinking gilt erst, wenn ein Modell gewählt ist.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thinking only applies once a model is chosen."
+          }
+        }
+      }
+    },
+    "nicht mehr verfügbar": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no longer available"
+          }
+        }
+      }
+    },
+    "Advisor": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Advisor"
+          }
+        }
+      }
+    },
+    "Advisor: nur Buchstaben, Ziffern und . : / - _ (höchstens 60 Zeichen).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Advisor: only letters, digits and . : / - _ (60 characters at most)."
+          }
+        }
+      }
+    },
+    "Kein Rechner gekoppelt.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No machine paired."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
