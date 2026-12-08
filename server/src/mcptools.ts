@@ -5,12 +5,13 @@
  */
 import { z } from "zod";
 import { type Kind, KINDS } from "./gitclean";
-import { type Grill, KEY_RE } from "./grills";
+import { ADVISOR_RE, type Grill, KEY_RE } from "./grills";
 import type { Agent, TreeWorkspace } from "./herdr";
-import { OMP_LEVELS } from "./models";
-import type { Run, RunRecord, TrackLock } from "./sandcastle";
+import { OMP_LEVELS, RUN_MODEL_RE } from "./models";
+import { PROVIDERS, RUN_TESTS, type Run, type RunRecord, type TrackLock } from "./sandcastle";
 import { SETUP_FILES } from "./sandcastlesetup";
 import { DISMISS_KINDS, JOB_KINDS, RETRY_KINDS, type ServerJob } from "./serverjobs";
+import { MODEL_ROLES, type ModelRole } from "./settings";
 import type { UsageLimit } from "./spaces";
 import type { AskQuestion, TimelineItem, ToolCall } from "./timeline";
 import { TOOL_NAMES } from "./tools";
@@ -94,15 +95,21 @@ const START_MS = 180_000;
 /** one part of hollr_status: a part that hangs must not hold the others back */
 const STATUS_MS = 30_000;
 
-/** the omp session a grill, ticket or run starts with */
-const ompModel = model.describe(
-  "omp model for the session: its id (anthropic/claude-opus-5-5) or name (claude-opus-5-5), see list_models kind omp; default: this machine's setting (get_settings), else omp's default",
-);
+/** the omp session a grill, ticket or run starts with: left out, the machine's setting decides; null overrides it */
+const ompModel = model
+  .nullable()
+  .optional()
+  .describe(
+    "omp model for the session: its id (anthropic/claude-opus-5-5) or name (claude-opus-5-5), see list_models kind omp. Left out: this machine's setting (get_settings), else omp's default; null: omp's default even where a setting exists",
+  );
 const effort = z
   .enum(OMP_LEVELS)
+  .nullable()
+  .optional()
   .describe(
-    "omp thinking level for the session (--thinking); default: this machine's setting (get_settings), else omp's default",
+    "omp thinking level for the session (--thinking). Left out: this machine's setting (get_settings), else omp's default; null: omp's default even where a setting exists",
   );
+const advisor = z.string().regex(ADVISOR_RE).nullable().optional();
 /** one role of set_settings */
 const modelChoice = z
   .object({
@@ -145,10 +152,15 @@ const track = z.object({
       "start the next segment by itself when the track's run has ended; a failed run halts the track and turns this off",
     ),
   halt: z
-    .object({ reason: z.string().min(1).max(500) })
+    .object({
+      reason: z.string().min(1).max(500),
+      at: z.string().max(40).optional().describe("when it halted (ISO); left out: now"),
+    })
     .nullable()
     .optional()
-    .describe("why the track halted; null clears it, left out it stays as stored"),
+    .describe(
+      "why the track halted, as sandcastle_queue returns it; null clears it, left out it stays as stored",
+    ),
 });
 /** per-issue test flags of sandcastle_queue_set */
 const ticketFlags = z.object({
@@ -156,26 +168,42 @@ const ticketFlags = z.object({
   testnote: z.boolean().optional().describe("write test instructions (implies deploy)"),
   video: z.boolean().optional().describe("record a screencast (implies testnote)"),
 });
-/** a queue-set config is validated complete: nothing is filled in from the settings */
+/** this machine's run settings for a project's tracks, as sandcastle_queue returns them (its nulls included) */
 const queueConfig = z.object({
   agent: z
     .string()
     .min(1)
     .max(80)
+    .nullable()
+    .optional()
     .describe(
-      "an agent key of the project from sandcastle_projects, or custom (then provider and model)",
+      "pins the build agents: an agent key of the project from sandcastle_projects, or custom (then provider and model). Left out or null: not pinned – every start builds with this machine's build-agent model (get_settings), else the project's default agent",
     ),
-  provider: z.enum(["claudeCode", "cursor", "omp"]).optional().describe("agent custom only"),
-  model: model.optional().describe("agent custom only: the model id"),
-  parallel: z.number().int().min(1).describe("how many issues are built at the same time"),
+  provider: z.enum(PROVIDERS).nullable().optional().describe("agent custom only"),
+  model: z
+    .string()
+    .regex(RUN_MODEL_RE)
+    .nullable()
+    .optional()
+    .describe("agent custom only: the model id"),
+  parallel: z
+    .number()
+    .int()
+    .min(1)
+    .nullable()
+    .optional()
+    .describe("how many issues are built at the same time; default: the project's"),
   test: z
-    .enum(["none", "note", "instructions", "video"])
+    .enum(RUN_TESTS)
     .optional()
     .describe(
       "what follows the pull request: none (default), note (test server), instructions (+ test instructions), video (+ screencast)",
     ),
   split: z.enum(["batch", "single"]).optional().describe("default batch"),
-  branch: branch.optional().describe("target branch; default: the project's default branch"),
+  branch: branch
+    .nullable()
+    .optional()
+    .describe("target branch; default: the project's default branch"),
 });
 
 /** `cmd a b` from validated tokens. */
@@ -980,20 +1008,16 @@ export const TOOLS: ToolDef[] = [
       "Changes this machine's settings (get_settings) and returns them. A patch: a role given replaces that role – null or an empty object puts it back to the default –, a role left out stays. Models are checked against omp's list on this machine and stored by id. From then on every grill, ticket and run started without its own model or effort uses them, from the apps, the board and MCP alike.",
     input: z.object({
       models: z
-        .object({
-          grill: modelChoice,
-          autoGrill: modelChoice,
-          ticket: modelChoice,
-          sandcastleSession: modelChoice,
-          sandcastleAgents: modelChoice,
-        })
+        .object(
+          Object.fromEntries(MODEL_ROLES.map((role) => [role, modelChoice])) as Record<
+            ModelRole,
+            typeof modelChoice
+          >,
+        )
         .optional(),
-      advisor: z
-        .string()
-        .regex(/^[\w.:/-]{1,60}$/)
-        .nullable()
-        .optional()
-        .describe("the advisor model an auto-grill consults when its start names none; null: none"),
+      advisor: advisor.describe(
+        "the advisor model an auto-grill consults when its start names none; null: none",
+      ),
     }),
     readOnly: false,
     run: (a, ctx) => ctx.gate("settings", { op: "set", ...a }),
@@ -1147,7 +1171,7 @@ export const TOOLS: ToolDef[] = [
     group: "sandcastle",
     title: "Set Sandcastle queue",
     description:
-      "Sets the project's run plan on this machine and returns the stored queue (as sandcastle_queue). Each field given replaces the stored one, a field left out stays. `tracks` are the board's tracks („Spuren“): the list replaces every stored track, so call sandcastle_queue first and send all that should stay; sandcastle_advance starts a track's active segment. `tickets` is merged into the stored per-issue test flags. `config` are this machine's run settings for the project's tracks, complete – nothing is filled in from get_settings; null puts them back to the defaults (get_settings' build-agent model, else the project's). `order` is the plain queue a run without tracks builds, what sandcastle_queue_add and sandcastle_queue_remove edit.",
+      "Sets the project's run plan on this machine and returns the stored queue (as sandcastle_queue). Each field given replaces the stored one, a field left out stays; what sandcastle_queue returns can be sent back as it is. `tracks` are the board's tracks („Spuren“): the list replaces every stored track, so call sandcastle_queue first and send all that should stay; sandcastle_advance starts a track's active segment. `tickets` is merged into the stored per-issue test flags. `config` are this machine's run settings for the project's tracks: with an `agent` the build agents are pinned, without one every start follows this machine's build-agent model (get_settings), else the project's default agent; null puts all of it back to the defaults. `order` is the plain queue a run without tracks builds, what sandcastle_queue_add and sandcastle_queue_remove edit.",
     input: z.object({
       slug,
       order: z
@@ -1177,8 +1201,8 @@ export const TOOLS: ToolDef[] = [
       slug,
       config: runConfig.default({}),
       tickets: issues.optional(),
-      model: ompModel.optional(),
-      effort: effort.optional(),
+      model: ompModel,
+      effort,
     }),
     readOnly: true,
     run: (a, ctx) => ctx.gate("sandcastle", { op: "preview", ...a }),
@@ -1193,8 +1217,8 @@ export const TOOLS: ToolDef[] = [
       slug,
       config: runConfig.default({}),
       tickets: issues.optional(),
-      model: ompModel.optional(),
-      effort: effort.optional(),
+      model: ompModel,
+      effort,
     }),
     readOnly: false,
     run: (a, ctx) => ctx.gate("sandcastle", { op: "start", ...a }, { timeoutMs: START_MS }),
@@ -1209,8 +1233,8 @@ export const TOOLS: ToolDef[] = [
       slug,
       track: z.string().min(1).max(200),
       force: z.boolean().default(false),
-      model: ompModel.optional(),
-      effort: effort.optional(),
+      model: ompModel,
+      effort,
     }),
     readOnly: false,
     run: (a, ctx) => ctx.gate("sandcastle", { op: "advance", ...a }, { timeoutMs: START_MS }),
@@ -1270,13 +1294,11 @@ export const TOOLS: ToolDef[] = [
       n: z.number().int().positive().optional().describe("GitHub issue number of the ticket"),
       key: jiraKey.optional(),
       mode: z.enum(["interactive", "auto"]).default("interactive"),
-      advisor: z
-        .string()
-        .regex(/^[\w.:/-]{1,60}$/)
-        .optional()
-        .describe("auto mode only: the advisor model the skill consults"),
-      model: ompModel.optional(),
-      effort: effort.optional(),
+      advisor: advisor.describe(
+        "auto mode only: the advisor model the skill consults. Left out: this machine's advisor (get_settings); null: no advisor even where one is set",
+      ),
+      model: ompModel,
+      effort,
     }),
     readOnly: false,
     run: (a, ctx) => {
@@ -1298,8 +1320,8 @@ export const TOOLS: ToolDef[] = [
         .min(1)
         .max(20_000)
         .describe("what the ticket is about, in plain words"),
-      model: ompModel.optional(),
-      effort: effort.optional(),
+      model: ompModel,
+      effort,
     }),
     readOnly: false,
     run: (a, ctx) => ctx.gate("sandcastle", { op: "ticket-create", ...a }, { timeoutMs: START_MS }),

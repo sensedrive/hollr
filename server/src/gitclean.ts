@@ -840,7 +840,8 @@ function kick(cli: string[], force: boolean, now: number, spawn: Spawn): void {
 // ── jobs ───────────────────────────────────────────────────────────────────────────────────────────
 
 const keyOf = (kind: Kind, repo: string, name: string) => `${kind}|${repo}|${name}`;
-function parseKey(key: string): { kind: Kind; repo: string; name: string } {
+/** A job's key read back: what `retry` / `dismiss` take for it. */
+export function parseKey(key: string): { kind: Kind; repo: string; name: string } {
   const [kind, repo, ...rest] = key.split("|");
   return { kind: kind as Kind, repo: repo ?? "", name: rest.join("|") };
 }
@@ -1010,6 +1011,10 @@ async function runJob(job: CleanJob): Promise<void> {
 }
 
 const jobs = new JobQueue("gitclean", runJob);
+
+/** The delete jobs as the apps see them (a job whose worker died has failed); queued ones get a worker. */
+export const liveJobs = (now: number, cli: string[], spawn: Spawn): CleanJob[] =>
+  jobs.live(now, cli, spawn);
 
 /** Checks a delete now (a refusal throws at once) and queues it. Actions artifacts/caches go as one job per repo
  *  with their ids (`ids`; a retry takes the ones that failed). */

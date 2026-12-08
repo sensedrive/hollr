@@ -473,15 +473,20 @@ async function runJob(job: CleanJob): Promise<void> {
 
 const jobs = new JobQueue("artifacts", runJob);
 
+/** The removal jobs as the apps see them (a job whose worker died has failed); queued ones get a worker. */
+export const liveJobs = (now: number, cli: string[], spawn: Spawn): CleanJob[] =>
+  jobs.live(now, cli, spawn);
+
+/** What `retry` / `dismiss` take for a job's key: its checkout. */
+export const jobRef = (key: string) => ({ root: key.replace(/^artifacts:/, "") });
+
 /** The removals as the Worktrees view shows them, by checkout; queued ones get a worker. */
 export function artifactsLive(now: number, cli: string[], spawn: Spawn): Map<string, ArtifactsJob> {
   return new Map(
-    jobs
-      .live(now, cli, spawn)
-      .map((j) => [
-        j.key.replace(/^artifacts:/, ""),
-        { phase: j.phase, startedAt: j.startedAt, ...(j.error ? { error: j.error } : {}) },
-      ]),
+    liveJobs(now, cli, spawn).map((j) => [
+      jobRef(j.key).root,
+      { phase: j.phase, startedAt: j.startedAt, ...(j.error ? { error: j.error } : {}) },
+    ]),
   );
 }
 

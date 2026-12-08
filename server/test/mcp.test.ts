@@ -220,6 +220,30 @@ describe("grill and JIRA tools", () => {
     ]);
   });
 
+  test("model, effort and advisor: null reaches the gate as null, a field left out stays out", async () => {
+    const slug = "acme/shop";
+    const cases: [string, Record<string, unknown>][] = [
+      ["grill_start", { slug, n: 41, mode: "auto" }],
+      ["jira_ticket_create", { slug, description: "Reset-Mail fehlt" }],
+      ["sandcastle_preview", { slug }],
+      ["sandcastle_start", { slug }],
+      ["sandcastle_advance", { slug, track: "1" }],
+    ];
+    for (const [name, args] of cases) {
+      // null: omp's default although this machine has a setting
+      const nulls = await call(name, { ...args, model: null, effort: null });
+      expect(nulls.calls[0]?.body, name).toMatchObject({ model: null, effort: null });
+      // left out: the gate decides by the setting
+      const body = (await call(name, args)).calls[0]?.body as Record<string, unknown>;
+      expect("model" in body || "effort" in body || "advisor" in body, name).toBe(false);
+    }
+    const [, grill = {}] = cases[0] ?? [];
+    const none = await call("grill_start", { ...grill, advisor: null });
+    expect(none.calls[0]?.body).toMatchObject({ mode: "auto", advisor: null });
+    expect(() => none.def.input.parse({ ...grill, advisor: "gpt 5" })).toThrow();
+    expect(() => none.def.input.parse({ ...grill, effort: "" })).toThrow();
+  });
+
   test("grill_status: the grills op, each grill with its progress", async () => {
     const steps = [
       "Ticket gelesen",
@@ -592,6 +616,50 @@ describe("sandcastle_queue_set", () => {
     expect(reset.calls[0]?.body).toEqual({ op: "queue-set", slug: "acme/shop", config: null });
   });
 
+  test("what sandcastle_queue returns goes back as it is: a halt keeps its time, an unpinned config its nulls", async () => {
+    const track = {
+      id: "1",
+      segments: [[41], [42]],
+      auto: false,
+      halt: { reason: "Lauf fehlgeschlagen", at: "2026-12-08T10:00:00.000Z" },
+    };
+    const stored = {
+      order: [],
+      tickets: { "41": { deploy: true, testnote: false, video: false } },
+      // no agent: every start follows this machine's build-agent model
+      config: {
+        agent: null,
+        provider: null,
+        model: null,
+        parallel: 2,
+        test: "none",
+        split: "batch",
+        branch: null,
+      },
+      tracks: [{ ...track, ran: { at: "2026-12-08T09:00:00.000Z", order: [41], pane: "w6:p1" } }],
+    };
+    const { calls } = await call("sandcastle_queue_set", { slug: "acme/shop", ...stored });
+    expect(calls[0]?.body).toEqual({
+      op: "queue-set",
+      slug: "acme/shop",
+      order: [],
+      tickets: stored.tickets,
+      config: stored.config,
+      // `ran` is the gate's own record: not sent, so it stays as stored
+      tracks: [track],
+    });
+    // a config names only what it sets: no agent, no parallelism
+    const unpinned = await call("sandcastle_queue_set", {
+      slug: "acme/shop",
+      config: { test: "note" },
+    });
+    expect(unpinned.calls[0]?.body).toEqual({
+      op: "queue-set",
+      slug: "acme/shop",
+      config: { test: "note" },
+    });
+  });
+
   test("refuses what the gate could not store", () => {
     const def = TOOLS.find((t) => t.name === "sandcastle_queue_set");
     const bad = (over: Record<string, unknown>) => () =>
@@ -604,10 +672,11 @@ describe("sandcastle_queue_set", () => {
     expect(bad({ tracks: [{ id: "1" }] })).toThrow();
     expect(bad({ tracks: [{ id: "1", segments: [[1]], auto: "yes" }] })).toThrow();
     expect(bad({ tickets: { "#41": { deploy: true } } })).toThrow();
-    // a stored config is complete
-    expect(bad({ config: { agent: "opus-5.5" } })).toThrow();
+    expect(bad({ tracks: [{ id: "1", segments: [[1]], halt: { at: "2026-12-08" } }] })).toThrow();
     expect(bad({ config: { agent: "opus-5.5", parallel: 0 } })).toThrow();
     expect(bad({ config: { agent: "opus-5.5", parallel: 2, test: "all" } })).toThrow();
+    expect(bad({ config: { agent: "custom", provider: "openai", model: "gpt-5.5" } })).toThrow();
+    expect(bad({ config: { agent: "custom", provider: "omp", model: "gpt 5.5" } })).toThrow();
   });
 });
 
