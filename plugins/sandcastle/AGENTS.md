@@ -4,9 +4,11 @@
   (the HTML is authoritative; Hollr tokens map to the plugin's variables: `--color-surface` = `--bg`,
   `--color-sidebar` = `--side`, `--color-surface-raised` = `--card`, `--color-field` = `--raised`, `--color-ink*` =
   `--fg`/`--muted`/`--dim`, `--color-brand` = `--accent`):
-  - `sandcastle-neu`, `-neu-2`, `-neu-3`, `-neu-iphone`: Laufplan and its Story-Details
+  - `sandcastle-neu`, `-neu-2`, `-neu-3`, `-neu-iphone`: Laufplan and its Story-Details; `-neu-4`: „Lauf einstellen“ with
+    this machine's models
   - `sandcastle-tickets`, `-tickets-2`: Tickets view (board, filter, cards, card menu)
-  - `sandcastle-details`, `-details-2`: Ticket-Details and Issue-Details side panels (sheets on the iPhone)
+  - `sandcastle-details`, `-details-2`: Ticket-Details and Issue-Details side panels (sheets on the iPhone); `-details-3`:
+    the grill start block with this machine's models
   - `sandcastle-laeufe`, `-laeufe-2`, `-laeufe-iphone`: Läufe und Logs
   - `sandcastle-versionen`: Versionen (states of a cell, lanes); `-2`, `-3`, `-iphone`: „Einrichten & Aktualisieren“ –
     each cell's next step, the plan strip and sheet, the migrate preview, a running and a failed plan
@@ -16,7 +18,10 @@
 - Recto ledger below: every frame with its build status. A new frame is listed as „offen“ right away; building it
   sets it to „gebaut“. Nothing drawn stays invisible as „probably done“.
 - Data contracts: server gate `sandcastle` (`server/src/sandcastle.ts`) for per-machine runs, run tracks („Spuren“,
-  queue files with `tracks`), logs and setup, and the Versionen steps (`server/src/sandcastleupkeep.ts`: `upkeep-state`,
+  queue files with `tracks`), logs and setup; gate `settings` (`server/src/settings.ts`, read only: `get` with `omp`)
+  for this machine's models – asked once per machine and page and again whenever a start form opens, never polled; a
+  machine whose hollr has no such gate shows the forms from before it, without a message;
+  and the Versionen steps (`server/src/sandcastleupkeep.ts`: `upkeep-state`,
   `-preview`, `-migrate`, `-pull`, `-image`; cloning is `setup-clone`, lul-workr itself gate `tools`); this plugin's
   server does GitHub and JIRA only (the migration PR by its branch: `/api/upkeep/pulls`). Versionen steps start only on
   the user's click – one cell's button, or the plan sheet's one „Ausführen“ after it listed every step; a migration
@@ -35,6 +40,15 @@ dem PR“ is three ladder toggles „Testserver → Testnotiz → Video“ (each
 nothing) and locks them (dashed) when the project has no test server on that machine. iPhone strip: the cards share
 the row from 116 px on (a long machine name gets room), and a run of more than 16 children draws its mini bar as one
 continuous bar; a strip card and a run card count the run's own issues (the story bars show all children).
+
+This machine's models (gate `settings`, `sandcastle-details-3` and `sandcastle-neu-4`), valid for every frame of them: a
+start form shows per session the model and thinking level it starts with – marked „Vorgabe dieses Rechners“ when that is
+the machine's setting, plain „omp-Standard“ otherwise – and behind „Für diesen Start ändern ›“ a pick for one start,
+marked „nur dieser Start“. The model field is a text field with the browser's own suggestion list of omp's models
+(several hundred – no drawn list, no search icon); what is typed is sent as typed, the machine says when it knows no
+such model. A pick is never stored: the grill's goes with the start, the run's waits in the board for that machine's
+next start from this board („Fortsetzen“, a story dropped on a free track) and is gone after it or with a reload – a
+start the machine makes by itself (the next segment of a track) does not get it.
 
 | Page | Frame | Status |
 | --- | --- | --- |
@@ -61,6 +75,9 @@ continuous bar; a strip card and a run card count the run's own issues (the stor
 | sandcastle-neu-iphone | Angehalten | gebaut |
 | sandcastle-neu-iphone | Story-Menü | gebaut (long press without moving opens it; long press and move drags) |
 | sandcastle-neu-iphone | Zwei Spuren | gebaut |
+| sandcastle-neu-4 | Lauf einstellen · Modelle | gebaut (the machine's build-agent model is one more choice under the „omp“ chip and the form's start while the machine stores no settings of its own; unchanged, „Übernehmen“ stores none, so the run follows a later change of the setting; the track's line reads „omp · <Modell> · n parallel“) |
+| sandcastle-neu-4 | Lauf einstellen · Sitzung für diesen Start | gebaut (a toast confirms the pick on „Übernehmen“; „Befehl anzeigen“ adds „Lauf-Sitzung“ and „Bau-Agenten“ as the gate's `preview` resolved them; the popover moves up when it grows) |
+| sandcastle-neu-4 | iPhone · Maschine einstellen · Modelle | gebaut |
 | sandcastle-tickets | Tickets · Übersicht | gebaut (Abweichung: Backlog and Done are folded only as an example; in the app the user folds columns, saved per project) |
 | sandcastle-tickets | Tickets · Filter und gespeicherte Filter | gebaut |
 | sandcastle-tickets | Tickets · Ziehen zwischen Spalten | gebaut (Abweichung: drop hint without arrow icon; the source column does not light up) |
@@ -83,6 +100,9 @@ continuous bar; a strip card and a run card count the run's own issues (the stor
 | sandcastle-details-2 | iPhone · Ticket-Details · nicht gegrillt | gebaut (the advisor wraps to its own line) |
 | sandcastle-details-2 | iPhone · Issue-Details | gebaut |
 | sandcastle-details-2 | Ticket-Details · Auschecken | gebaut (on phones the menu is a bottom sheet) |
+| sandcastle-details-3 | Ticket-Details · nicht gegrillt · Modelle | gebaut (one line per button – „Grillen“ and „Auto-Grillen“ are two settings; the machine's advisor is the select's empty choice „<Modell> · Vorgabe dieses Rechners“ in place of „ohne“ – a start that names none gets it anyway) |
+| sandcastle-details-3 | Ticket-Details · nicht gegrillt · Modell für diesen Start | gebaut (one pick serves both buttons) |
+| sandcastle-details-3 | iPhone · Ticket-Details · nicht gegrillt · Modelle | gebaut |
 | next-overlays-3 | Chat · Ticket als Overlay | gebaut (the page's peek mode: only the details panel, its own ✕ hidden – the host drawer has it) |
 | sandcastle-laeufe | Läufe · Lauf läuft | gebaut |
 | sandcastle-laeufe | Läufe · Log folgt live | gebaut (Abweichung: no time column – real logs have none) |

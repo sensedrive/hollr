@@ -20,6 +20,7 @@ import {
   prefGet,
   prefSet,
   projects,
+  reloadMachineModels,
   state,
   toast,
   type View,
@@ -260,7 +261,7 @@ async function loadServers(): Promise<void> {
     const list = await servers();
     // data of machines no longer paired (or ids from the other channel) would show as ghost lanes
     const ids = new Set(list.map((s) => s.id));
-    for (const m of [state.statuses, state.machineProjects, state.queues, state.statusErrors])
+    for (const m of [state.statuses, state.machineProjects, state.queues, state.statusErrors, state.machineModels, state.runSessions])
       for (const k of m.keys()) if (!ids.has(k)) m.delete(k);
     state.servers = list;
     cacheSet("servers", list);
@@ -321,6 +322,18 @@ async function loadStatus(s: Server): Promise<void> {
   );
 }
 hooks.reloadStatus = () => Promise.all(state.servers.map(loadStatus)).then(() => {});
+
+/**
+ * A machine's models (gate `settings`), once per machine and page: the plan's config line names the machine's
+ * build-agent model. Never polled – a start form asks again when it opens.
+ */
+async function loadMachineModels(s: Server): Promise<void> {
+  if (!s.online) return;
+  await once(`models:${s.id}`, async () => {
+    await reloadMachineModels(s.id);
+    hooks.render();
+  });
+}
 
 /** `full`: the reload button – the server fetches everything again (new labels, users), not only changed issues. */
 async function loadBoard(full = false): Promise<void> {
@@ -410,6 +423,7 @@ function tick(force = false, full = false): void {
       for (const s of state.servers) {
         if (!state.machineProjects.has(s.id)) loadMachineProjects(s);
         if (!state.statuses.has(s.id)) loadStatus(s);
+        if (!state.machineModels.has(s.id)) loadMachineModels(s);
       }
     });
   }

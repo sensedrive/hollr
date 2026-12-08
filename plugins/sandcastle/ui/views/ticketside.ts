@@ -17,7 +17,7 @@ import { allTracks, storyPlaces, type TrackState, trackLabel, trackName } from "
 import { errorText, hooks, laneServers, serverLabel, state } from "../state";
 import { actionable, applyHint, buildLine, driftText, INFO_KINDS, initials, jiraLabel, liveState, memberPhase, openChildren, ticketFacets, typeIcon } from "../tickets";
 import type { BranchCheckout, Comment, FamilyMember, JiraIssueDetail, JiraTicket, PullRequest, Server } from "../types";
-import { grillBlock, grillBlockSig } from "./grilling";
+import { grillBlock, grillBlockSig, grillFormOpened } from "./grilling";
 import { menuRow, popover } from "./menu";
 import {
   addChip,
@@ -71,6 +71,7 @@ export async function openTicketSide(key: string): Promise<void> {
     labelOpen = false;
     allKids = false;
     resetTextTab();
+    grillFormOpened();
   }
   shown = key;
   detail = null;

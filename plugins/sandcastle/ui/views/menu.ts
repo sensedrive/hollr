@@ -53,8 +53,10 @@ export function popover(anchor: Element | null, content: HTMLElement, opts: { ti
   const sheet = isNarrow() || !anchor;
   const box = h("div", { class: `sc-pop${sheet ? " sheet" : ""}`, role: "dialog" }, sheet ? h("span", { class: "sc-handle" }) : null, opts.title ?? null, content);
   const overlay = h("div", { class: `sc-pop-overlay${sheet ? " dim" : ""}` }, box);
+  let resized: ResizeObserver | undefined;
   const close = () => {
     overlay.remove();
+    resized?.disconnect();
     document.removeEventListener("keydown", onKey);
   };
   const onKey = (e: KeyboardEvent) => {
@@ -67,10 +69,14 @@ export function popover(anchor: Element | null, content: HTMLElement, opts: { ti
   document.body.append(overlay);
   if (!sheet && anchor) {
     const r = anchor.getBoundingClientRect();
-    const w = box.offsetWidth;
-    const hgt = box.offsetHeight;
-    box.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.right - 20))}px`;
-    box.style.top = `${Math.max(8, Math.min(window.innerHeight - hgt - 8, r.top))}px`;
+    box.style.left = `${Math.max(8, Math.min(window.innerWidth - box.offsetWidth - 8, r.right - 20))}px`;
+    const place = () => {
+      box.style.top = `${Math.max(8, Math.min(window.innerHeight - box.offsetHeight - 8, r.top))}px`;
+    };
+    place();
+    // content that grows while open (the settings' model fields, their command) moves the box up instead of off screen
+    resized = new ResizeObserver(place);
+    resized.observe(box);
   }
   return close;
 }
