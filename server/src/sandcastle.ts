@@ -36,6 +36,7 @@ import {
 import { type Flow, flowLive, flowPr, readFlows } from "./flows";
 import { parseEntry } from "./sessionlog";
 import { type Agent, execHerdr, Herdr, newChat, promptWhenReady } from "./herdr";
+import { checkModelChoice, listModels, type ModelList } from "./models";
 import { which } from "./tools";
 import { satisfies } from "./semver";
 import { labelOrigin, loadSpaceState, recordTidy, type SpaceOrigin } from "./spaceorigins";
@@ -272,6 +273,11 @@ export interface SandcastleRequest {
   key?: unknown;
   mode?: unknown;
   advisor?: unknown;
+  /** grill-start / ticket-create: the omp model (id or name from `models omp`) and thinking level */
+  model?: unknown;
+  effort?: unknown;
+  /** ticket-create: the raw description `/skill:lul-workr-jira-ticket` turns into a ticket */
+  description?: unknown;
   /** setup-check: the files the source machine has (only those are checked) */
   expect?: unknown;
   /** setup-files-read: whitelisted files to read */
@@ -296,13 +302,17 @@ export interface Deps {
   agents?: Agent[] | null;
   /** false: never start a `gh pr list` */
   prLookup?: boolean;
-  /** opens the omp session for `start` / `grill-start` (default: herdr) and returns its pane */
+  /** opens the omp session for `start` / `grill-start` / `ticket-create` (default: herdr) and returns its pane;
+   *  `agent`: the model and thinking level it starts with (omp's `--model` / `--thinking`) */
   startSession?: (
     cwd: string,
     label: string,
     prompt: string,
     origin: SpaceOrigin,
+    agent?: SessionAgent,
   ) => Promise<string>;
+  /** omp's models and thinking levels for a chosen model or effort (default: `omp models`, cached) */
+  ompModels?: () => ModelList;
   /** brings the main checkout up to its upstream before a grill (default: git); returns why not */
   fastForward?: (root: string) => Promise<string | null>;
   /** the queue-labelled open issues for `start` (default: gh); null = unknown */
@@ -2354,15 +2364,30 @@ async function ghQueued(p: Project): Promise<number[] | null> {
   }
 }
 
+/** The model and thinking level a session Hollr starts begins with; absent = omp's defaults. */
+export interface SessionAgent {
+  model?: string;
+  level?: string;
+}
+
 async function heardSession(
   cwd: string,
   label: string,
   prompt: string,
   origin: SpaceOrigin,
+  agent: SessionAgent = {},
 ): Promise<string> {
   const herdr = new Herdr();
   // in the background: a start from the phone must not pull the Mac's herdr to that tab
-  const pane = await newChat(herdr, execHerdr, { kind: "omp", cwd, label, focus: false, origin });
+  const pane = await newChat(herdr, execHerdr, {
+    kind: "omp",
+    cwd,
+    label,
+    focus: false,
+    origin,
+    ...(agent.model ? { model: agent.model } : {}),
+    ...(agent.level ? { level: agent.level } : {}),
+  });
   await promptWhenReady(herdr, pane, prompt);
   return pane;
 }
@@ -2722,10 +2747,15 @@ async function startGrill(
   const cache = await projectCache(deps);
   const project = projectBySlug(cache, req.slug);
   const g = validateGrillRequest(req);
+  const agent = sessionAgent(req, deps);
+  const ticket = g.n !== null ? `#${g.n}` : (g.key ?? "");
   const release = takeStartLock(
-    `grill-start-${sha1(`${project.slug}#${g.n}`).slice(0, 12)}.lock`,
-    `Für #${g.n} wird gerade ein Grill gestartet.`,
+    `grill-start-${sha1(`${project.slug}${g.n !== null ? `#${g.n}` : `|${g.key}`}`).slice(0, 12)}.lock`,
+    `Für ${ticket} wird gerade ein Grill gestartet.`,
   );
+  // the same ticket: by its issue number, else (a key alone) by its key
+  const same = (x: Grill) =>
+    x.slug === project.slug && (g.n !== null ? x.n === g.n : x.key === g.key);
   try {
     const now = deps.now ?? Date.now();
     const [agents, labels] = await Promise.all([
@@ -2735,13 +2765,12 @@ async function startGrill(
     const byCommon = projectsByCommon(cache);
     const skillFlows = readFlows(byCommon.keys(), flowsCacheFile(), now, ["skill"]);
     const live = grillsOf({ cache, byCommon, skillFlows, agents, labels, now }).find(
-      (x) =>
-        x.slug === project.slug &&
-        x.n === g.n &&
-        (x.status === "running" || x.status === "waiting" || x.status === "idle"),
+      (x) => same(x) && (x.status === "running" || x.status === "waiting" || x.status === "idle"),
     );
     if (live)
-      throw new Error(`Für #${g.n} läuft schon ein Grill (${hostname().replace(/\.local$/, "")}).`);
+      throw new Error(
+        `Für ${ticket} läuft schon ein Grill (${hostname().replace(/\.local$/, "")}).`,
+      );
     const label = grillLabel(g);
     // the grill reads the main checkout: it should see what is on the server, not a stale main
     const note = await (deps.fastForward ?? fastForward)(project.root);
@@ -2751,6 +2780,7 @@ async function startGrill(
       label,
       grillPrompt(g),
       "grill",
+      agent,
     );
     recordGrill(grillsFile(), { slug: project.slug, ...g, pane, startedAt }, now);
     // herdr may not list the new pane yet: it is the grill, working
@@ -2770,12 +2800,80 @@ async function startGrill(
       labels: new Map([...labels, [pane, [label]]]),
       now,
     });
-    const grill = grills.find((x) => x.slug === project.slug && x.n === g.n);
-    if (!grill) throw new Error(`Grill für #${g.n} gestartet, aber nicht gefunden.`);
+    const grill = grills.find(same);
+    if (!grill) throw new Error(`Grill für ${ticket} gestartet, aber nicht gefunden.`);
     return note ? { grill, note } : { grill };
   } finally {
     release();
   }
+}
+
+/** The grills on this machine (all, or one project's), live ones first – what `status` lists, without the runs. */
+async function listGrills(req: SandcastleRequest, deps: Deps): Promise<{ grills: Grill[] }> {
+  const cache = await projectCache(deps);
+  const slug = req.slug === undefined || req.slug === null || req.slug === "" ? null : req.slug;
+  // an unknown slug is an error, not an empty list
+  if (slug !== null) projectBySlug(cache, slug);
+  const now = deps.now ?? Date.now();
+  const [agents, labels] = await Promise.all([
+    deps.agents !== undefined ? deps.agents : herdrAgents(),
+    deps.labels ?? herdrLabels(),
+  ]);
+  const byCommon = projectsByCommon(cache);
+  const skillFlows = readFlows(byCommon.keys(), flowsCacheFile(), now, ["skill"]);
+  const grills = grillsOf({ cache, byCommon, skillFlows, agents, labels, now });
+  return { grills: slug === null ? grills : grills.filter((g) => g.slug === slug) };
+}
+
+/** A request's `model` / `effort` for the omp session it starts, checked against omp's list on this machine;
+ *  asks omp only when one is set. */
+function sessionAgent(req: SandcastleRequest, deps: Deps): SessionAgent {
+  const empty = (v: unknown) => v === undefined || v === null || v === "";
+  if (empty(req.model) && empty(req.effort)) return {};
+  const list = (deps.ompModels ?? (() => listModels("omp")))();
+  return checkModelChoice(list, { model: req.model, level: req.effort });
+}
+
+const DESCRIPTION_MAX = 20_000;
+
+/** `Ticket · <first words>` – herdr keeps 40 characters of a label (newChat). */
+export function ticketLabel(description: string): string {
+  const words = description
+    .replace(/[^\p{L}\p{N} ._-]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  // whole words; newChat cuts the label at 40 characters
+  const head = words.length > 30 ? words.slice(0, 31).replace(/\s*\S*$/, "") : words;
+  return `Ticket · ${head || words.slice(0, 30)}`;
+}
+
+/** Opens an omp session in the project's main checkout that turns a raw description into a JIRA ticket
+ *  (`/skill:lul-workr-jira-ticket`). JIRA access reaches it like every session Hollr starts (Settings › Zugänge,
+ *  secrets.ts); the project's JIRA project comes from its `.lul-workr.json`. Returns the pane to follow. */
+async function createTicket(
+  req: SandcastleRequest,
+  deps: Deps,
+): Promise<{ pane: string; label: string; prompt: string; note?: string }> {
+  const project = projectBySlug(await projectCache(deps), req.slug);
+  const description = typeof req.description === "string" ? req.description.trim() : "";
+  if (!description) throw new Error("Eine Beschreibung ist nötig.");
+  if (description.length > DESCRIPTION_MAX)
+    throw new Error(`Die Beschreibung ist zu lang (höchstens ${DESCRIPTION_MAX} Zeichen).`);
+  if (!project.jira.projectKey)
+    throw new Error(`${project.name} hat kein JIRA-Projekt in .lul-workr.json (/lul-workr-setup).`);
+  const agent = sessionAgent(req, deps);
+  // the skill researches the code: it should see what is on the server, not a stale main
+  const note = await (deps.fastForward ?? fastForward)(project.root);
+  const label = ticketLabel(description);
+  const prompt = `/skill:lul-workr-jira-ticket ${description}`;
+  const pane = await (deps.startSession ?? heardSession)(
+    project.root,
+    label,
+    prompt,
+    "grill",
+    agent,
+  );
+  return note ? { pane, label, prompt, note } : { pane, label, prompt };
 }
 
 /** Brings a main checkout up to its upstream: fast-forward only, so local changes and local commits stay
@@ -3013,6 +3111,10 @@ export async function sandcastle(req: SandcastleRequest, deps: Deps = {}): Promi
       return startRun(req, deps);
     case "grill-start":
       return startGrill(req, deps);
+    case "ticket-create":
+      return createTicket(req, deps);
+    case "grills":
+      return listGrills(req, deps);
     case "tidy":
       return tidy(deps);
     case "release":

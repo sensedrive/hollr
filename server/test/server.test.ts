@@ -782,6 +782,36 @@ describe("models", () => {
     expect(switchCommand("claude", "opus")).toBe("/model opus");
     expect(() => switchCommand("codex", "gpt-5.5")).toThrow();
   });
+
+  test("a chosen model and level, checked against the agent's list", async () => {
+    const { checkModelChoice, OMP_LEVELS } = await import("../src/models");
+    const list = {
+      kind: "omp",
+      models: [
+        { id: "anthropic/claude-opus-5-5", name: "Claude Opus 5.5", group: "anthropic" },
+        { id: "cursor/claude-opus-5-5", name: "Claude Opus 5.5", group: "cursor" },
+      ],
+      levels: [...OMP_LEVELS],
+      levelName: "Thinking",
+      canSwitch: true,
+    };
+    expect(checkModelChoice(list, {})).toEqual({});
+    expect(checkModelChoice(list, { model: "cursor/claude-opus-5-5", level: "max" })).toEqual({
+      model: "cursor/claude-opus-5-5",
+      level: "max",
+    });
+    // by its name: the first provider in the list's order
+    expect(checkModelChoice(list, { model: "Claude-Opus-5-5" })).toEqual({
+      model: "anthropic/claude-opus-5-5",
+    });
+    expect(() => checkModelChoice(list, { model: "gpt-9" })).toThrow("gibt es für omp");
+    expect(() => checkModelChoice(list, { model: "x; rm" })).toThrow("kein gültiges Modell");
+    expect(() => checkModelChoice(list, { level: "turbo" })).toThrow("Unbekannte Stufe");
+    // omp did not answer: the form only
+    expect(checkModelChoice({ ...list, models: [] }, { model: "some/model" })).toEqual({
+      model: "some/model",
+    });
+  });
 });
 
 describe("keys", () => {

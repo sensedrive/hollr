@@ -16,6 +16,7 @@ import { BATCH_STAGES, type Flow, flowPr, foldFlow } from "../src/flows";
 import type { Grill } from "../src/grills";
 import type { Agent } from "../src/herdr";
 import { autopilotTracks, testChoice } from "../src/laufplan";
+import { OMP_LEVELS } from "../src/models";
 import {
   autopilot,
   commitHooksAt,
@@ -1455,16 +1456,42 @@ describe("grills", () => {
     line("shop-9-grill", "SHOP-9", 2, "stage.ended", { stage: "read", outcome: "ok" }),
     line("shop-9-grill", "SHOP-9", 3, "flow.paused", { reason: "wartet auf Antworten an #9" }),
   ];
-  const sessions: { cwd: string; label: string; prompt: string }[] = [];
+  const sessions: {
+    cwd: string;
+    label: string;
+    prompt: string;
+    origin?: string;
+    agent?: { model?: string; level?: string };
+  }[] = [];
+  let modelLists = 0;
   const deps: Deps = {
     ...base,
     agents: [agent("w5:p1", shop, "blocked")],
     labels: new Map([["w5:p1", ["1", "Grill TENDR-1070 · #3533"]]]),
-    startSession: async (cwd, label, prompt) => {
-      sessions.push({ cwd, label, prompt });
+    startSession: async (cwd, label, prompt, origin, chosen) => {
+      sessions.push({
+        cwd,
+        label,
+        prompt,
+        ...(origin !== "grill" ? { origin } : {}),
+        ...(chosen && Object.keys(chosen).length ? { agent: chosen } : {}),
+      });
       return `w6:p${sessions.length}`;
     },
     fastForward: async () => null,
+    ompModels: () => {
+      modelLists++;
+      return {
+        kind: "omp",
+        models: [
+          { id: "anthropic/claude-opus-5-5", name: "Claude Opus 5.5", group: "anthropic" },
+          { id: "openai-codex/gpt-5.5", name: "GPT-5.5", group: "openai-codex" },
+        ],
+        levels: [...OMP_LEVELS],
+        levelName: "Thinking",
+        canSwitch: true,
+      };
+    },
   };
 
   test("status folds the grill flows of the Ablauf-Log and joins the labelled pane", async () => {
@@ -1572,6 +1599,115 @@ describe("grills", () => {
     );
     await start({ n: 41, mode: "auto" }, { ...deps, agents: [] });
     expect(sessions).toHaveLength(3);
+    // no model or effort chosen: omp's list is never asked
+    expect(modelLists).toBe(0);
+  });
+
+  test("grill-start: a JIRA key alone, with the chosen model and effort for the session", async () => {
+    sessions.length = 0;
+    const start = (req: Record<string, unknown>, d: Deps = deps) =>
+      sandcastle({ op: "grill-start", slug: SLUG, ...req }, d) as Promise<{ grill: Grill }>;
+    await expect(start({ mode: "auto" })).rejects.toThrow("Issue-Nummer oder ein JIRA-Schlüssel");
+    await expect(start({ key: "SHOP-50", mode: "interactive", model: "nope-1" })).rejects.toThrow(
+      "Modell „nope-1“ gibt es für omp",
+    );
+    await expect(start({ key: "SHOP-50", mode: "interactive", effort: "huge" })).rejects.toThrow(
+      "Unbekannte Stufe „huge“",
+    );
+    expect(sessions).toHaveLength(0);
+
+    // the model by its name: started with omp's id
+    const { grill } = await start({
+      key: "SHOP-50",
+      mode: "interactive",
+      model: "claude-opus-5-5",
+      effort: "high",
+    });
+    expect(sessions[0]).toEqual({
+      cwd: shop,
+      label: "Grill SHOP-50",
+      prompt: "/skill:lul-workr-grill-jira-ticket SHOP-50",
+      agent: { model: "anthropic/claude-opus-5-5", level: "high" },
+    });
+    expect(grill).toMatchObject({
+      slug: SLUG,
+      n: null,
+      key: "SHOP-50",
+      mode: "interactive",
+      source: "hollr",
+      pane: "w6:p1",
+      status: "running",
+    });
+    const records = JSON.parse(
+      readFileSync(join(root, "state", "sandcastle", "grills.json"), "utf8"),
+    ) as { n: number | null; key: string | null }[];
+    expect(records.at(-1)).toMatchObject({ n: null, key: "SHOP-50" });
+
+    // the same key while its session lives: refused
+    const live: Deps = {
+      ...deps,
+      agents: [agent("w6:p1", shop, "idle")],
+      labels: new Map([["w6:p1", ["Grill SHOP-50"]]]),
+    };
+    await expect(start({ key: "SHOP-50", mode: "auto" }, live)).rejects.toThrow(
+      "Für SHOP-50 läuft schon ein Grill",
+    );
+
+    // auto with an advisor and an effort only
+    await start({ key: "SHOP-51", mode: "auto", advisor: "gpt-5.5", effort: "xhigh" });
+    expect(sessions[1]).toEqual({
+      cwd: shop,
+      label: "Auto-Grill SHOP-51",
+      prompt: "/skill:lul-workr-auto-grill-jira-ticket SHOP-51 --advisor=gpt-5.5",
+      agent: { level: "xhigh" },
+    });
+  });
+
+  test("grills: one project's or all, an unknown project is an error", async () => {
+    const one = (await sandcastle({ op: "grills", slug: SLUG }, deps)) as { grills: Grill[] };
+    expect(one.grills.length).toBeGreaterThan(0);
+    expect(one.grills.every((g) => g.slug === SLUG)).toBe(true);
+    expect(one.grills.find((g) => g.key === "SHOP-50")).toMatchObject({ n: null, source: "hollr" });
+    const all = (await sandcastle({ op: "grills" }, deps)) as { grills: Grill[] };
+    expect(all.grills.length).toBeGreaterThanOrEqual(one.grills.length);
+    await expect(sandcastle({ op: "grills", slug: "acme/none" }, deps)).rejects.toThrow(
+      "nicht ausgecheckt",
+    );
+  });
+
+  test("ticket-create: a session running the JIRA ticket skill on the description", async () => {
+    sessions.length = 0;
+    const create = (req: Record<string, unknown>) =>
+      sandcastle({ op: "ticket-create", slug: SLUG, ...req }, deps) as Promise<{
+        pane: string;
+        label: string;
+        prompt: string;
+      }>;
+    await expect(create({ description: "  " })).rejects.toThrow("Beschreibung ist nötig");
+    await expect(create({ description: "x".repeat(20_001) })).rejects.toThrow("zu lang");
+    await expect(create({ description: "a", model: "nope-1" })).rejects.toThrow("gibt es für omp");
+    await expect(create({ slug: "acme/none", description: "a" })).rejects.toThrow(
+      "nicht ausgecheckt",
+    );
+    expect(sessions).toHaveLength(0);
+
+    const r = await create({
+      description: "Login: Passwort-Reset schickt keine Mail an Gmail-Adressen",
+      model: "openai-codex/gpt-5.5",
+      effort: "medium",
+    });
+    expect(r).toEqual({
+      pane: "w6:p1",
+      label: "Ticket · Login Passwort-Reset schickt",
+      prompt:
+        "/skill:lul-workr-jira-ticket Login: Passwort-Reset schickt keine Mail an Gmail-Adressen",
+    });
+    expect(sessions[0]).toEqual({
+      cwd: shop,
+      label: r.label,
+      prompt: r.prompt,
+      agent: { model: "openai-codex/gpt-5.5", level: "medium" },
+    });
   });
 });
 

@@ -134,6 +134,13 @@ describe("labels, prompts, requests", () => {
       "Grill TENDR-1071 · #3551",
     );
     expect(grillLabel({ mode: "auto", key: null, n: 7 })).toBe("Auto-Grill #7");
+    // a JIRA key alone: the key-only label, read back without an issue number
+    expect(grillLabel({ mode: "interactive", key: "TENDR-9", n: null })).toBe("Grill TENDR-9");
+    expect(parseGrillLabel(grillLabel({ mode: "auto", key: "TENDR-9", n: null }))).toEqual({
+      mode: "auto",
+      key: "TENDR-9",
+      n: null,
+    });
     expect(parseGrillLabel("Grill TENDR-1071 · #3551")).toEqual({
       mode: "interactive",
       key: "TENDR-1071",
@@ -175,6 +182,9 @@ describe("labels, prompts, requests", () => {
     expect(grillPrompt({ mode: "auto", key: null, n: 7, advisor: "gpt-5.5" })).toBe(
       "/skill:lul-workr-auto-grill-jira-ticket #7 --advisor=gpt-5.5",
     );
+    expect(grillPrompt({ mode: "auto", key: "TENDR-9", n: null, advisor: null })).toBe(
+      "/skill:lul-workr-auto-grill-jira-ticket TENDR-9",
+    );
   });
 
   test("validation", () => {
@@ -184,6 +194,15 @@ describe("labels, prompts, requests", () => {
       mode: "auto",
       advisor: "a/b:c",
     });
+    expect(validateGrillRequest({ key: "TENDR-9", mode: "interactive" })).toEqual({
+      n: null,
+      key: "TENDR-9",
+      mode: "interactive",
+      advisor: null,
+    });
+    expect(() => validateGrillRequest({ mode: "auto" })).toThrow(
+      "Issue-Nummer oder ein JIRA-Schlüssel",
+    );
     expect(() => validateGrillRequest({ n: 0, mode: "auto" })).toThrow("ganze Zahl ab 1");
     expect(() => validateGrillRequest({ n: 1.5, mode: "auto" })).toThrow("ganze Zahl ab 1");
     expect(() => validateGrillRequest({ n: 3, key: "tendr-1", mode: "auto" })).toThrow(
