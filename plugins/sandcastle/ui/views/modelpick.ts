@@ -70,7 +70,9 @@ export function modelPart(m: MachineModels, rows: { role: SessionRole; label?: s
       st.pick.model = model.value.trim();
       paintLines();
     });
-    const level = h("select", { "aria-label": "Thinking für diesen Start" }, h("option", { value: "" }, "Thinking: Standard"), ...(m.omp?.levels ?? []).map((l) => h("option", { value: l }, `Thinking: ${l}`)));
+    // the machine answered without omp's list: the model is typed without suggestions, the levels are not known
+    const levels = m.omp?.levels ?? [];
+    const level = h("select", { "aria-label": "Thinking für diesen Start" }, h("option", { value: "" }, "Thinking: Standard"), ...levels.map((l) => h("option", { value: l }, `Thinking: ${l}`)));
     level.value = st.pick.effort;
     level.addEventListener("change", () => {
       st.pick.effort = level.value;
@@ -78,7 +80,7 @@ export function modelPart(m: MachineModels, rows: { role: SessionRole; label?: s
     });
     fill(
       fields,
-      h("div", { class: "mdl-pick" }, model, level, h("datalist", { id: listId }, ...(m.omp?.models ?? []).map((x) => h("option", { value: x.id }, `${x.name} · ${x.group}`)))),
+      h("div", { class: "mdl-pick" }, model, levels.length ? level : null, h("datalist", { id: listId }, ...(m.omp?.models ?? []).map((x) => h("option", { value: x.id }, `${x.name} · ${x.group}`)))),
       h("p", { class: "mdl-hint" }, hint),
       h(
         "button",

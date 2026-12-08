@@ -9,7 +9,7 @@
  */
 import { ticketPhase } from "./dock";
 import { openChildren } from "./tickets";
-import type { Issue, JiraTicket, Phase, QueuePatch, QueueState, Run, RunConfig, Server, Status, TicketFlags, Track, TrackPatch } from "./types";
+import type { Issue, JiraTicket, Phase, QueuePatch, QueueState, Run, Server, Status, StoredRunConfig, TicketFlags, Track, TrackPatch } from "./types";
 
 export type TrackState = "running" | "waiting" | "free" | "paused" | "halted" | "offline" | "setup" | "old";
 
@@ -58,7 +58,7 @@ export interface PlanTrack {
 export interface PlanMachine {
   server: Server;
   queue: QueueState | null;
-  config: RunConfig | null;
+  config: StoredRunConfig | null;
   /** the gate predates tracks (`tracks` missing) or didn't know `advance`: „hollr aktualisieren“, no start */
   old: boolean;
   /** offline / setup (the repo isn't checked out there) / ok */
@@ -447,7 +447,8 @@ export function applyPatch(q: QueueState | null | undefined, p: QueuePatch): Que
     else delete tickets[k];
   }
   const out: QueueState = { ...base, tickets };
-  if (p.config !== undefined) out.config = p.config;
+  // stored as the gate stores it: a config without an agent is not pinned
+  if (p.config !== undefined) out.config = p.config && { ...p.config, agent: p.config.agent ?? null };
   if (p.tracks) {
     const before = new Map((base.tracks ?? []).map((t) => [t.id, t]));
     out.tracks = p.tracks.map((t) => {

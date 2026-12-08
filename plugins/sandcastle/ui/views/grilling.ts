@@ -10,7 +10,7 @@ import { advisorOptions, GRILL_STATUS_TEXT, GRILL_STEP_COUNT, GRILL_STEP_LABELS,
 import { isStarting, startGrill } from "../grillqueue";
 import { ICON } from "../icons";
 import { since } from "../model";
-import { advisorStart } from "../startmodels";
+import { advisorStart, NO_ADVISOR } from "../startmodels";
 import { currentProject, hooks, laneServers, prefGet, reloadMachineModels, serverLabel, state } from "../state";
 import type { Family, Grill, MachineModels, Server } from "../types";
 import { type ModelPick, modelPart, newModelPick } from "./modelpick";
@@ -182,19 +182,21 @@ function machineChooser(list: Server[], chosen: string | null, onPick: (id: stri
 const ADVISOR_HINT = "Gegenprüfung durch ein zweites Modell – nur beim Auto-Grillen.";
 
 /**
- * Advisor select (the empty choice – „ohne“, or the machine's own advisor –, project models, recent ones, „Anderes
- * Modell …“ with a field) bound to `form`.
+ * Advisor select (the machine's own advisor and „ohne“ – or only „ohne“ where it has none –, project models, recent
+ * ones, „Anderes Modell …“ with a field) bound to `form`.
  */
 function advisorField(id: string, m: MachineModels | null): HTMLElement {
   const choices = advisorChoices();
   const start = advisorStart(prefGet<string>("grillAdvisor"), m);
   form.advisor ??= start.value;
+  // „ohne“ as a choice of its own exists only next to a machine's advisor; elsewhere it is the first choice
+  if (form.advisor === NO_ADVISOR && !m?.settings.advisor) form.advisor = "";
   const current = form.advisor;
-  const known = !current || choices.some((c) => c.value === current);
+  const known = [...start.head, ...choices].some((c) => c.value === current);
   const select = h(
     "select",
     { id, title: ADVISOR_HINT },
-    h("option", { value: "" }, start.emptyLabel),
+    ...start.head.map((c) => h("option", { value: c.value }, c.label)),
     ...choices.map((c) => h("option", { value: c.value }, c.label)),
     h("option", { value: CUSTOM }, "Anderes Modell …"),
   );
@@ -225,7 +227,7 @@ function startPart(n: number): HTMLElement[] {
   const start = async (mode: "interactive" | "auto") => {
     if (!form.server) return;
     // the pick was for this start
-    if (await startGrill(form.server, n, mode, mode === "auto" ? form.advisor || null : null, form.models.pick)) form.models = newModelPick();
+    if (await startGrill(form.server, n, mode, form.advisor ?? "", form.models.pick)) form.models = newModelPick();
   };
   const machine = () => (form.server ? (state.machineModels.get(form.server) ?? null) : null);
   const models = h("fieldset", { class: "grill-field" });

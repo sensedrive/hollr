@@ -37,9 +37,11 @@ export const state = {
   oldGates: new Set<string>(),
   /** server id → the machine's models as last answered (gate `settings`); null: its hollr has no such gate */
   machineModels: new Map<string, MachineModels | null>(),
+  /** machines whose hollr has no `settings` gate: their forms, and what „Lauf einstellen“ stores, are as before it */
+  noSettingsGate: new Set<string>(),
   /** server id → the model and level picked in „Lauf einstellen“ for the session of that machine's next start of
    *  `slug` from this board – one start, never stored */
-  runSessions: new Map<string, StartOverride & { slug: string }>(),
+  runSessionPicks: new Map<string, StartOverride & { slug: string }>(),
   /** JIRA tickets of the selected project with their GitHub family and drift */
   jira: null as JiraBoardData | null,
   /** no JIRA access stored on this machine (409 jira-missing) */
@@ -76,11 +78,16 @@ export function laneServers(): Server[] {
 
 export const serverLabel = (id: string) => state.servers.find((s) => s.id === id)?.label ?? id;
 
-/** Asks a machine for its models (a start form opens) and keeps the answer as the last known one. */
-export async function reloadMachineModels(server: string): Promise<MachineModels | null> {
-  const m = await machineModels(server);
-  state.machineModels.set(server, m);
-  return m;
+/**
+ * Asks a machine for its models (a start form opens) and keeps the answer as the last known one; a machine that
+ * did not answer keeps what it said before.
+ */
+export async function reloadMachineModels(server: string): Promise<void> {
+  const answer = await machineModels(server);
+  if (answer === null) return;
+  if (answer === "no-gate") state.noSettingsGate.add(server);
+  else state.noSettingsGate.delete(server);
+  state.machineModels.set(server, answer === "no-gate" ? null : answer);
 }
 
 // ---- render hook (app.ts) and cache

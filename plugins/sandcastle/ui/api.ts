@@ -4,19 +4,19 @@
  * the relay falls back to /api/host/* of this plugin's own machine.
  */
 import { reconnectPolicy } from "./reconnect";
+import { askModels, type ModelsAnswer } from "./startmodels";
 import type {
   AdvanceResult,
   BranchCheckout,
   CheckoutResult,
   Grill,
-  GrillMode,
+  GrillStart,
   HeadPull,
   LogChunk,
-  MachineModels,
   Project,
   QueuePatch,
   QueueState,
-  RunConfig,
+  RunConfigPatch,
   RunPreview,
   Server,
   SessionFields,
@@ -298,16 +298,16 @@ export const sc = {
   trackStop: (server: string, slug: string, track: string) => gate(server, { op: "track-stop", slug, track }),
   /**
    * the exact skill line `start` would send with the same arguments, and what its session and build agents would
-   * start with – starts and writes nothing
+   * start with – starts and writes nothing. A config without `agent` is filled in as every start does.
    */
-  preview: (server: string, slug: string, config: RunConfig, tickets: number[] = [], session: SessionFields = {}) =>
+  preview: (server: string, slug: string, config: RunConfigPatch, tickets: number[] = [], session: SessionFields = {}) =>
     gate<RunPreview>(server, { op: "preview", slug, config, ...(tickets.length ? { tickets } : {}), ...session }, 60_000),
   release: (server: string) => gate(server, { op: "release" }),
   /**
    * `note`: why the main checkout stayed behind its upstream (the grill reads the old state). `model` / `effort`
    * only when picked for this start – without them the machine's setting applies.
    */
-  grillStart: (server: string, slug: string, g: { n: number; key: string | null; mode: GrillMode; advisor: string | null } & SessionFields) =>
+  grillStart: (server: string, slug: string, g: GrillStart & SessionFields) =>
     gate<{ grill: Grill; note?: string }>(server, { op: "grill-start", slug, ...g }, 120_000),
   // ---- setup of a project on another machine („Maschine wechseln“); file contents only pass through, never kept
   /** checklist of the machine; `expect`: the files the source has (only those are checked) */
@@ -359,18 +359,12 @@ async function toolsGate(server: string, stdin: Record<string, unknown>): Promis
 }
 
 /**
- * Gate `settings` – this machine's models (Settings › Modelle) with omp's models and thinking levels. null: the
- * machine's hollr predates the gate or did not answer – the start forms then stay as they were, without a message.
+ * Gate `settings` – this machine's models (Settings › Modelle) with omp's models and thinking levels; without the
+ * list when only the second, plain call answered. `no-gate`: the machine's hollr has no such gate (it answers
+ * `not_allowed` – as {error} through the relay, as a failure through /api/host/gate). null: no answer.
  */
-export async function machineModels(server: string): Promise<MachineModels | null> {
-  try {
-    // the gate answers its errors as {error}: the relay passes that on, /api/host/gate turns it into a failure
-    const r = await gate<Partial<MachineModels>>(server, { op: "get", omp: true }, 20_000, "settings");
-    return r.settings?.models ? { settings: r.settings, omp: r.omp } : null;
-  } catch {
-    return null;
-  }
-}
+export const machineModels = (server: string): Promise<ModelsAnswer> =>
+  askModels((omp) => gate<unknown>(server, omp ? { op: "get", omp: true } : { op: "get" }, omp ? 20_000 : 10_000, "settings"));
 
 /** Opens the run's omp session in Hollr. */
 export function openSession(server: string, pane: string): void {
