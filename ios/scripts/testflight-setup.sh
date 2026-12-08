@@ -200,7 +200,7 @@ finish() {
 
 run_wizard() {
 
-TOTAL_STAGES=3
+TOTAL_STAGES=4
 ENV_FILE="$(cd "$(dirname "$0")/.." && pwd)/Config/asc.env"
 
 banner "TestFlight über GitHub Actions einrichten (.github/workflows/testflight.yml)"
@@ -246,7 +246,19 @@ if [[ "$P8_PATH" != "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
   note "Schlüssel kopiert nach ~/.appstoreconnect/private_keys/"
 fi
 
-# ── 3: erster Upload ───────────────────────────────────────────────────────
+# ── 3: CI-Zertifikat ───────────────────────────────────────────────────────
+stage "Zertifikat für den CI-Build"
+say "Der Build signiert mit einem festen Entwicklungszertifikat aus den Secrets – sonst legt Xcode bei jedem Lauf"
+say "ein neues an, bis Apples Grenze erreicht ist. ios/scripts/ci-certificate.sh erstellt es über den API-Schlüssel."
+note "Ist die Grenze schon erreicht, zuerst die verwaisten „Created via API“-Zertifikate widerrufen."
+if confirm "Verwaiste Zertifikate vorher anzeigen und widerrufen?"; then
+  "$(dirname "$0")/ci-certificate.sh" --revoke-orphans || SKIPPED+=("CI-Zertifikat: ios/scripts/ci-certificate.sh --revoke-orphans")
+else
+  "$(dirname "$0")/ci-certificate.sh" || SKIPPED+=("CI-Zertifikat: ios/scripts/ci-certificate.sh")
+fi
+pause "Weiter"
+
+# ── 4: erster Upload ───────────────────────────────────────────────────────
 stage "Build hochladen"
 say "Der Workflow baut den Stand von main (iPhone-App $(grep -oE 'MARKETING_VERSION: "[^"]+"' "$(dirname "$0")/../project.yml" | cut -d'"' -f2)) und lädt ihn zu TestFlight."
 if confirm "Jetzt starten?"; then
