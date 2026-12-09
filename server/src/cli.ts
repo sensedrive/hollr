@@ -27,6 +27,7 @@ import { runDoctor } from "./doctor";
 import { jobDetail } from "./jobs";
 import { listSkills } from "./skills";
 import { cut, wireJson } from "./wire";
+import type { GateCommand } from "./gatecommands";
 import { mcpConfigText, runMcp } from "./mcp";
 import { miniLines } from "./minimap";
 import { runEvents } from "./events";
@@ -370,7 +371,9 @@ async function gate(): Promise<number> {
   } catch (err) {
     log("gate", `key upgrade failed: ${err}`);
   }
-  switch (cmd) {
+  // typed with the gate's command list: a case that is not in GATE_COMMANDS does not compile (gatecommands.ts)
+  const command = cmd as GateCommand;
+  switch (command) {
     case "hello": {
       // the app shows how it is connected and can switch between LAN and Tailscale
       const ts = tailscaleInfo();
@@ -1180,6 +1183,8 @@ async function gate(): Promise<number> {
       return 0;
     }
     default:
+      // … and neither does a listed command without a case
+      command satisfies never;
       json({
         error: "not_allowed",
         hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | brain | plugins | links | secrets | settings | sandcastle | shared | machines | pairlink",
