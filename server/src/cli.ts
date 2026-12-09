@@ -9,6 +9,8 @@
  *   hollr doctor                                            check the server setup
  *   hollr mcp [--read-only]                                 MCP server (stdio) for other tools
  *   hollr mcp config [--read-only]                          client entries (Claude Code, Cursor …)
+ *   hollr tools [group] [--json]                            what an agent can do from outside (the MCP catalog)
+ *   hollr <tool> [value …] [--option value …]               runs one of those tools (toolcli.ts)
  *   hollr version
  *
  * Called by sshd for paired phones (forced command):
@@ -27,6 +29,7 @@ import { runDoctor } from "./doctor";
 import { jobDetail } from "./jobs";
 import { listSkills } from "./skills";
 import { cut, wireJson } from "./wire";
+import { isGateCommand } from "./gatecommands";
 import { mcpConfigText, runMcp } from "./mcp";
 import { miniLines } from "./minimap";
 import { runEvents } from "./events";
@@ -51,6 +54,7 @@ import { linksForCwd, paneCwd } from "./links";
 import { LOG_FILE, log } from "./log";
 import { listModels, switchCommand } from "./models";
 import { type SettingsRequest, settings } from "./settings";
+import { findTool, type ToolCliIo, toolCommand, toolsCommand } from "./toolcli";
 import {
   addressesFor,
   IPHONE_TAILSCALE_HINT,
@@ -151,11 +155,13 @@ const PANE_RE = /^[\w-]+:[\w-]+$/;
 
 let pendingOutput: Promise<unknown> = Promise.resolve();
 
-/** Queues a JSON line; flushed completely before the process exits (pipes would truncate otherwise). */
-function json(data: unknown) {
-  const text = `${wireJson(data)}\n`;
+/** Queues text for stdout; flushed completely before the process exits (pipes would truncate otherwise). */
+function write(text: string) {
   pendingOutput = pendingOutput.then(() => Bun.write(Bun.stdout, text));
 }
+
+/** Queues a JSON line. */
+const json = (data: unknown) => write(`${wireJson(data)}\n`);
 
 /** Reads the first line from stdin (clients cannot always send EOF on an SSH channel). */
 async function readStdinLine(limit = 64 * 1024): Promise<string> {
@@ -182,6 +188,16 @@ function hollrCli(): string[] {
   return Bun.argv[1]?.startsWith("/$bunfs/")
     ? [process.execPath]
     : [process.execPath, Bun.argv[1] ?? ""];
+}
+
+/** Output and input of `hollr tools` / `hollr <tool>` (toolcli.ts). */
+function toolIo(): ToolCliIo {
+  return {
+    cli: hollrCli(),
+    out: (text) => write(`${text}\n`),
+    err: (text) => console.error(text),
+    read: (source) => readFileSync(source === "stdin" ? "/dev/stdin" : source.file, "utf8"),
+  };
 }
 
 /** `hollr session new …`: a new herdr workspace with an agent, optionally sent a first prompt. */
@@ -369,6 +385,15 @@ async function gate(): Promise<number> {
     if (n) log("gate", `upgraded ${n} device key(s)`);
   } catch (err) {
     log("gate", `key upgrade failed: ${err}`);
+  }
+  // the switch is typed with the gate's command list: a case that is not in GATE_COMMANDS does not compile, and
+  // neither does a listed command without a case (gatecommands.ts)
+  if (!isGateCommand(cmd)) {
+    json({
+      error: "not_allowed",
+      hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | brain | plugins | links | secrets | settings | sandcastle | shared | machines | pairlink",
+    });
+    return 2;
   }
   switch (cmd) {
     case "hello": {
@@ -1180,11 +1205,7 @@ async function gate(): Promise<number> {
       return 0;
     }
     default:
-      json({
-        error: "not_allowed",
-        hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | brain | plugins | links | secrets | settings | sandcastle | shared | machines | pairlink",
-      });
-      return 2;
+      return cmd satisfies never;
   }
 }
 
@@ -1520,7 +1541,16 @@ async function main(argv: string[]): Promise<number> {
     case "--version":
       console.log(VERSION);
       return 0;
-    default:
+    case "tools":
+      return toolsCommand(args, toolIo());
+    default: {
+      // every tool of `hollr mcp` is a command of the same name (toolcli.ts)
+      const tool = findTool(cmd);
+      if (tool) {
+        // like `hollr mcp`: over ssh the PATH is minimal; the gate children inherit this one
+        process.env.PATH = installerPath() ?? process.env.PATH;
+        return toolCommand(tool, args, toolIo());
+      }
       console.log(`hollr ${VERSION}
 
   hollr pair [--name LABEL] [--host ADDR] [--port N] [--link]   iPhone koppeln (QR-Code)
@@ -1535,8 +1565,11 @@ async function main(argv: string[]): Promise<number> {
   hollr session new --kind K --cwd D --label L [--prompt T]     neue Agent-Sitzung in herdr
   hollr mcp [--read-only]                                       MCP-Server (stdio) für andere Tools
   hollr mcp config [--read-only]                                Einträge für Claude Code, Cursor …
+  hollr tools [gruppe] [--json]                                 was Agenten von außen sehen und tun können
+  hollr <werkzeug> [wert …] [--option wert …]                   ein Werkzeug ausführen, dieselben wie über MCP (--help)
   hollr recto [pfad|link] · link · bild · check · fenster       Recto öffnen, Links schreiben (hollr recto help)`);
       return cmd === "help" || cmd === "--help" ? 0 : 2;
+    }
   }
 }
 

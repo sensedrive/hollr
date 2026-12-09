@@ -1,9 +1,12 @@
 /**
  * The tools `hollr mcp` offers (mcp.ts): each one a `hollr gate` command – the same path, checks, log and error codes
- * the apps use. Only `read_session` (shortens the timeline), `wait_session` (polls herdr) and `hollr_status` (several
- * gate commands, cut down to what is going on) add logic of their own.
+ * the apps use. Only `read_session` (shortens the timeline), `wait_session` (polls herdr), `hollr_status` (several
+ * gate commands, cut down to what is going on) and `integrations_status` (names each field it passes on, so no token
+ * could slip through) add logic of their own. GATE_SURFACE says for every gate command which tools cover it.
  */
 import { z } from "zod";
+import { MOLE_JOBS } from "./caches";
+import type { GateCommand } from "./gatecommands";
 import { type Kind, KINDS } from "./gitclean";
 import { ADVISOR_RE, type Grill, KEY_RE } from "./grills";
 import type { Agent, TreeWorkspace } from "./herdr";
@@ -12,9 +15,11 @@ import { PROVIDERS, RUN_TESTS, type Run, type RunRecord, type TrackLock } from "
 import { SETUP_FILES } from "./sandcastlesetup";
 import { DISMISS_KINDS, JOB_KINDS, RETRY_KINDS, type ServerJob } from "./serverjobs";
 import { MODEL_ROLES, type ModelRole } from "./settings";
+import { SHARED_KEYS } from "./shared";
 import type { UsageLimit } from "./spaces";
 import type { AskQuestion, TimelineItem, ToolCall } from "./timeline";
 import { TOOL_NAMES } from "./tools";
+import { UPLOAD_LIMIT } from "./uploads";
 import { cut } from "./wire";
 
 export type ToolGroup = "sessions" | "spaces" | "git" | "server" | "sandcastle" | "cleanup";
@@ -130,6 +135,10 @@ const branch = z
 const issueNumber = z.number().int().positive();
 const setupFile = z.enum(SETUP_FILES);
 const jobId = z.string().min(1).max(1500).describe("job id from list_jobs");
+const pluginId = z
+  .string()
+  .regex(/^[a-z0-9-]{1,40}$/)
+  .describe("plugin id from list_plugins");
 
 /** one track („Spur“) of sandcastle_queue_set */
 const track = z.object({
@@ -223,6 +232,8 @@ export interface CompactSession {
   todo?: unknown;
   messages: Msg[];
   question?: { id: string; questions: AskQuestion[] };
+  /** background jobs of the session still running: ids for read_session_job */
+  jobs?: unknown[];
 }
 
 /** The object without its undefined fields. */
@@ -304,6 +315,7 @@ export function compactTimeline(pane: string, full: Record<string, unknown>): Co
     todo: full.todo,
     messages,
     question,
+    jobs: Array.isArray(full.jobs) && full.jobs.length ? full.jobs : undefined,
   });
 }
 
@@ -484,7 +496,7 @@ export const TOOLS: ToolDef[] = [
     group: "sessions",
     title: "Read session",
     description:
-      "The conversation of an agent pane: user prompts, answers, tool calls (shortened), status and the open question if the agent is asking one. If the status is blocked but no question is listed (a permission dialog), read_screen shows it and send_keys answers it.",
+      "The conversation of an agent pane: user prompts, answers, tool calls (shortened), status, the open question if the agent is asking one, and the session's running background jobs (`jobs`, ids for read_session_job). If the status is blocked but no question is listed (a permission dialog), read_screen shows it and send_keys answers it.",
     input: z.object({ pane, limit: z.number().int().min(1).max(150).default(40) }),
     readOnly: true,
     run: async (a, ctx) =>
@@ -600,10 +612,15 @@ export const TOOLS: ToolDef[] = [
     name: "fork_session",
     group: "sessions",
     title: "Fork session",
-    description: "Opens a new chat that continues with this pane's session history.",
-    input: z.object({ pane, label }),
+    description:
+      "Opens a new chat that continues with this pane's session history. `replace` resets an earlier fork of the same pane: a fresh fork takes its place in its tab.",
+    input: z.object({
+      pane,
+      label,
+      replace: pane.optional().describe("pane id of an earlier fork of this pane to replace"),
+    }),
     readOnly: false,
-    run: (a, ctx) => ctx.gate(cmd("fork", a.pane), { label: a.label }),
+    run: (a, ctx) => ctx.gate(cmd("fork", a.pane), { label: a.label, replace: a.replace }),
   }),
   tool({
     name: "switch_model",
@@ -681,6 +698,101 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ id: z.string().min(1).max(200), focus }),
     readOnly: false,
     run: (a, ctx) => ctx.gate("chats", { op: "resume", id: a.id, focus: a.focus }),
+  }),
+  tool({
+    name: "list_agent_kinds",
+    group: "sessions",
+    title: "List agent kinds",
+    description:
+      "The kinds start_session can start on this machine: the installed agents (omp, claude, codex) and shell, which always works.",
+    input: z.object({}),
+    readOnly: true,
+    run: (_, ctx) => ctx.gate("kinds"),
+  }),
+  tool({
+    name: "session_links",
+    group: "sessions",
+    title: "Session links",
+    description:
+      "What ticket keys and issue numbers in the pane point at: the GitHub repo (owner/name) of its folder's origin and the JIRA site with the project key(s) of its .lul-workr.json; null where there is none.",
+    input: z.object({ pane }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate("links", { pane: a.pane }),
+  }),
+  tool({
+    name: "read_session_job",
+    group: "sessions",
+    title: "Read session job",
+    description:
+      "One background job of the pane's omp session (id from read_session `jobs`, or a wait call's jobs): the tool and command that started it, when, its status and – once done – the output the agent got.",
+    input: z.object({
+      pane,
+      id: z
+        .string()
+        .regex(/^[\w-]{1,40}$/)
+        .describe("job id from read_session"),
+    }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate(cmd("job", a.pane, a.id)),
+  }),
+  tool({
+    name: "upload_file",
+    group: "sessions",
+    title: "Upload file",
+    description:
+      "Stores a file (a screenshot, a document) on this machine for an agent – outside every repo, under ~/.cache/hollr/uploads, deleted after 7 days – and returns its path to put into send_prompt. An agent on this machine can name its own file's path instead.",
+    input: z.object({
+      name: z.string().min(1).max(200).describe("file name; only its last part is kept"),
+      data: z
+        .string()
+        .min(1)
+        .max(Math.ceil(UPLOAD_LIMIT / 3) * 4)
+        .describe("the file's bytes as base64, at most 20 MB"),
+    }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("upload", { name: a.name, data: a.data }),
+  }),
+  tool({
+    name: "get_shared_state",
+    group: "sessions",
+    title: "Shared app state",
+    description:
+      "What the desktop app and the phone share about this machine, so both show the same: chatPins and chatTitles (pinned and renamed chats), mySessions („Meine Sitzungen“), unread (panes marked unread), spaceOrder, worktreeOrder and tabOrder (the dragged order), seen, dismissed and hiddenLong (results looked at or removed from the dashboard, keyed by pane with the `since` of its status from list_sessions).",
+    input: z.object({}),
+    readOnly: true,
+    run: (_, ctx) => ctx.gate("shared", { op: "get" }),
+  }),
+  tool({
+    name: "set_shared_state",
+    group: "sessions",
+    title: "Change shared app state",
+    description:
+      "Changes one entry of the shared app state (get_shared_state) and returns all of it; both apps follow at once. A list (mySessions, spaceOrder, chatPins) is replaced whole, so read it first – no entry. A map (chatTitles, unread, seen, dismissed, hiddenLong, worktreeOrder, tabOrder) changes one `entry` (the pane, chat or space id). Values: chatTitles a one-line title, unread true, seen / dismissed / hiddenLong the pane's `since`, the orders and lists ids; null removes the entry or empties the list.",
+    input: z.object({
+      key: z.enum(SHARED_KEYS),
+      entry: z
+        .string()
+        .min(1)
+        .max(200)
+        .optional()
+        .describe("the map's key: pane, chat or space id; left out for a list"),
+      value: z
+        .union([
+          z.number(),
+          z.literal(true),
+          z.string().min(1).max(120),
+          z.array(z.string().min(1).max(200)).max(500),
+        ])
+        .nullable(),
+    }),
+    readOnly: false,
+    // a list is replaced whole and null empties it: pins or „Meine Sitzungen“ can be gone
+    destructive: true,
+    run: (a, ctx) =>
+      ctx.gate("shared", {
+        op: "patch",
+        changes: [{ path: a.entry === undefined ? [a.key] : [a.key, a.entry], value: a.value }],
+      }),
   }),
 
   // spaces
@@ -781,6 +893,32 @@ export const TOOLS: ToolDef[] = [
     readOnly: false,
     destructive: true,
     run: (a, ctx) => ctx.gate("space", { op: "close", ...a }),
+  }),
+  tool({
+    name: "hide_space",
+    group: "spaces",
+    title: "Hide space",
+    description:
+      "Hides a space from both apps' lists, or shows it again with hidden: false; herdr keeps it and its agents running. Spaces Hollr opened for a Sandcastle run or a grill always show. Returns the hidden space ids.",
+    input: z.object({ ws, hidden: z.boolean().default(true) }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("space", { op: a.hidden ? "hide" : "unhide", ws: a.ws }),
+  }),
+  tool({
+    name: "list_dirs",
+    group: "spaces",
+    title: "List folders",
+    description:
+      "The subfolders of a folder in the home directory, git repos marked with their branch, its parent, and at ~ the usual project places – to pick the folder for create_space or start_session. Never outside the home directory.",
+    input: z.object({
+      path: z
+        .string()
+        .max(1000)
+        .optional()
+        .describe("~/… or absolute inside the home directory; default ~"),
+    }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate("dirs", { path: a.path }),
   }),
 
   // git & files
@@ -893,6 +1031,20 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ ws }),
     readOnly: false,
     run: (a, ctx) => ctx.gate("fs", { op: "pr", ws: a.ws }),
+  }),
+  tool({
+    name: "git_graph",
+    group: "git",
+    title: "Git graph",
+    description:
+      "The history of the space's repo in topological order, newest first: each commit with hash, parents, subject, author, time and refs – with remotes: true also what exists only on a remote-tracking branch (no fetch). Lists the remote names and the uncommitted changes' summary.",
+    input: z.object({
+      ws,
+      limit: z.number().int().min(1).max(400).default(150),
+      remotes: z.boolean().default(false).describe("include remote-tracking branches"),
+    }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate("fs", { op: "graph", ...a }),
   }),
   tool({
     name: "list_files",
@@ -1052,6 +1204,26 @@ export const TOOLS: ToolDef[] = [
     run: (a, ctx) => ctx.gate("tools", { op: "run", name: a.name, lang: "de" }),
   }),
   tool({
+    name: "restart_watcher",
+    group: "server",
+    title: "Restart watcher",
+    description:
+      "Restarts Hollr's watcher on this machine (the setup checklist's fix): the service that keeps herdr running, sends the push notices and runs the Sandcastle autopilot. Answers ok when it came back.",
+    input: z.object({}),
+    readOnly: false,
+    run: (_, ctx) => ctx.gate("tools", { op: "restart-watch" }),
+  }),
+  tool({
+    name: "push_test",
+    group: "server",
+    title: "Send test notice",
+    description:
+      "Sends a test push notice to every paired phone, as the apps' „Test-Mitteilung“ does; answers whether push is set up and how many notices went out.",
+    input: z.object({}),
+    readOnly: false,
+    run: (_, ctx) => ctx.gate("push", { op: "test" }),
+  }),
+  tool({
     name: "list_jobs",
     group: "server",
     title: "List jobs",
@@ -1104,6 +1276,99 @@ export const TOOLS: ToolDef[] = [
     input: z.object({ kind: z.enum(DISMISS_KINDS), id: jobId }),
     readOnly: false,
     run: (a, ctx) => ctx.gate("jobs", { op: "dismiss", kind: a.kind, id: a.id }),
+  }),
+  tool({
+    name: "integrations_status",
+    group: "server",
+    title: "Integrations status",
+    description:
+      "Which accesses this machine has stored (the apps' Settings › Zugänge): JIRA with site, e-mail and account, GitHub with account, scopes, expiry and whether gh uses it; null where none is stored. Never a token – storing or removing an access stays in the apps.",
+    input: z.object({}),
+    readOnly: true,
+    run: async (_, ctx) => {
+      const r = (await ctx.gate("secrets", { op: "status" })) as {
+        jira?: Record<string, unknown> | null;
+        github?: Record<string, unknown> | null;
+      };
+      // field by field: a token in the reply would never be passed on
+      const { jira, github } = r;
+      return {
+        jira: jira
+          ? {
+              site: jira.site,
+              email: jira.email,
+              account: jira.account ?? null,
+              updatedAt: jira.updatedAt,
+            }
+          : null,
+        github: github
+          ? {
+              account: github.account,
+              scopes: github.scopes ?? null,
+              expiresAt: github.expiresAt ?? null,
+              updatedAt: github.updatedAt,
+              gh: github.gh,
+            }
+          : null,
+      };
+    },
+  }),
+  tool({
+    name: "github_setup_git",
+    group: "server",
+    title: "Let git use gh",
+    description:
+      "Runs `gh auth setup-git` for github.com, so git pushes over https with gh's stored login – the fix for server_info's „git → GitHub“ check. Takes and returns no token.",
+    input: z.object({}),
+    readOnly: false,
+    run: (_, ctx) => ctx.gate("secrets", { op: "setup-git" }),
+  }),
+  tool({
+    name: "list_plugins",
+    group: "server",
+    title: "List plugins",
+    description:
+      "The plugins linked on this machine (the apps' Plugins): id, name, description, version, and an error for one whose manifest is broken.",
+    input: z.object({}),
+    readOnly: true,
+    run: (_, ctx) => ctx.gate("plugins", { op: "list" }),
+  }),
+  tool({
+    name: "plugin_updates",
+    group: "server",
+    title: "Plugin updates",
+    description:
+      "Per linked plugin: its version, the version its checkout's upstream brings (fetched first), the commits there that touch it, and whether update_plugin can run or what stops it.",
+    input: z.object({}),
+    readOnly: true,
+    run: (_, ctx) => ctx.gate("plugins", { op: "updates" }),
+  }),
+  tool({
+    name: "update_plugin",
+    group: "server",
+    title: "Update plugin",
+    description:
+      "Fast-forwards the checkout a plugin lives in to its upstream – never a merge commit, never over local changes in the plugin folder – and stops the plugin, so its next start runs the new code.",
+    input: z.object({ id: pluginId }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("plugins", { op: "update", id: a.id }),
+  }),
+  tool({
+    name: "plugin_api",
+    group: "server",
+    title: "Plugin API",
+    description:
+      "A GET of the plugin's own API (`/api/…`, with a query if it takes one), started if it is not running; returns the plugin's JSON. The Sandcastle board, for one, answers its issues and runs here. Not a reading tool: it may start the plugin's process.",
+    input: z.object({
+      id: pluginId,
+      path: z
+        .string()
+        .regex(/^\/api\/[^\s\\#]*$/)
+        .max(2000)
+        .describe("path under /api/, e.g. /api/issues?slug=acme/shop"),
+    }),
+    readOnly: false,
+    run: (a, ctx) => ctx.gate("plugins", { op: "api", id: a.id, path: a.path }),
   }),
 
   // sandcastle
@@ -1507,6 +1772,16 @@ export const TOOLS: ToolDef[] = [
     run: (a, ctx) => ctx.gate("worktrees", { op: "remove", ...a }),
   }),
   tool({
+    name: "worktree_check",
+    group: "cleanup",
+    title: "Check worktree",
+    description:
+      "What removing a worktree (path from the worktrees scan) would lose, checked now: uncommitted and unpushed changes, its open space, size, whether its branch can be deleted, and `blocked` – why it cannot go even with force.",
+    input: z.object({ path: absPath }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate("worktrees", { op: "check", path: a.path }),
+  }),
+  tool({
     name: "prune_worktrees",
     group: "cleanup",
     title: "Prune worktrees",
@@ -1559,6 +1834,24 @@ export const TOOLS: ToolDef[] = [
     run: (a, ctx) => ctx.gate("caches", { op: "clean", id: a.id }),
   }),
   tool({
+    name: "run_mole",
+    group: "cleanup",
+    title: "Run Mole",
+    description:
+      "Queues a Mole job (the caches scan's `mole` part, macOS) as a background job and returns at once: mole-install (brew install mole), mole-clean (`mo clean`: the system caches its preview lists), mole-purge (`mo purge --yes`: the project build folders its preview lists – `paths` must name every one of them that is not cloud-synced). Show the user the preview first.",
+    input: z.object({
+      id: z.enum(MOLE_JOBS),
+      paths: z
+        .array(z.string().min(1).max(1000))
+        .max(5000)
+        .optional()
+        .describe("mole-purge: the preview's paths, as the caches scan lists them"),
+    }),
+    readOnly: false,
+    destructive: true,
+    run: (a, ctx) => ctx.gate("caches", { op: "mole", id: a.id, paths: a.paths }),
+  }),
+  tool({
     name: "end_process",
     group: "cleanup",
     title: "End process",
@@ -1592,4 +1885,255 @@ export const TOOLS: ToolDef[] = [
     destructive: true,
     run: (a, ctx) => ctx.gate("gitclean", { op: a.names?.length ? "bulk" : "delete", ...a }),
   }),
+  tool({
+    name: "read_stash",
+    group: "cleanup",
+    title: "Show stash",
+    description:
+      "What dropping a stash (sha from the gitclean scan) would throw away: `git stash show --stat` with untracked files.",
+    input: z.object({
+      repo: absPath,
+      sha: z
+        .string()
+        .regex(/^[0-9a-f]{7,40}$/)
+        .describe("the stash's sha from the gitclean scan"),
+    }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate("gitclean", { op: "stash", repo: a.repo, name: a.sha }),
+  }),
 ];
+
+// ---- the gate's surface ----
+
+/** What covers one gate command for outside agents: tools (they need not send this very command – `history` is
+ *  covered by read_session, which reads the same session file), or nothing, with the reason. */
+export type GateCover =
+  | {
+      tools: string[];
+      /** ops of the command deliberately without a tool, each with its reason */
+      appOnlyOps?: Record<string, string>;
+    }
+  | { appOnly: string };
+
+/**
+ * For every `hollr gate` command, the tools that give an outside agent (`hollr mcp`, `hollr <tool>`) what it gives
+ * the apps. The rule: what a person can see or do in the apps gets a tool. App-only stays what is transport (byte and
+ * event streams – terminal, live feed, voice –, the pairing handshake and device sync, push device tokens, app
+ * diagnostics), a view on the device itself (reveal in Finder, read aloud), or an access Hollr stores: no tool takes
+ * or returns a JIRA or GitHub token, a pairing secret or a plugin's page token, and a tool that carries a project's
+ * env files (setup_files_read / _write) is never a reading tool. A command added to GATE_COMMANDS does not compile
+ * until it is decided here; ops are not typed – a new op of a command is checked by hand against `appOnlyOps`.
+ */
+export const GATE_SURFACE: Record<GateCommand, GateCover> = {
+  hello: {
+    appOnly:
+      "the apps' connection handshake: host and the LAN / Tailscale addresses they connect over (server_info has the version)",
+  },
+  agents: { tools: ["list_sessions", "wait_session"] },
+  tree: { tools: ["list_sessions", "hollr_status"] },
+  shared: { tools: ["get_shared_state", "set_shared_state"] },
+  kinds: { tools: ["list_agent_kinds"] },
+  new: { tools: ["start_session"] },
+  chats: { tools: ["list_chats", "start_chat", "resume_chat"] },
+  scrollinfo: {
+    appOnly:
+      "the desktop terminal's scroll position, part of the live terminal (read_screen reads the screen)",
+  },
+  scrollmap: {
+    appOnly: "the desktop terminal's scrollback in miniature, part of the live terminal",
+  },
+  screen: { tools: ["read_screen"] },
+  close: { tools: ["close_session"] },
+  fork: { tools: ["fork_session"] },
+  follow: {
+    appOnly: "the open chat as a stream of changes; read_session and wait_session read the same",
+  },
+  brain: { appOnly: "the voice conversation's model channel, a stream until the device closes it" },
+  timeline: { tools: ["read_session"] },
+  ports: { tools: ["list_ports"] },
+  sysinfo: { tools: ["server_info"] },
+  models: { tools: ["list_models"] },
+  model: { tools: ["switch_model"] },
+  tools: { tools: ["tool_versions", "update_tool", "restart_watcher"] },
+  links: { tools: ["session_links"] },
+  plugins: {
+    tools: ["list_plugins", "plugin_updates", "update_plugin", "plugin_api"],
+    appOnlyOps: {
+      open: "answers the plugin page's URL with its per-start token, a credential, for the app's web view; plugin_api reads the plugin's data",
+    },
+  },
+  secrets: {
+    tools: ["integrations_status", "github_setup_git"],
+    appOnlyOps: {
+      set: "takes a token: no tool takes a credential",
+      delete:
+        "removes a stored access: credentials are managed where they are entered, in the apps",
+    },
+  },
+  settings: { tools: ["get_settings", "set_settings"] },
+  sandcastle: {
+    tools: [
+      "hollr_status",
+      "sandcastle_projects",
+      "sandcastle_status",
+      "sandcastle_log",
+      "sandcastle_queue",
+      "sandcastle_queue_add",
+      "sandcastle_queue_remove",
+      "sandcastle_queue_set",
+      "sandcastle_preview",
+      "sandcastle_start",
+      "sandcastle_advance",
+      "sandcastle_stop_track",
+      "sandcastle_stop",
+      "sandcastle_release",
+      "grill_status",
+      "grill_start",
+      "jira_ticket_create",
+      "setup_check",
+      "setup_clone",
+      "setup_files",
+      "setup_files_read",
+      "setup_files_write",
+      "setup_install",
+      "branch_checkouts",
+      "branch_checkout",
+      "upkeep_state",
+      "upkeep_preview",
+      "upkeep_migrate",
+      "upkeep_pull",
+      "upkeep_image",
+    ],
+    appOnlyOps: {
+      tidy: "the detached tidy pass's own entry (spaces starts it), not a request",
+    },
+  },
+  push: {
+    tools: ["push_test"],
+    appOnlyOps: {
+      setup: "stores the APNs key: an access Hollr stores",
+      export: "hands the APNs key to a paired device: an access Hollr stores",
+      register: "a phone's device token: push transport",
+      activity: "a Live Activity's token: push transport",
+      unregister: "a phone's device token: push transport",
+    },
+  },
+  spaces: { tools: ["list_spaces"] },
+  attach: { appOnly: "the pane's real terminal as a byte stream" },
+  shell: { appOnly: "the phone's own shell as a byte stream" },
+  term: { appOnly: "the live terminal: screen out, typing in, as a stream" },
+  machines: {
+    appOnly:
+      "device sync: the apps' list of paired machines and the pairing invites between them, which carry a pairing secret",
+  },
+  pairlink: { appOnly: "the pairing handshake: a one-time pairing link, a credential" },
+  diag: { appOnly: "app diagnostics: the phone's breadcrumbs" },
+  upload: { tools: ["upload_file"] },
+  fs: {
+    tools: [
+      "git_status",
+      "git_diff",
+      "git_log",
+      "git_show",
+      "git_commit_diff",
+      "git_branches",
+      "git_graph",
+      "git_stage",
+      "git_unstage",
+      "git_discard",
+      "git_commit",
+      "git_push",
+      "git_open_pr",
+      "list_files",
+      "find_files",
+    ],
+    appOnlyOps: {
+      show: "no app sends it any more; git_show gives the commit",
+      status: "no app sends it any more; git_status gives the changes",
+      read: "read_file reads a space's file by its absolute path (list_files names the root) and refuses secret files, which this op does not",
+    },
+  },
+  file: {
+    tools: ["read_file"],
+    appOnlyOps: {
+      offset: "a file's bytes piece by piece (a video, a file handed to the system): a byte stream",
+    },
+  },
+  space: {
+    tools: [
+      "space_info",
+      "create_space",
+      "create_worktree",
+      "list_space_worktrees",
+      "open_worktree",
+      "rename_space",
+      "close_space",
+      "hide_space",
+    ],
+  },
+  usage: { tools: ["usage_limits", "usage_history", "hollr_status"] },
+  skills: { tools: ["list_skills"] },
+  job: { tools: ["read_session_job"] },
+  // the events of the pane's session file; read_session reads the same file
+  history: { tools: ["read_session"] },
+  events: { appOnly: "the live feed: a stream of what changes on the machine" },
+  dirs: { tools: ["list_dirs"] },
+  worktrees: {
+    tools: [
+      "cleanup_scan",
+      "worktree_check",
+      "remove_worktree",
+      "prune_worktrees",
+      "retry_job",
+      "dismiss_job",
+    ],
+    appOnlyOps: {
+      refresh: "the detached scan's own entry",
+      work: "the job worker's own entry",
+      bulk: "several removals in one request; remove_worktree per path does the same",
+      reveal: "shows the folder in this Mac's Finder: a view of the desktop app",
+    },
+  },
+  artifacts: {
+    tools: ["build_dirs_check", "remove_build_dirs", "retry_job", "dismiss_job"],
+    appOnlyOps: {
+      work: "the job worker's own entry",
+      bulk: "several checkouts in one request; remove_build_dirs per checkout does the same",
+    },
+  },
+  docker: {
+    tools: ["cleanup_scan", "remove_docker", "retry_job", "dismiss_job"],
+    appOnlyOps: {
+      refresh: "the detached scan's own entry",
+      work: "the job worker's own entry",
+    },
+  },
+  caches: {
+    tools: ["cleanup_scan", "clean_cache", "run_mole", "retry_job", "dismiss_job"],
+    appOnlyOps: {
+      refresh: "the detached scan's own entry",
+      work: "the job worker's own entry",
+    },
+  },
+  procs: {
+    tools: ["cleanup_scan", "end_process", "dismiss_job"],
+    appOnlyOps: { work: "the job worker's own entry" },
+  },
+  gitclean: {
+    tools: ["cleanup_scan", "git_cleanup", "read_stash", "retry_job", "dismiss_job"],
+    appOnlyOps: {
+      refresh: "the detached scan's own entry",
+      work: "the job worker's own entry",
+    },
+  },
+  jobs: { tools: ["list_jobs", "read_job", "retry_job", "dismiss_job", "hollr_status"] },
+  live: { appOnly: "the voice conversation's stream for a pane" },
+  prompt: { tools: ["send_prompt"] },
+  answer: { tools: ["answer_question"] },
+  keys: { tools: ["send_keys"] },
+  rename: { tools: ["rename_tab"] },
+  summarize: {
+    appOnly:
+      "voice: the spoken summary the apps read aloud; an outside agent summarizes with its own model",
+  },
+};

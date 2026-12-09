@@ -9,7 +9,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { Herdr } from "./herdr";
 import { log } from "./log";
-import { GateError, TOOLS, type ToolCtx } from "./mcptools";
+import { GateError, TOOLS, type ToolCtx, type ToolDef } from "./mcptools";
 import { cut, wireJson } from "./wire";
 
 export { GateError };
@@ -85,6 +85,33 @@ const HINTS: Record<string, string> = {
 
 const MAX_TEXT = 200_000;
 
+/** Runs one tool of the catalog through the gate: the one path `hollr mcp` and the CLI (`hollr <tool>`,
+ *  toolcli.ts) share, so both do, check and log the same. `cli`: argv that runs this hollr. */
+export function runTool(
+  def: ToolDef,
+  args: Record<string, unknown>,
+  opts: { cli: string[]; via: "mcp" | "cli"; signal: AbortSignal },
+): Promise<unknown> {
+  // the target only: prompts and commit messages never go into the log
+  if (!def.readOnly)
+    log(
+      opts.via,
+      `${def.name} ${args.pane ?? args.ws ?? args.slug ?? args.path ?? args.repo ?? ""}`,
+    );
+  const ctx: ToolCtx = {
+    gate: (c, b, o) => gateCall(opts.cli, c, b, { ...o, signal: opts.signal }),
+    agents: () => new Herdr().agents(),
+    signal: opts.signal,
+  };
+  return def.run(args, ctx);
+}
+
+/** A failed tool in one line: the gate's error code with what to do about it, else the message. */
+export function toolErrorText(err: unknown): string {
+  if (err instanceof GateError && HINTS[err.code]) return `${err.code}: ${HINTS[err.code]}`;
+  return err instanceof Error ? err.message : String(err);
+}
+
 export interface McpOptions {
   cli: string[];
   version: string;
@@ -111,18 +138,13 @@ function buildServer(opts: McpOptions): McpServer {
         },
       },
       async (args, ctx) => {
-        const a = args as Record<string, unknown>;
-        // the target only: prompts and commit messages never go into the log
-        if (!def.readOnly)
-          log("mcp", `${def.name} ${a.pane ?? a.ws ?? a.slug ?? a.path ?? a.repo ?? ""}`);
-        const signal = ctx.mcpReq.signal;
-        const toolCtx: ToolCtx = {
-          gate: (c, b, o) => gateCall(opts.cli, c, b, { ...o, signal }),
-          agents: () => new Herdr().agents(),
-          signal,
-        };
         try {
-          const text = wireJson(await def.run(a, toolCtx));
+          const result = await runTool(def, args as Record<string, unknown>, {
+            cli: opts.cli,
+            via: "mcp",
+            signal: ctx.mcpReq.signal,
+          });
+          const text = wireJson(result);
           return {
             content: [
               {
@@ -135,15 +157,7 @@ function buildServer(opts: McpOptions): McpServer {
             ],
           };
         } catch (err) {
-          const text =
-            err instanceof GateError
-              ? HINTS[err.code]
-                ? `${err.code}: ${HINTS[err.code]}`
-                : err.message
-              : err instanceof Error
-                ? err.message
-                : String(err);
-          return { isError: true, content: [{ type: "text", text }] };
+          return { isError: true, content: [{ type: "text", text: toolErrorText(err) }] };
         }
       },
     );

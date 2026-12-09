@@ -102,19 +102,29 @@ issue board for lul-workr projects with a Sandcastle queue and run view (`hollr 
 
 **MCP server.** `hollr mcp [--read-only]` offers Hollr to Claude Code, omp, Cursor and other agents over stdio – locally or as
 `ssh user@host hollr mcp`; `hollr mcp config` prints ready-made entries. Every tool runs a `hollr gate` command, so checks, log
-and errors are the apps'. 91 tools; `--read-only` registers only the 41 reading ones. `hollr_status` answers in one call
-what is going on on the machine: sessions, Sandcastle runs and grills, background jobs, usage limits.
+and errors are the apps'. 111 tools; `--read-only` registers only the 52 reading ones. `hollr_status` answers in one call
+what is going on on the machine: sessions, Sandcastle runs and grills, background jobs, usage limits. What a person can see or
+do in the apps has a tool. App-only stays the apps' transport – terminal, live-feed and voice streams, pairing and device
+sync, push tokens, app diagnostics – and what is a view on the device itself. No tool takes or returns an access Hollr stores:
+`integrations_status` names the stored JIRA and GitHub accesses without their tokens, storing or removing one stays in the
+apps.
 
 | Group | Tools |
 |---|---|
-| Sessions | `list_sessions`, `read_session`, `read_screen`, `wait_session`, `start_session`, `send_prompt`, `answer_question`, `send_keys`, `close_session`, `fork_session`, `switch_model`, `list_models`, `rename_tab`, `list_skills`, `list_chats`, `start_chat`, `resume_chat` |
-| Spaces | `list_spaces`, `space_info`, `create_space`, `create_worktree`, `list_space_worktrees`, `open_worktree`, `rename_space`, `close_space` |
-| Git & files | `git_status`, `git_diff`, `git_log`, `git_show`, `git_commit_diff`, `git_branches`, `git_stage`, `git_unstage`, `git_discard`, `git_commit`, `git_push`, `git_open_pr`, `list_files`, `find_files`, `read_file` |
-| Server | `hollr_status`, `server_info`, `usage_limits`, `usage_history`, `get_settings`, `set_settings`, `list_ports`, `tool_versions`, `update_tool`, `list_jobs`, `read_job`, `retry_job`, `dismiss_job` |
+| Sessions | `list_sessions`, `read_session`, `read_screen`, `wait_session`, `start_session`, `send_prompt`, `answer_question`, `send_keys`, `close_session`, `fork_session`, `switch_model`, `list_models`, `rename_tab`, `list_skills`, `list_chats`, `start_chat`, `resume_chat`, `list_agent_kinds`, `session_links`, `read_session_job`, `upload_file`, `get_shared_state`, `set_shared_state` |
+| Spaces | `list_spaces`, `space_info`, `create_space`, `create_worktree`, `list_space_worktrees`, `open_worktree`, `rename_space`, `close_space`, `hide_space`, `list_dirs` |
+| Git & files | `git_status`, `git_diff`, `git_log`, `git_show`, `git_commit_diff`, `git_branches`, `git_graph`, `git_stage`, `git_unstage`, `git_discard`, `git_commit`, `git_push`, `git_open_pr`, `list_files`, `find_files`, `read_file` |
+| Server | `hollr_status`, `server_info`, `usage_limits`, `usage_history`, `get_settings`, `set_settings`, `list_ports`, `tool_versions`, `update_tool`, `restart_watcher`, `push_test`, `list_jobs`, `read_job`, `retry_job`, `dismiss_job` |
+| Plugins & accesses | `list_plugins`, `plugin_updates`, `update_plugin`, `plugin_api`, `integrations_status`, `github_setup_git` |
 | Sandcastle | `sandcastle_projects`, `sandcastle_status`, `sandcastle_log`, `sandcastle_queue`, `sandcastle_queue_add`, `sandcastle_queue_remove`, `sandcastle_queue_set`, `sandcastle_preview`, `sandcastle_start`, `sandcastle_advance`, `sandcastle_stop_track`, `sandcastle_stop`, `sandcastle_release` |
 | Grills & JIRA | `grill_status`, `grill_start`, `jira_ticket_create` |
 | Sandcastle setup & upkeep | `setup_check`, `setup_clone`, `setup_files`, `setup_files_read`, `setup_files_write`, `setup_install`, `branch_checkouts`, `branch_checkout`, `upkeep_state`, `upkeep_preview`, `upkeep_migrate`, `upkeep_pull`, `upkeep_image` |
-| Cleanup | `cleanup_scan`, `build_dirs_check`, `remove_worktree`, `prune_worktrees`, `remove_build_dirs`, `remove_docker`, `clean_cache`, `end_process`, `git_cleanup` |
+| Cleanup | `cleanup_scan`, `build_dirs_check`, `worktree_check`, `remove_worktree`, `prune_worktrees`, `remove_build_dirs`, `remove_docker`, `clean_cache`, `run_mole`, `end_process`, `git_cleanup`, `read_stash` |
+
+`get_shared_state` / `set_shared_state` read and change what both apps share about the machine – pinned and renamed chats,
+„Meine Sitzungen“, sessions marked unread, the dragged order of spaces and tabs, results looked at or removed –, `hide_space`
+hides a space from both apps' lists. `upload_file` puts a file on the machine for an agent and returns the path to send with
+`send_prompt`; `plugin_api` reads a plugin's own API (GET only, but it may start the plugin, so not under `--read-only`).
 
 Grills and JIRA tickets run as omp sessions in the project's main checkout and return at once with their pane – follow them
 with `wait_session`, `read_session` and `answer_question`:
@@ -149,6 +159,24 @@ tool update is retried by starting it again.
   `branch_checkout` opens a pull request's branch as a worktree space, `upkeep_*` keep a project current (state, migration
   to the lul-workr bundle as a pull request, pull, sandbox image). `setup_files_read` returns file contents with env
   secrets, so it is not a reading tool: `--read-only` never offers it.
+
+**CLI.** Every tool above is also a command of the same name, run the same way – for agents and scripts without an MCP client,
+on the machine or as `ssh user@host hollr <tool> …`:
+
+```bash
+hollr tools                      # the catalog, grouped (hollr tools sandcastle · hollr tools --json with every schema)
+hollr grill_start --help         # usage and parameters, from the tool's schema
+hollr hollr_status               # JSON on stdout
+hollr read_session w1:p2 --limit 20
+hollr grill_start acme/shop --key SHOP-50 --mode auto --model null
+hollr sandcastle_queue_add acme/shop 41 42
+hollr set_settings --json '{"models":{"grill":{"model":"claude-opus-5-5","level":"high"}}}'
+```
+
+Values without an option fill the required parameters in the order `--help` shows; options are `--name value`, a boolean
+`--name` / `--no-name`, a list by repeating the option (numbers also `3,5,8`), nested values as JSON, and `--json '{…}'`,
+`--json @file` or `--json -` for the whole arguments object. Dashes work in names (`hollr grill-start`). Exit code 0 with the
+result as JSON; 1 with the reason on stderr when the tool or the gate refuses; 2 for a wrong command line.
 
 ## Apps
 
