@@ -106,6 +106,21 @@ describe("argv to a tool's arguments", () => {
     expect(args("send_prompt", ["w1:p2", "null"])).toEqual({ pane: "w1:p2", text: "null" });
   });
 
+  test("--machine on every tool but the two about the machines themselves", () => {
+    expect(args("read_screen", ["w1:p2", "--machine", "buzz"])).toEqual({
+      pane: "w1:p2",
+      lines: 40,
+      machine: "buzz",
+    });
+    // a value without an option never fills it: it is no required parameter
+    expect(() => args("list_sessions", ["buzz"])).toThrow("Too many values");
+    expect(helpText(tool("start_session"))).toContain("--machine");
+    expect(args("list_machines", ["--probe"])).toEqual({ probe: true });
+    expect(() => args("list_machines", ["--machine", "buzz"])).toThrow("Unknown option --machine");
+    // link_machine's own machine: the one to link
+    expect(args("link_machine", ["--machine", "buzz"])).toEqual({ machine: "buzz" });
+  });
+
   test("nested values as JSON, and --json for the whole object: text, @file or stdin; single options win", () => {
     expect(
       args("set_settings", ["--models", '{"grill":{"model":"claude-opus-5-5","level":"high"}}']),

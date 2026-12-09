@@ -101,16 +101,38 @@ it a per-start token that travels only in the URL fragment. The repo ships one: 
 issue board for lul-workr projects with a Sandcastle queue and run view (`hollr plugin link plugins/sandcastle`).
 
 **MCP server.** `hollr mcp [--read-only]` offers Hollr to Claude Code, omp, Cursor and other agents over stdio – locally or as
-`ssh user@host hollr mcp`; `hollr mcp config` prints ready-made entries. Every tool runs a `hollr gate` command, so checks, log
-and errors are the apps'. 111 tools; `--read-only` registers only the 52 reading ones. `hollr_status` answers in one call
+`ssh user@host hollr mcp`; `hollr mcp config` prints ready-made entries. Every tool runs `hollr gate` commands – the device
+list that `list_machines`, `link_machine` and `machine` read and change included –, so checks, log
+and errors are the apps'. 113 tools; `--read-only` registers only the 53 reading ones. `hollr_status` answers in one call
 what is going on on the machine: sessions, Sandcastle runs and grills, background jobs, usage limits. What a person can see or
 do in the apps has a tool. App-only stays the apps' transport – terminal, live-feed and voice streams, pairing and device
 sync, push tokens, app diagnostics – and what is a view on the device itself. No tool takes or returns an access Hollr stores:
 `integrations_status` names the stored JIRA and GitHub accesses without their tokens, storing or removing one stays in the
-apps.
+apps. The one credential a tool takes is the one-time pairing link `link_machine` uses at once and keeps nothing of.
+
+**Every machine, from any of them.** `hollr mcp` and the CLI reach every machine of the user, not only the one they run on.
+`list_machines {probe?}` lists this machine and every machine the user's apps are paired with – name, a short id, addresses,
+whether tools can run there (`linked`), whether this machine asked your apps for a link (`requested`) or one waits for it
+(`invited`), and with `probe` whether it answers and its hollr version (`hollr machines` on the command line). Every other
+tool takes an optional `machine` – its name, a host name or the short id, a unique prefix is enough – and then runs its gate
+command on that machine over ssh; left out, it runs here as before. One ssh connection per machine is kept for a minute
+after its last use, so polling tools do not log in every time.
+
+A machine is linked once: this machine gets its own device key (`~/.local/state/hollr/remote/`) and enrolls it there as a
+*peer key*. It runs `hollr gate --peer`, which does what the tools do and nothing only an app does – no shell or terminal,
+no pairing links or device sync, no stored accesses, push keys or plugin page tokens –, shows in `hollr devices` on that
+machine as „hollr auf <host>“ and goes with `hollr revoke <id>` there. The pairing link comes from you – `hollr pair --link`
+on the other machine, then `link_machine {machine?, link}`; a new link replaces the machine's old one – or from your apps:
+`link_machine {machine}` or a writing tool with `machine` leaves a request in this machine's device list, a running Hollr
+app paired with both answers it with a one-time link, and the next such call takes it. Reading tools and `list_machines`
+(and everything under `--read-only`) never link: they use the links there are and say how to link. The host key is checked
+against the fingerprint the pairing carries and pinned; ssh never accepts a key it has not seen, and an address that
+answers with another key is passed over. An older hollr there answers a command it does not know with „hollr auf X ist zu
+alt (Version …)“.
 
 | Group | Tools |
 |---|---|
+| Machines | `list_machines`, `link_machine` |
 | Sessions | `list_sessions`, `read_session`, `read_screen`, `wait_session`, `start_session`, `send_prompt`, `answer_question`, `send_keys`, `close_session`, `fork_session`, `switch_model`, `list_models`, `rename_tab`, `list_skills`, `list_chats`, `start_chat`, `resume_chat`, `list_agent_kinds`, `session_links`, `read_session_job`, `upload_file`, `get_shared_state`, `set_shared_state` |
 | Spaces | `list_spaces`, `space_info`, `create_space`, `create_worktree`, `list_space_worktrees`, `open_worktree`, `rename_space`, `close_space`, `hide_space`, `list_dirs` |
 | Git & files | `git_status`, `git_diff`, `git_log`, `git_show`, `git_commit_diff`, `git_branches`, `git_graph`, `git_stage`, `git_unstage`, `git_discard`, `git_commit`, `git_push`, `git_open_pr`, `list_files`, `find_files`, `read_file` |
@@ -168,6 +190,9 @@ hollr tools                      # the catalog, grouped (hollr tools sandcastle 
 hollr grill_start --help         # usage and parameters, from the tool's schema
 hollr hollr_status               # JSON on stdout
 hollr read_session w1:p2 --limit 20
+hollr machines                   # your machines: online? which hollr? (hollr list_machines --probe)
+hollr list_sessions --machine buzz
+hollr link_machine --machine buzz --link 'hollr://pair?c=…'   # the link from `hollr pair --link` on buzz
 hollr grill_start acme/shop --key SHOP-50 --mode auto --model null
 hollr sandcastle_queue_add acme/shop 41 42
 hollr set_settings --json '{"models":{"grill":{"model":"claude-opus-5-5","level":"high"}}}'
@@ -176,7 +201,9 @@ hollr set_settings --json '{"models":{"grill":{"model":"claude-opus-5-5","level"
 Values without an option fill the required parameters in the order `--help` shows; options are `--name value`, a boolean
 `--name` / `--no-name`, a list by repeating the option (numbers also `3,5,8`), nested values as JSON, and `--json '{…}'`,
 `--json @file` or `--json -` for the whole arguments object. Dashes work in names (`hollr grill-start`). Exit code 0 with the
-result as JSON; 1 with the reason on stderr when the tool or the gate refuses; 2 for a wrong command line.
+result as JSON; 1 with the reason on stderr when the tool or the gate refuses; 2 for a wrong command line. `--machine NAME`
+runs a tool on that machine of yours, as `machine` does over MCP – on every tool but `list_machines` and `link_machine`;
+`link_machine --machine NAME` names the machine to link.
 
 ## Apps
 
@@ -196,6 +223,10 @@ Release builds without a Developer ID are ad-hoc signed: on the Mac, open *Hollr
 - Remote access goes through Tailscale (WireGuard) – no port is opened to the internet; SSH with the pinned host key runs on top.
 - The server's host key fingerprint is part of the pairing code and pinned; a different key aborts the connection.
 - Device keys are restricted in `authorized_keys`: `restrict,port-forwarding,permitopen="localhost:*",…,command="hollr gate"`.
+- A hollr linked to another of your machines (`link_machine`) holds a peer key there: `restrict,command="hollr gate --peer"`,
+  tools only. A machine whose hollr is older than that enrolls it as an ordinary device key – the whole gate, like an app –
+  until it is updated (`hollr update_tool hollr --machine X`, then link again). A revoked key's shared ssh connection ends at
+  most a minute after its last use.
 - Secrets in agent output (tokens, keys) are redacted before they leave the server.
 - Folder deletion from the app only works inside your home directory or `/tmp`, never for repos with linked worktrees.
 

@@ -3,6 +3,10 @@
  * the apps use. Only `read_session` (shortens the timeline), `wait_session` (polls herdr), `hollr_status` (several
  * gate commands, cut down to what is going on) and `integrations_status` (names each field it passes on, so no token
  * could slip through) add logic of their own. GATE_SURFACE says for every gate command which tools cover it.
+ * Every tool but `list_machines` and `link_machine` takes `machine` and then runs on that machine of the user
+ * (mcp.ts runTool, remote.ts): one parameter of the catalog, not of each tool. Those two read and change the device
+ * list through this machine's `gate machines` like any tool. What GATE_SURFACE keeps app-only is also what another
+ * machine's hollr, linked as a peer, is refused (peerRefuses).
  */
 import { z } from "zod";
 import { MOLE_JOBS } from "./caches";
@@ -22,11 +26,26 @@ import { TOOL_NAMES } from "./tools";
 import { UPLOAD_LIMIT } from "./uploads";
 import { cut } from "./wire";
 
-export type ToolGroup = "sessions" | "spaces" | "git" | "server" | "sandcastle" | "cleanup";
+export type ToolGroup =
+  | "machines"
+  | "sessions"
+  | "spaces"
+  | "git"
+  | "server"
+  | "sandcastle"
+  | "cleanup";
+
+/** The user's machines as this one sees them (remote.ts): what list_machines and link_machine do. */
+export interface Fleet {
+  list(probe: boolean): Promise<unknown>;
+  link(args: { machine?: string; link?: string }): Promise<unknown>;
+}
 
 export interface ToolCtx {
+  /** the gate of the machine the call names (`machine`), else this one's */
   gate(command: string, body?: unknown, opts?: { timeoutMs?: number }): Promise<unknown>;
   agents(): Promise<Agent[]>;
+  machines: Fleet;
   signal: AbortSignal;
 }
 
@@ -38,10 +57,23 @@ export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
   input: S;
   readOnly: boolean;
   destructive?: boolean;
+  /** about this machine's own view of the others: no `machine` parameter, never runs elsewhere */
+  local?: boolean;
   run(args: z.infer<S>, ctx: ToolCtx): Promise<unknown>;
 }
 
-const tool = <S extends z.ZodObject>(d: ToolDef<S>) => d as unknown as ToolDef;
+/** `machine`, which every tool but the local ones takes: runTool reads it, the tool itself never sees it. */
+const machine = z
+  .string()
+  .min(1)
+  .max(200)
+  .optional()
+  .describe(
+    "the machine of the user to run on – its name, host name or id from list_machines (a unique prefix is enough); left out: this machine. „This machine“ in the description means that one then",
+  );
+
+const tool = <S extends z.ZodObject>(d: ToolDef<S>) =>
+  (d.local ? d : { ...d, input: d.input.extend({ machine }) }) as unknown as ToolDef;
 
 /** Thrown for a `{"error"}` reply of the gate and for timeouts / cancellation (mcp.ts turns it into isError). */
 export class GateError extends Error {
@@ -480,6 +512,47 @@ function sandcastleSummary(s: {
 const AGENT = z.enum(["omp", "claude", "codex"]);
 
 export const TOOLS: ToolDef[] = [
+  // machines
+  tool({
+    name: "list_machines",
+    group: "machines",
+    title: "List machines",
+    description:
+      "The user's machines: this one (self: true) and every machine the user's Hollr apps are paired with – name, id (a short, stable form of its host key), addresses, user, and whether tools can run there (linked; link_machine connects one, waiting: the user's apps were asked to). Every other tool takes `machine` with a name, host name or id from here. probe: true also asks each machine in parallel whether it answers (online) and its hollr version – a few seconds.",
+    input: z.object({
+      probe: z
+        .boolean()
+        .default(false)
+        .describe("ask every machine whether it answers, and its hollr version"),
+    }),
+    readOnly: true,
+    local: true,
+    run: (a, ctx) => ctx.machines.list(a.probe),
+  }),
+  tool({
+    name: "link_machine",
+    group: "machines",
+    title: "Link machine",
+    description:
+      "Connects this machine to another of the user's machines, so tools run there with `machine`: this machine's own key is enrolled there like a paired app's – it only runs `hollr gate`, shows in `hollr devices` on that machine and goes with `hollr revoke` there. With `link` (from `hollr pair --link` on that machine, 10 minutes, one use; a terminal there asks to confirm) it links at once. Without, it asks the user's apps: one paired with that machine hands over a link as soon as it runs, and the next call with `machine` takes it (the answer says so). The host key is checked against the fingerprint the pairing carries; a machine that is linked already answers already: true.",
+    input: z.object({
+      machine: z
+        .string()
+        .min(1)
+        .max(200)
+        .optional()
+        .describe("the machine to link: name, host name or id from list_machines"),
+      link: z
+        .string()
+        .regex(/^hollr:\/\/pair\?c=[\w-]+=*$/)
+        .max(8000)
+        .optional()
+        .describe("pairing link from `hollr pair --link` on that machine"),
+    }),
+    readOnly: false,
+    local: true,
+    run: (a, ctx) => ctx.machines.link(a),
+  }),
   // sessions
   tool({
     name: "list_sessions",
@@ -1920,14 +1993,16 @@ export type GateCover =
  * the apps. The rule: what a person can see or do in the apps gets a tool. App-only stays what is transport (byte and
  * event streams – terminal, live feed, voice –, the pairing handshake and device sync, push device tokens, app
  * diagnostics), a view on the device itself (reveal in Finder, read aloud), or an access Hollr stores: no tool takes
- * or returns a JIRA or GitHub token, a pairing secret or a plugin's page token, and a tool that carries a project's
- * env files (setup_files_read / _write) is never a reading tool. A command added to GATE_COMMANDS does not compile
- * until it is decided here; ops are not typed – a new op of a command is checked by hand against `appOnlyOps`.
+ * or returns a JIRA or GitHub token or a plugin's page token, none returns a pairing secret – link_machine takes the
+ * one-time pairing link the user made with `hollr pair --link`, uses it at once and keeps nothing of it –, and a tool
+ * that carries a project's env files (setup_files_read / _write) is never a reading tool. A command added to
+ * GATE_COMMANDS does not compile until it is decided here; ops are not typed – a new op of a command is checked by
+ * hand against `appOnlyOps`.
  */
 export const GATE_SURFACE: Record<GateCommand, GateCover> = {
   hello: {
     appOnly:
-      "the apps' connection handshake: host and the LAN / Tailscale addresses they connect over (server_info has the version)",
+      "the apps' connection handshake: host and the LAN / Tailscale addresses they connect over (server_info and list_machines with probe have the version)",
   },
   agents: { tools: ["list_sessions", "wait_session"] },
   tree: { tools: ["list_sessions", "hollr_status"] },
@@ -2023,10 +2098,20 @@ export const GATE_SURFACE: Record<GateCommand, GateCover> = {
   shell: { appOnly: "the phone's own shell as a byte stream" },
   term: { appOnly: "the live terminal: screen out, typing in, as a stream" },
   machines: {
-    appOnly:
-      "device sync: the apps' list of paired machines and the pairing invites between them, which carry a pairing secret",
+    // get: list_machines and the `machine` of every tool read the list; request / take / withdraw: link_machine
+    // and a writing tool's `machine` that is not linked yet ask the apps for a pairing link, take it, drop the ask
+    tools: ["list_machines", "link_machine"],
+    appOnlyOps: {
+      merge:
+        "device sync: each app writes the machines it is paired with and the user's own settings",
+      invite:
+        "an app answers another installation's request with a one-time pairing link: a pairing secret, handed from app to app",
+    },
   },
-  pairlink: { appOnly: "the pairing handshake: a one-time pairing link, a credential" },
+  pairlink: {
+    appOnly:
+      "the pairing handshake: a one-time pairing link, a credential, for an app that brokers an invite",
+  },
   diag: { appOnly: "app diagnostics: the phone's breadcrumbs" },
   upload: { tools: ["upload_file"] },
   fs: {
@@ -2137,3 +2222,45 @@ export const GATE_SURFACE: Record<GateCommand, GateCover> = {
       "voice: the spoken summary the apps read aloud; an outside agent summarizes with its own model",
   },
 };
+
+// ---- what a linked machine's key may do ----
+
+/** App-only commands another machine's hollr still sends: list_machines' probe and the too-old check ask `hello`. */
+const PEER_SENDS: readonly GateCommand[] = ["hello"];
+/** Ops of tools that only ever act on their own machine (link_machine, a tool's `machine`): another machine's
+ *  hollr has no reason to send them here. */
+const OWN_MACHINE_OPS: Partial<Record<GateCommand, readonly string[]>> = {
+  machines: ["request", "take", "withdraw"],
+};
+/** App-only ops that are a field of the request rather than its `op` */
+const OP_FIELDS: Partial<Record<GateCommand, readonly string[]>> = { file: ["offset"] };
+
+/** The ops a peer key is refused, per command – the app-only ops of GATE_SURFACE and the own-machine ops. */
+const PEER_REFUSED_OPS = Object.fromEntries(
+  Object.entries(GATE_SURFACE).flatMap(([command, cover]) => {
+    const ops = [
+      ...("appOnlyOps" in cover ? Object.keys(cover.appOnlyOps ?? {}) : []),
+      ...(OWN_MACHINE_OPS[command as GateCommand] ?? []),
+    ];
+    return ops.length ? [[command, ops]] : [];
+  }),
+) as Partial<Record<GateCommand, string[]>>;
+
+/** A command whose body decides whether a peer key may send it (the gate reads it first). */
+export const peerChecksBody = (command: GateCommand) => !!PEER_REFUSED_OPS[command];
+
+/**
+ * What `hollr gate --peer` – the key another machine's hollr enrolled with link_machine – refuses: everything no tool
+ * sends, taken from GATE_SURFACE so it cannot drift: every app-only command but `hello` (shell, terminal, attach,
+ * pairing links, streams, voice, diagnostics) and every app-only op (stored accesses, push keys, a plugin's page
+ * token, device sync), plus the device-list ops link_machine only uses on its own machine. A peer key is tools, not
+ * an app.
+ */
+export function peerRefuses(command: GateCommand, body: Record<string, unknown> = {}): boolean {
+  const cover = GATE_SURFACE[command];
+  if ("appOnly" in cover) return !PEER_SENDS.includes(command);
+  const fields = OP_FIELDS[command] ?? [];
+  return (PEER_REFUSED_OPS[command] ?? []).some((op) =>
+    fields.includes(op) ? body[op] !== undefined : body.op === op,
+  );
+}

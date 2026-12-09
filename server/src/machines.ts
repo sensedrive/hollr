@@ -7,12 +7,17 @@
 //    the same bootstrap key `hollr pair` makes, 10 minutes, one use) → `invite` on that shared server
 // 3. app B `take`s it and pairs as if the link had been scanned.
 //
+// A hollr asks the same way for another of the user's machines (remote.ts, link_machine): its installation is
+// `hollr-server:<host key fingerprint>`; `get` with that `install` names the machines an invite waits for (without
+// the invite), and `withdraw` drops its request once it got the machine another way. Every write holds the lock.
+//
 // Entries are keyed by host-key fingerprint; the newest `updatedAt` wins, so a removal (`removed`) spreads like an
 // addition and a later pairing brings the machine back. Invites hold a pairing secret: the file is 0600, only paired
 // devices can read it through `hollr gate`, and an invite goes away once taken or expired.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir } from "./hiddenspaces";
+import { withStateLock } from "./shared";
 
 export const MACHINES_FILE = "machines.json";
 const INVITE_TTL_MS = 10 * 60_000;
@@ -160,17 +165,32 @@ export function mergeMachines(have: Machine[], incoming: Machine[]): Machine[] {
 }
 
 export type MachinesRequest =
-  | { op: "get" }
+  | { op: "get"; install?: string }
   | { op: "merge"; machines?: Machine[]; prefs?: Prefs }
   | { op: "request"; fp: string; install: string; name?: string }
   | { op: "invite"; fp: string; install: string; url: string }
-  | { op: "take"; install: string };
+  | { op: "take"; install: string }
+  | { op: "withdraw"; fp: string; install: string };
 
-/** One `gate machines` call: the doc after it (invites only for `take`, and only the caller's). */
+/** One `gate machines` call: the doc after it (invites only for `take`, and only the caller's; `get` with an
+ *  `install` names the machines an invite waits for, without the invite). Every write holds the list's lock: an
+ *  app's request and another's take must not lose each other's change. */
 export function machines(
   req: MachinesRequest,
   now = Date.now(),
-): Partial<MachinesDoc> & { taken?: Invite[] } {
+): Partial<MachinesDoc> & { taken?: Invite[]; invited?: string[] } {
+  if (!["merge", "request", "invite", "take", "withdraw"].includes(req.op)) return change(req, now);
+  return withStateLock(
+    "machines",
+    "Die Geräteliste ist gerade gesperrt – bitte gleich noch einmal",
+    () => change(req, now),
+  );
+}
+
+function change(
+  req: MachinesRequest,
+  now: number,
+): Partial<MachinesDoc> & { taken?: Invite[]; invited?: string[] } {
   const doc = loadMachines(now);
   const view = () => ({ machines: doc.machines, requests: doc.requests, prefs: doc.prefs });
   switch (req.op) {
@@ -217,7 +237,26 @@ export function machines(
       }
       return { ...view(), taken };
     }
-    default:
+    case "withdraw": {
+      // the installation got machine `fp` another way: its request (and an invite still waiting) goes
+      if (!isStr(req.fp) || !isStr(req.install)) throw new Error("fp/install fehlt");
+      const mine = (x: { fp: string; install: string }) =>
+        x.fp === req.fp && x.install === req.install;
+      if (doc.requests.some(mine) || doc.invites.some(mine)) {
+        doc.requests = doc.requests.filter((r) => !mine(r));
+        doc.invites = doc.invites.filter((i) => !mine(i));
+        save(doc);
+      }
       return view();
+    }
+    default: {
+      const install = req.op === "get" ? req.install : undefined;
+      return install
+        ? {
+            ...view(),
+            invited: doc.invites.filter((i) => i.install === install).map((i) => i.fp),
+          }
+        : view();
+    }
   }
 }

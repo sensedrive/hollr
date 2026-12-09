@@ -10,11 +10,13 @@
  *   hollr mcp [--read-only]                                 MCP server (stdio) for other tools
  *   hollr mcp config [--read-only]                          client entries (Claude Code, Cursor …)
  *   hollr tools [group] [--json]                            what an agent can do from outside (the MCP catalog)
- *   hollr <tool> [value …] [--option value …]               runs one of those tools (toolcli.ts)
+ *   hollr <tool> [value …] [--option value …]               runs one of those tools (toolcli.ts), --machine X: on X
+ *   hollr machines                                          the user's machines (hollr list_machines --probe)
  *   hollr version
  *
  * Called by sshd for paired phones (forced command):
  *   hollr gate      → hello | agents | live <pane> | prompt <pane> | keys <pane> <key>... | brain
+ *   hollr gate --peer → the same for another machine's hollr (link_machine): tools only (mcptools.ts peerRefuses)
  *   hollr enroll ID → pairing handshake
  */
 import { createHash } from "node:crypto";
@@ -54,6 +56,7 @@ import { linksForCwd, paneCwd } from "./links";
 import { LOG_FILE, log } from "./log";
 import { listModels, switchCommand } from "./models";
 import { type SettingsRequest, settings } from "./settings";
+import { peerChecksBody, peerRefuses } from "./mcptools";
 import { findTool, type ToolCliIo, toolCommand, toolsCommand } from "./toolcli";
 import {
   addressesFor,
@@ -163,8 +166,16 @@ function write(text: string) {
 /** Queues a JSON line. */
 const json = (data: unknown) => write(`${wireJson(data)}\n`);
 
+/** A line `gate --peer` read already to check the request (handed to the command's own read). */
+let readAhead: string | undefined;
+
 /** Reads the first line from stdin (clients cannot always send EOF on an SSH channel). */
 async function readStdinLine(limit = 64 * 1024): Promise<string> {
+  if (readAhead !== undefined) {
+    const line = readAhead;
+    readAhead = undefined;
+    return line;
+  }
   const decoder = new TextDecoder();
   let text = "";
   for await (const chunk of Bun.stdin.stream()) {
@@ -303,7 +314,8 @@ function installerPath(): string | undefined {
     : undefined;
 }
 
-async function gate(): Promise<number> {
+/** `peer`: called with another machine's hollr key (link_machine) – tools only (mcptools.ts peerRefuses). */
+async function gate(peer = false): Promise<number> {
   // Bun hands children the PATH it started with: restart once with the installers' places
   const PATH = Bun.env.HOLLR_GATE_PATH ? undefined : installerPath();
   if (PATH) {
@@ -394,6 +406,21 @@ async function gate(): Promise<number> {
       hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | brain | plugins | links | secrets | settings | sandcastle | shared | machines | pairlink",
     });
     return 2;
+  }
+  if (peer) {
+    let body: Record<string, unknown> = {};
+    if (peerChecksBody(cmd)) {
+      readAhead = await readStdinLine(2 * 1024 * 1024);
+      try {
+        const parsed: unknown = JSON.parse(readAhead || "{}");
+        if (parsed && typeof parsed === "object") body = { ...parsed };
+      } catch {}
+    }
+    if (peerRefuses(cmd, body)) {
+      log("gate", `peer refused: ${cmd}${typeof body.op === "string" ? ` ${body.op}` : ""}`);
+      json({ error: "peer_refused" });
+      return 2;
+    }
   }
   switch (cmd) {
     case "hello": {
@@ -1212,10 +1239,19 @@ async function gate(): Promise<number> {
 async function enrollCmd(id: string): Promise<number> {
   let asked = false;
   try {
-    const input = JSON.parse(await readStdinLine()) as { pub?: string; name?: string };
+    const input = JSON.parse(await readStdinLine()) as {
+      pub?: string;
+      name?: string;
+      kind?: string;
+    };
     // `hollr pair` in a terminal asks first: a scanned code alone is not enough
     asked = await awaitConfirmation(id, input.name ?? "iPhone");
-    const device = enroll(id, input.pub ?? "", input.name ?? "iPhone");
+    const device = enroll(
+      id,
+      input.pub ?? "",
+      input.name ?? "iPhone",
+      input.kind === "peer" ? "peer" : "app",
+    );
     json({
       ok: true,
       device: device.id,
@@ -1437,7 +1473,7 @@ async function main(argv: string[]): Promise<number> {
   const [cmd = "help", ...args] = argv;
   switch (cmd) {
     case "gate":
-      return gate();
+      return gate(args.includes("--peer"));
     case "enroll":
       return enrollCmd(args[0] ?? "");
     case "pair":
@@ -1445,7 +1481,10 @@ async function main(argv: string[]): Promise<number> {
     case "devices": {
       const devices = listDevices();
       if (devices.length === 0) console.log("Noch keine Geräte gekoppelt. → hollr pair");
-      for (const d of devices) console.log(`${d.id}  ${d.name.padEnd(24)}  ${d.fingerprint}`);
+      for (const d of devices)
+        console.log(
+          `${d.id}  ${d.name.padEnd(24)}  ${d.fingerprint}${d.kind === "peer" ? "  hollr eines anderen Rechners (nur Werkzeuge)" : ""}`,
+        );
       return 0;
     }
     case "revoke": {
@@ -1544,17 +1583,19 @@ async function main(argv: string[]): Promise<number> {
     case "tools":
       return toolsCommand(args, toolIo());
     default: {
-      // every tool of `hollr mcp` is a command of the same name (toolcli.ts)
-      const tool = findTool(cmd);
+      // every tool of `hollr mcp` is a command of the same name (toolcli.ts); `hollr machines` is list_machines
+      // that also asks every machine whether it answers
+      const tool = findTool(cmd === "machines" ? "list_machines" : cmd);
       if (tool) {
         // like `hollr mcp`: over ssh the PATH is minimal; the gate children inherit this one
         process.env.PATH = installerPath() ?? process.env.PATH;
-        return toolCommand(tool, args, toolIo());
+        return toolCommand(tool, cmd === "machines" ? ["--probe", ...args] : args, toolIo());
       }
       console.log(`hollr ${VERSION}
 
   hollr pair [--name LABEL] [--host ADDR] [--port N] [--link]   iPhone koppeln (QR-Code)
   hollr devices                                                 gekoppelte Geräte
+  hollr machines                                                deine Rechner: erreichbar? hollr-Version? (list_machines)
   hollr revoke <id|name>                                        Gerät entfernen
   hollr doctor                                                  Server-Setup prüfen
   hollr logs [n]                                                letzte Log-Zeilen
@@ -1567,6 +1608,8 @@ async function main(argv: string[]): Promise<number> {
   hollr mcp config [--read-only]                                Einträge für Claude Code, Cursor …
   hollr tools [gruppe] [--json]                                 was Agenten von außen sehen und tun können
   hollr <werkzeug> [wert …] [--option wert …]                   ein Werkzeug ausführen, dieselben wie über MCP (--help)
+  hollr <werkzeug> … --machine NAME                             dasselbe auf einem anderen deiner Rechner
+  hollr link_machine --machine NAME [--link LINK]               diesen Rechner mit einem anderen verbinden
   hollr recto [pfad|link] · link · bild · check · fenster       Recto öffnen, Links schreiben (hollr recto help)`);
       return cmd === "help" || cmd === "--help" ? 0 : 2;
     }

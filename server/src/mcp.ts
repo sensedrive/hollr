@@ -2,20 +2,19 @@
  * `hollr mcp`: Hollr as an MCP server over stdio, for Claude Code, omp, Cursor, Claude Desktop and other agents –
  * locally, or as `ssh user@host hollr mcp` over the user's own SSH access. Every tool runs one `hollr gate`
  * command as a child process (mcptools.ts): the apps' path, so checks, log and error codes stay the same, and
- * nothing but the SDK writes to this process's stdout.
+ * nothing but the SDK writes to this process's stdout. With `machine`, the gate is another machine's of the user,
+ * reached over ssh with this machine's own device key (remote.ts).
  */
-import type { Subprocess } from "bun";
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { Herdr } from "./herdr";
+import { gateChild, gateErrorOf, running } from "./gatechild";
+import { type Agent, Herdr } from "./herdr";
 import { log } from "./log";
 import { GateError, TOOLS, type ToolCtx, type ToolDef } from "./mcptools";
+import { linkMachine, listMachines, remoteTarget } from "./remote";
 import { cut, wireJson } from "./wire";
 
 export { GateError };
-
-/** gate children still running: killed when the client goes away */
-const running = new Set<Subprocess>();
 
 /** One `hollr gate <command>` as a child process; resolves with its JSON reply. */
 export async function gateCall(
@@ -24,49 +23,23 @@ export async function gateCall(
   body?: unknown,
   opts: { timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<unknown> {
-  if (opts.signal?.aborted) throw new GateError("cancelled");
-  const proc = Bun.spawn([...cli, "gate"], {
-    env: { ...Bun.env, SSH_ORIGINAL_COMMAND: command, HOLLR_GATE_PATH: "1", BUN_BE_BUN: undefined },
-    stdin: body === undefined ? "ignore" : new Blob([`${wireJson(body)}\n`]),
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  running.add(proc);
-  let stopped: "timeout" | "cancelled" | undefined;
-  const stop = (why: "timeout" | "cancelled") => {
-    stopped ??= why;
-    proc.kill();
-  };
-  const timer = setTimeout(() => stop("timeout"), opts.timeoutMs ?? 120_000);
-  const onAbort = () => stop("cancelled");
-  opts.signal?.addEventListener("abort", onAbort);
-  try {
-    const [out, err] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-    ]);
-    const code = await proc.exited;
-    if (stopped) throw new GateError(stopped);
-    const line = out.split("\n").find((l) => l.trim());
-    let reply: unknown;
-    try {
-      reply = line === undefined ? undefined : JSON.parse(line);
-    } catch {}
-    if (reply === undefined)
-      throw new GateError("gate_failed", err.trim().slice(-500) || `exit ${code}`);
-    if (reply && typeof reply === "object" && "error" in reply && typeof reply.error === "string")
-      throw new GateError(reply.error);
-    return reply;
-  } finally {
-    clearTimeout(timer);
-    opts.signal?.removeEventListener("abort", onAbort);
-    running.delete(proc);
-  }
+  const { reply, code, stderr } = await gateChild(
+    [...cli, "gate"],
+    { ...Bun.env, SSH_ORIGINAL_COMMAND: command, HOLLR_GATE_PATH: "1", BUN_BE_BUN: undefined },
+    body,
+    opts,
+  );
+  if (reply === undefined)
+    throw new GateError("gate_failed", stderr.trim().slice(-500) || `exit ${code}`);
+  const error = gateErrorOf(reply);
+  if (error) throw new GateError(error);
+  return reply;
 }
 
-const INSTRUCTIONS = `Hollr controls the herdr sessions (coding agents and terminals) on this machine.
+const INSTRUCTIONS = `Hollr controls the herdr sessions (coding agents and terminals) on this machine – and on every other machine of the user.
+list_machines names them (probe: true adds online and hollr version); every other tool takes an optional \`machine\` (name, host name or id from list_machines) and then runs there; left out, it runs here. A machine not linked yet: link_machine links it (reading tools never do).
 hollr_status tells in one call what is going on: sessions, Sandcastle runs and grills, background jobs, usage limits.
-IDs: a pane id like w1:p2 comes from list_sessions, a space id from list_spaces.
+IDs: a pane id like w1:p2 comes from list_sessions, a space id from list_spaces – each of the machine it was read on.
 Typical flow: list_sessions → start_session or send_prompt → wait_session → read_session; when the status is blocked, answer_question (or read_screen + send_keys for a dialog).
 Cleanup, setup, upkeep and run tools queue background jobs and return at once; list_jobs shows every job with its progress and failures (read_job its output), sandcastle_status the runs.`;
 
@@ -81,29 +54,67 @@ const HINTS: Record<string, string> = {
   no_session: "this pane has no session log",
   timeout: "hollr gate did not answer in time",
   cancelled: "cancelled by the client",
+  peer_refused:
+    "the other machine lets this machine's key do what tools do, nothing an app alone does",
 };
 
 const MAX_TEXT = 200_000;
 
 /** Runs one tool of the catalog through the gate: the one path `hollr mcp` and the CLI (`hollr <tool>`,
- *  toolcli.ts) share, so both do, check and log the same. `cli`: argv that runs this hollr. */
-export function runTool(
+ *  toolcli.ts) share, so both do, check and log the same. `cli`: argv that runs this hollr. A `machine` other than
+ *  this one sends the tool's gate commands to that machine's gate over ssh (remote.ts). `readOnly`: the server
+ *  serves reading tools only – then, like for every reading tool, no machine gets linked by the call. */
+export async function runTool(
   def: ToolDef,
   args: Record<string, unknown>,
-  opts: { cli: string[]; via: "mcp" | "cli"; signal: AbortSignal },
+  opts: { cli: string[]; via: "mcp" | "cli"; signal: AbortSignal; readOnly?: boolean },
 ): Promise<unknown> {
+  // `machine` is runTool's, not the tool's – except for link_machine, whose own parameter names its target
+  const machine = def.local ? undefined : args.machine;
+  const toolArgs = def.local
+    ? args
+    : Object.fromEntries(Object.entries(args).filter(([key]) => key !== "machine"));
   // the target only: prompts and commit messages never go into the log
   if (!def.readOnly)
     log(
       opts.via,
-      `${def.name} ${args.pane ?? args.ws ?? args.slug ?? args.path ?? args.repo ?? ""}`,
+      `${def.name} ${args.pane ?? args.ws ?? args.slug ?? args.path ?? args.repo ?? (def.local ? args.machine : undefined) ?? ""}${machine ? ` @${machine}` : ""}`,
     );
-  const ctx: ToolCtx = {
-    gate: (c, b, o) => gateCall(opts.cli, c, b, { ...o, signal: opts.signal }),
-    agents: () => new Herdr().agents(),
-    signal: opts.signal,
+  const local = (c: string, b?: unknown, o?: { timeoutMs?: number }) =>
+    gateCall(opts.cli, c, b, { ...o, signal: opts.signal });
+  const machines = {
+    list: (probe: boolean) => listMachines({ probe, gate: local, signal: opts.signal }),
+    link: (a: { machine?: string; link?: string }) =>
+      linkMachine(a, { gate: local, signal: opts.signal }),
   };
-  return def.run(args, ctx);
+  const remote =
+    typeof machine === "string"
+      ? await remoteTarget(machine, {
+          gate: local,
+          mayLink: !opts.readOnly && !def.readOnly,
+          signal: opts.signal,
+        })
+      : undefined;
+  if (!remote)
+    return def.run(toolArgs, {
+      gate: local,
+      agents: () => new Herdr().agents(),
+      machines,
+      signal: opts.signal,
+    });
+  const gate: ToolCtx["gate"] = (c, b, o) => remote.gate(c, b, { ...o, signal: opts.signal });
+  return def.run(toolArgs, {
+    gate,
+    // herdr there, through its gate (wait_session polls it)
+    agents: async (): Promise<Agent[]> => {
+      const reply = await gate("agents");
+      return reply && typeof reply === "object" && "agents" in reply && Array.isArray(reply.agents)
+        ? reply.agents
+        : [];
+    },
+    machines,
+    signal: opts.signal,
+  });
 }
 
 /** A failed tool in one line: the gate's error code with what to do about it, else the message. */
@@ -143,6 +154,7 @@ function buildServer(opts: McpOptions): McpServer {
             cli: opts.cli,
             via: "mcp",
             signal: ctx.mcpReq.signal,
+            readOnly: opts.readOnly,
           });
           const text = wireJson(result);
           return {
