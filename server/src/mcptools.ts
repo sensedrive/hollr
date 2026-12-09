@@ -4,7 +4,9 @@
  * gate commands, cut down to what is going on) and `integrations_status` (names each field it passes on, so no token
  * could slip through) add logic of their own. GATE_SURFACE says for every gate command which tools cover it.
  * Every tool but `list_machines` and `link_machine` takes `machine` and then runs on that machine of the user
- * (mcp.ts runTool, remote.ts): one parameter of the catalog, not of each tool.
+ * (mcp.ts runTool, remote.ts): one parameter of the catalog, not of each tool. Those two read and change the device
+ * list through this machine's `gate machines` like any tool. What GATE_SURFACE keeps app-only is also what another
+ * machine's hollr, linked as a peer, is refused (peerRefuses).
  */
 import { z } from "zod";
 import { MOLE_JOBS } from "./caches";
@@ -2096,8 +2098,8 @@ export const GATE_SURFACE: Record<GateCommand, GateCover> = {
   shell: { appOnly: "the phone's own shell as a byte stream" },
   term: { appOnly: "the live terminal: screen out, typing in, as a stream" },
   machines: {
-    // get: list_machines reads the same list; request / take: link_machine (and a tool's `machine` that is not
-    // linked yet) ask the apps for a pairing link and take it
+    // get: list_machines and the `machine` of every tool read the list; request / take / withdraw: link_machine
+    // and a writing tool's `machine` that is not linked yet ask the apps for a pairing link, take it, drop the ask
     tools: ["list_machines", "link_machine"],
     appOnlyOps: {
       merge:
@@ -2220,3 +2222,45 @@ export const GATE_SURFACE: Record<GateCommand, GateCover> = {
       "voice: the spoken summary the apps read aloud; an outside agent summarizes with its own model",
   },
 };
+
+// ---- what a linked machine's key may do ----
+
+/** App-only commands another machine's hollr still sends: list_machines' probe and the too-old check ask `hello`. */
+const PEER_SENDS: readonly GateCommand[] = ["hello"];
+/** Ops of tools that only ever act on their own machine (link_machine, a tool's `machine`): another machine's
+ *  hollr has no reason to send them here. */
+const OWN_MACHINE_OPS: Partial<Record<GateCommand, readonly string[]>> = {
+  machines: ["request", "take", "withdraw"],
+};
+/** App-only ops that are a field of the request rather than its `op` */
+const OP_FIELDS: Partial<Record<GateCommand, readonly string[]>> = { file: ["offset"] };
+
+/** The ops a peer key is refused, per command – the app-only ops of GATE_SURFACE and the own-machine ops. */
+const PEER_REFUSED_OPS = Object.fromEntries(
+  Object.entries(GATE_SURFACE).flatMap(([command, cover]) => {
+    const ops = [
+      ...("appOnlyOps" in cover ? Object.keys(cover.appOnlyOps ?? {}) : []),
+      ...(OWN_MACHINE_OPS[command as GateCommand] ?? []),
+    ];
+    return ops.length ? [[command, ops]] : [];
+  }),
+) as Partial<Record<GateCommand, string[]>>;
+
+/** A command whose body decides whether a peer key may send it (the gate reads it first). */
+export const peerChecksBody = (command: GateCommand) => !!PEER_REFUSED_OPS[command];
+
+/**
+ * What `hollr gate --peer` – the key another machine's hollr enrolled with link_machine – refuses: everything no tool
+ * sends, taken from GATE_SURFACE so it cannot drift: every app-only command but `hello` (shell, terminal, attach,
+ * pairing links, streams, voice, diagnostics) and every app-only op (stored accesses, push keys, a plugin's page
+ * token, device sync), plus the device-list ops link_machine only uses on its own machine. A peer key is tools, not
+ * an app.
+ */
+export function peerRefuses(command: GateCommand, body: Record<string, unknown> = {}): boolean {
+  const cover = GATE_SURFACE[command];
+  if ("appOnly" in cover) return !PEER_SENDS.includes(command);
+  const fields = OP_FIELDS[command] ?? [];
+  return (PEER_REFUSED_OPS[command] ?? []).some((op) =>
+    fields.includes(op) ? body[op] !== undefined : body.op === op,
+  );
+}

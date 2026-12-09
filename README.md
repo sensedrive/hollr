@@ -101,7 +101,8 @@ it a per-start token that travels only in the URL fragment. The repo ships one: 
 issue board for lul-workr projects with a Sandcastle queue and run view (`hollr plugin link plugins/sandcastle`).
 
 **MCP server.** `hollr mcp [--read-only]` offers Hollr to Claude Code, omp, Cursor and other agents over stdio – locally or as
-`ssh user@host hollr mcp`; `hollr mcp config` prints ready-made entries. Every tool runs a `hollr gate` command, so checks, log
+`ssh user@host hollr mcp`; `hollr mcp config` prints ready-made entries. Every tool runs `hollr gate` commands – the device
+list that `list_machines`, `link_machine` and `machine` read and change included –, so checks, log
 and errors are the apps'. 113 tools; `--read-only` registers only the 53 reading ones. `hollr_status` answers in one call
 what is going on on the machine: sessions, Sandcastle runs and grills, background jobs, usage limits. What a person can see or
 do in the apps has a tool. App-only stays the apps' transport – terminal, live-feed and voice streams, pairing and device
@@ -111,16 +112,23 @@ apps. The one credential a tool takes is the one-time pairing link `link_machine
 
 **Every machine, from any of them.** `hollr mcp` and the CLI reach every machine of the user, not only the one they run on.
 `list_machines {probe?}` lists this machine and every machine the user's apps are paired with – name, a short id, addresses,
-whether tools can run there (`linked`), and with `probe` whether it answers and its hollr version (`hollr machines` on the
-command line). Every other tool takes an optional `machine` – its name, a host name or the short id, a unique prefix is enough –
-and then runs its gate command on that machine over ssh; left out, it runs here as before. A machine is linked once: this
-machine gets its own device key (`~/.local/state/hollr/remote/`) and enrolls it there like an app pairs – the key only runs
-`hollr gate`, shows in `hollr devices` on that machine as „hollr auf <host>“ and goes with `hollr revoke <id>` there. The
-pairing link comes from you – `hollr pair --link` on the other machine, then `link_machine {machine?, link}` – or from your
-apps: a call to a machine not linked yet (or `link_machine {machine}`) leaves a request in this machine's device list, and a
-running Hollr app paired with both answers it with a one-time link, which the next call takes. Its host key is checked
-against the fingerprint the pairing carries and pinned; an ssh never accepts a key it has not seen. An older hollr there
-answers a command it does not know with „hollr auf X ist zu alt (Version …)“.
+whether tools can run there (`linked`), whether this machine asked your apps for a link (`requested`) or one waits for it
+(`invited`), and with `probe` whether it answers and its hollr version (`hollr machines` on the command line). Every other
+tool takes an optional `machine` – its name, a host name or the short id, a unique prefix is enough – and then runs its gate
+command on that machine over ssh; left out, it runs here as before. One ssh connection per machine is kept for a minute
+after its last use, so polling tools do not log in every time.
+
+A machine is linked once: this machine gets its own device key (`~/.local/state/hollr/remote/`) and enrolls it there as a
+*peer key*. It runs `hollr gate --peer`, which does what the tools do and nothing only an app does – no shell or terminal,
+no pairing links or device sync, no stored accesses, push keys or plugin page tokens –, shows in `hollr devices` on that
+machine as „hollr auf <host>“ and goes with `hollr revoke <id>` there. The pairing link comes from you – `hollr pair --link`
+on the other machine, then `link_machine {machine?, link}`; a new link replaces the machine's old one – or from your apps:
+`link_machine {machine}` or a writing tool with `machine` leaves a request in this machine's device list, a running Hollr
+app paired with both answers it with a one-time link, and the next such call takes it. Reading tools and `list_machines`
+(and everything under `--read-only`) never link: they use the links there are and say how to link. The host key is checked
+against the fingerprint the pairing carries and pinned; ssh never accepts a key it has not seen, and an address that
+answers with another key is passed over. An older hollr there answers a command it does not know with „hollr auf X ist zu
+alt (Version …)“.
 
 | Group | Tools |
 |---|---|
@@ -194,7 +202,8 @@ Values without an option fill the required parameters in the order `--help` show
 `--name` / `--no-name`, a list by repeating the option (numbers also `3,5,8`), nested values as JSON, and `--json '{…}'`,
 `--json @file` or `--json -` for the whole arguments object. Dashes work in names (`hollr grill-start`). Exit code 0 with the
 result as JSON; 1 with the reason on stderr when the tool or the gate refuses; 2 for a wrong command line. `--machine NAME`
-works on every tool but `list_machines` and `link_machine` and runs it on that machine of yours, as `machine` does over MCP.
+runs a tool on that machine of yours, as `machine` does over MCP – on every tool but `list_machines` and `link_machine`;
+`link_machine --machine NAME` names the machine to link.
 
 ## Apps
 
@@ -214,7 +223,10 @@ Release builds without a Developer ID are ad-hoc signed: on the Mac, open *Hollr
 - Remote access goes through Tailscale (WireGuard) – no port is opened to the internet; SSH with the pinned host key runs on top.
 - The server's host key fingerprint is part of the pairing code and pinned; a different key aborts the connection.
 - Device keys are restricted in `authorized_keys`: `restrict,port-forwarding,permitopen="localhost:*",…,command="hollr gate"`.
-  A hollr linked to another of your machines (`link_machine`) holds such a key too, under its own name there.
+- A hollr linked to another of your machines (`link_machine`) holds a peer key there: `restrict,command="hollr gate --peer"`,
+  tools only. A machine whose hollr is older than that enrolls it as an ordinary device key – the whole gate, like an app –
+  until it is updated (`hollr update_tool hollr --machine X`, then link again). A revoked key's shared ssh connection ends at
+  most a minute after its last use.
 - Secrets in agent output (tokens, keys) are redacted before they leave the server.
 - Folder deletion from the app only works inside your home directory or `/tmp`, never for repos with linked worktrees.
 

@@ -35,11 +35,15 @@ export interface PairingPayload {
   n?: "lan" | "tailscale" | "auto"; // how the phone connects (older codes: none = auto)
 }
 
+/** app: a phone or desktop app (the whole gate); peer: another machine's hollr (link_machine), tools only */
+export type DeviceKind = "app" | "peer";
+
 export interface Device {
   id: string;
   name: string;
   fingerprint: string;
   line: number;
+  kind: DeviceKind;
 }
 
 export function authorizedKeysPath(): string {
@@ -165,8 +169,14 @@ export function sanitizeName(name: string): string {
   );
 }
 
-/** Called via the bootstrap key: swaps it for the phone's permanent device key. */
-export function enroll(pairingId: string, devicePublicLine: string, name: string): Device {
+/** Called via the bootstrap key: swaps it for the phone's permanent device key – or, `peer`, for the key another
+ *  machine's hollr links with (`hollr gate --peer`: tools only). */
+export function enroll(
+  pairingId: string,
+  devicePublicLine: string,
+  name: string,
+  kind: DeviceKind = "app",
+): Device {
   if (!/^ssh-ed25519 [A-Za-z0-9+/=]+$/.test(devicePublicLine.trim())) {
     throw new Error("invalid_key");
   }
@@ -183,7 +193,7 @@ export function enroll(pairingId: string, devicePublicLine: string, name: string
       lines.filter((l, i) => i !== idx && !(DEVICE_RE.test(l) && l.includes(key))),
       now,
     );
-    const deviceLine = `${deviceOptions()} ${devicePublicLine.trim()} hollr-device:${id} ${clean}`;
+    const deviceLine = `${deviceOptions(kind)} ${devicePublicLine.trim()} hollr-device:${id} ${clean}`;
     kept.push(deviceLine);
     return {
       lines: kept,
@@ -192,6 +202,7 @@ export function enroll(pairingId: string, devicePublicLine: string, name: string
         name: clean,
         fingerprint: fingerprintOfLine(devicePublicLine),
         line: kept.length,
+        kind,
       },
     };
   });
@@ -200,32 +211,38 @@ export function enroll(pairingId: string, devicePublicLine: string, name: string
 /**
  * Device keys run only `hollr gate`; TCP forwarding is allowed to this server's own
  * loopback (the in-app browser shows local dev servers). No shell, no agent/X11 forwarding.
+ * A peer key (another machine's hollr) runs `hollr gate --peer` and forwards nothing.
  */
-export function deviceOptions(): string {
+export function deviceOptions(kind: DeviceKind = "app"): string {
   const permits = ["localhost", "127.0.0.1", "[::1]"].map((h) => `permitopen="${h}:*"`);
   // the installed hollr, not whichever copy runs: a build, a checkout or `hollr mcp` from elsewhere would otherwise
   // repoint every paired device at itself – and lock them out once it is deleted
   const installed = installedHollr();
   const hollr = installed ? quoteArg(installed) : selfCommand();
-  return ["restrict", "port-forwarding", ...permits, `command="${hollr} gate"`].join(",");
+  return kind === "peer"
+    ? ["restrict", `command="${hollr} gate --peer"`].join(",")
+    : ["restrict", "port-forwarding", ...permits, `command="${hollr} gate"`].join(",");
 }
 
-/** Brings device keys paired with older versions to the current options (idempotent). */
+/** Whether an authorized_keys device line is a peer key. */
+const kindOf = (line: string): DeviceKind => (/ gate --peer"/.test(line) ? "peer" : "app");
+
+/** Brings device keys paired with older versions to the current options of their kind (idempotent). */
 export function upgradeDeviceKeys(): number {
-  const wanted = `${deviceOptions()} `;
+  const wanted = (line: string) => `${deviceOptions(kindOf(line))} `;
   const file = authorizedKeysPath();
   if (!existsSync(file)) return 0;
   const stale = readFileSync(file, "utf8")
     .split("\n")
-    .some((l) => DEVICE_RE.test(l) && !l.startsWith(wanted));
+    .some((l) => DEVICE_RE.test(l) && !l.startsWith(wanted(l)));
   if (!stale) return 0;
   return withAuthorizedKeys((lines) => {
     let changed = 0;
     const next = lines.map((line) => {
       const key = line.indexOf("ssh-ed25519 ");
-      if (!DEVICE_RE.test(line) || line.startsWith(wanted) || key === -1) return line;
+      if (!DEVICE_RE.test(line) || line.startsWith(wanted(line)) || key === -1) return line;
       changed++;
-      return wanted + line.slice(key);
+      return wanted(line) + line.slice(key);
     });
     return { lines: next, result: changed };
   });
@@ -241,7 +258,13 @@ export function listDevices(): Device[] {
       if (!m) return [];
       const keyPart = line.slice(line.indexOf("ssh-ed25519"));
       return [
-        { id: m[1] ?? "", name: m[2] ?? "", fingerprint: fingerprintOfLine(keyPart), line: i + 1 },
+        {
+          id: m[1] ?? "",
+          name: m[2] ?? "",
+          fingerprint: fingerprintOfLine(keyPart),
+          line: i + 1,
+          kind: kindOf(line),
+        },
       ];
     });
 }
@@ -252,7 +275,13 @@ export function revokeDevice(idOrName: string): Device[] {
     const kept = lines.filter((line, i) => {
       const m = line.match(DEVICE_RE);
       if (m && (m[1] === idOrName || m[2] === idOrName)) {
-        removed.push({ id: m[1] ?? "", name: m[2] ?? "", fingerprint: "", line: i + 1 });
+        removed.push({
+          id: m[1] ?? "",
+          name: m[2] ?? "",
+          fingerprint: "",
+          line: i + 1,
+          kind: kindOf(line),
+        });
         return false;
       }
       return true;

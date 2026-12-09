@@ -37,7 +37,7 @@ export async function gateCall(
 }
 
 const INSTRUCTIONS = `Hollr controls the herdr sessions (coding agents and terminals) on this machine – and on every other machine of the user.
-list_machines names them (probe: true adds online and hollr version); every other tool takes an optional \`machine\` (name, host name or id from list_machines) and then runs there; left out, it runs here. The first call to another machine may need link_machine.
+list_machines names them (probe: true adds online and hollr version); every other tool takes an optional \`machine\` (name, host name or id from list_machines) and then runs there; left out, it runs here. A machine not linked yet: link_machine links it (reading tools never do).
 hollr_status tells in one call what is going on: sessions, Sandcastle runs and grills, background jobs, usage limits.
 IDs: a pane id like w1:p2 comes from list_sessions, a space id from list_spaces – each of the machine it was read on.
 Typical flow: list_sessions → start_session or send_prompt → wait_session → read_session; when the status is blocked, answer_question (or read_screen + send_keys for a dialog).
@@ -54,17 +54,20 @@ const HINTS: Record<string, string> = {
   no_session: "this pane has no session log",
   timeout: "hollr gate did not answer in time",
   cancelled: "cancelled by the client",
+  peer_refused:
+    "the other machine lets this machine's key do what tools do, nothing an app alone does",
 };
 
 const MAX_TEXT = 200_000;
 
 /** Runs one tool of the catalog through the gate: the one path `hollr mcp` and the CLI (`hollr <tool>`,
  *  toolcli.ts) share, so both do, check and log the same. `cli`: argv that runs this hollr. A `machine` other than
- *  this one sends the tool's gate commands to that machine's gate over ssh (remote.ts). */
+ *  this one sends the tool's gate commands to that machine's gate over ssh (remote.ts). `readOnly`: the server
+ *  serves reading tools only – then, like for every reading tool, no machine gets linked by the call. */
 export async function runTool(
   def: ToolDef,
   args: Record<string, unknown>,
-  opts: { cli: string[]; via: "mcp" | "cli"; signal: AbortSignal },
+  opts: { cli: string[]; via: "mcp" | "cli"; signal: AbortSignal; readOnly?: boolean },
 ): Promise<unknown> {
   // `machine` is runTool's, not the tool's – except for link_machine, whose own parameter names its target
   const machine = def.local ? undefined : args.machine;
@@ -80,15 +83,18 @@ export async function runTool(
   const local = (c: string, b?: unknown, o?: { timeoutMs?: number }) =>
     gateCall(opts.cli, c, b, { ...o, signal: opts.signal });
   const machines = {
-    list: (probe: boolean) =>
-      listMachines({
-        probe,
-        localHello: () => local("hello", undefined, { timeoutMs: 10_000 }),
-        signal: opts.signal,
-      }),
-    link: (a: { machine?: string; link?: string }) => linkMachine(a, opts.signal),
+    list: (probe: boolean) => listMachines({ probe, gate: local, signal: opts.signal }),
+    link: (a: { machine?: string; link?: string }) =>
+      linkMachine(a, { gate: local, signal: opts.signal }),
   };
-  const remote = typeof machine === "string" ? await remoteTarget(machine, opts.signal) : undefined;
+  const remote =
+    typeof machine === "string"
+      ? await remoteTarget(machine, {
+          gate: local,
+          mayLink: !opts.readOnly && !def.readOnly,
+          signal: opts.signal,
+        })
+      : undefined;
   if (!remote)
     return def.run(toolArgs, {
       gate: local,
@@ -148,6 +154,7 @@ function buildServer(opts: McpOptions): McpServer {
             cli: opts.cli,
             via: "mcp",
             signal: ctx.mcpReq.signal,
+            readOnly: opts.readOnly,
           });
           const text = wireJson(result);
           return {

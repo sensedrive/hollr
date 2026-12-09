@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -12,21 +11,35 @@ import {
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadMachines, type Machine, machines } from "../src/machines";
-import { runTool, toolErrorText } from "../src/mcp";
-import { GateError, TOOLS } from "../src/mcptools";
-import { fingerprintOfLine, newBootstrapKey, payloadUrl } from "../src/pairing";
+import { gateCall, runTool, toolErrorText } from "../src/mcp";
+import { GateError, peerRefuses, TOOLS } from "../src/mcptools";
+import {
+  enroll,
+  fingerprintOfLine,
+  listDevices,
+  newBootstrapKey,
+  payloadUrl,
+  addBootstrap,
+} from "../src/pairing";
 import {
   addressOrder,
+  controlPath,
   enrollLink,
   type KnownMachine,
+  type LocalGate,
   linkMachine,
   listMachines,
   loadLinks,
+  machinesView,
   openSshPrivateKey,
+  ownKey,
   resolveMachine,
   shortId,
   sshArgv,
+  sshFailure,
 } from "../src/remote";
+
+const CLI = join(import.meta.dir, "../src/cli.ts");
 
 /** The GateError a call fails with (a call that succeeds, or fails otherwise, fails the test). */
 const failure = (p: Promise<unknown>): Promise<GateError> =>
@@ -92,7 +105,6 @@ describe("which machine a name means", () => {
 
   test("the short id is stable, 8 hex digits", () => {
     expect(shortId("SHA256:hE05LOlVrKerZYZxM8+2rX9uLxKcm4JXtsUHOsauPLM")).toBe("844d392c");
-    expect(shortId("SHA256:hE05LOlVrKerZYZxM8+2rX9uLxKcm4JXtsUHOsauPLM")).toMatch(/^[0-9a-f]{8}$/);
   });
 });
 
@@ -107,13 +119,13 @@ describe("ssh", () => {
     connectTimeoutS: 8,
     command: "screen w1:p2 40",
   };
+  const options = (argv: string[]) => argv.flatMap((a, i) => (argv[i - 1] === "-o" ? [a] : []));
 
   test("only this hollr's key, host key checked against the pinned one, the command as one last word", () => {
     const argv = sshArgv(base);
     expect(argv[0]).toBe("ssh");
     expect(argv.at(-1)).toBe("screen w1:p2 40");
     expect(argv.at(-2)).toBe("100.81.4.59");
-    const opts = argv.flatMap((a, i) => (argv[i - 1] === "-o" ? [a] : []));
     for (const o of [
       "StrictHostKeyChecking=yes",
       "UserKnownHostsFile=/s/remote/known_hosts",
@@ -122,13 +134,25 @@ describe("ssh", () => {
       "IdentitiesOnly=yes",
       "IdentityAgent=none",
       "BatchMode=yes",
+      // without a place for a shared connection: none
+      "ControlMaster=no",
     ])
-      expect(opts).toContain(o);
+      expect(options(argv)).toContain(o);
     expect(argv.join(" ")).not.toMatch(/accept-new|StrictHostKeyChecking=no/);
     expect(argv.slice(argv.indexOf("-i"), argv.indexOf("-i") + 2)).toEqual(["-i", base.key]);
     expect(argv.slice(argv.indexOf("-l"), argv.indexOf("-l") + 2)).toEqual(["-l", "martin"]);
     // no config file of the user's (ProxyCommand, other identities)
     expect(argv.slice(1, 3)).toEqual(["-F", "none"]);
+    // one connection per machine address, kept a minute after its last use
+    expect(options(sshArgv({ ...base, controlPath: "/s/cm/0123" }))).toEqual(
+      expect.arrayContaining([
+        "ControlMaster=auto",
+        "ControlPersist=60",
+        "ControlPath=/s/cm/0123",
+        "IdentitiesOnly=yes",
+        "IdentityAgent=none",
+      ]),
+    );
   });
 
   test("nothing a shell or ssh would read as more than a value gets through", () => {
@@ -157,6 +181,26 @@ describe("ssh", () => {
     expect(addressOrder(addrs, "192.168.1.9")[0]).toBe("192.168.1.9");
   });
 
+  test("another address only when ssh never got a session there", () => {
+    for (const stderr of [
+      "ssh: connect to host 100.64.0.9 port 22: Operation timed out",
+      "ssh: Could not resolve hostname buzz.local: nodename nor servname provided",
+      "ssh: connect to host 192.0.2.9 port 22: Connection refused",
+      "Connection timed out during banner exchange",
+      "kex_exchange_identification: Connection closed by remote host",
+      "ssh: connect to host 10.0.0.2 port 22: No route to host",
+    ])
+      expect(sshFailure(stderr)).toBe("no_session");
+    // after the login: the command may have run
+    for (const stderr of [
+      "Connection to 100.64.0.9 closed by remote host.",
+      "client_loop: send disconnect: Broken pipe",
+    ])
+      expect(sshFailure(stderr)).toBe("other");
+    expect(sshFailure("Host key verification failed.")).toBe("host_key");
+    expect(sshFailure("martin@buzz: Permission denied (publickey).")).toBe("denied");
+  });
+
   test.skipIf(!Bun.which("ssh-keygen"))("a pairing seed becomes a key file ssh accepts", () => {
     const dir = mkdtempSync(join(tmpdir(), "hollr-key-"));
     try {
@@ -172,14 +216,87 @@ describe("ssh", () => {
   });
 });
 
+describe("a peer key (another machine's hollr): tools only", () => {
+  test("refused: what no tool sends – app-only commands and ops, the device sync", () => {
+    for (const command of ["shell", "term", "attach", "pairlink", "events", "live"] as const)
+      expect(peerRefuses(command)).toBe(true);
+    for (const op of ["merge", "invite", "take", "request", "withdraw"])
+      expect(peerRefuses("machines", { op })).toBe(true);
+    for (const op of ["set", "delete"]) expect(peerRefuses("secrets", { op })).toBe(true);
+    for (const op of ["setup", "export", "register", "activity", "unregister"])
+      expect(peerRefuses("push", { op })).toBe(true);
+    expect(peerRefuses("plugins", { op: "open", id: "x" })).toBe(true);
+    expect(peerRefuses("file", { path: "/x", offset: 0 })).toBe(true);
+  });
+
+  test("allowed: what tools send", () => {
+    expect(peerRefuses("hello")).toBe(false);
+    expect(peerRefuses("tree")).toBe(false);
+    expect(peerRefuses("machines", { op: "get" })).toBe(false);
+    expect(peerRefuses("plugins", { op: "list" })).toBe(false);
+    expect(peerRefuses("file", { path: "/x" })).toBe(false);
+    expect(peerRefuses("push", { op: "test" })).toBe(false);
+  });
+
+  test("hollr gate --peer refuses it, the plain gate does not; enrolled as a peer it runs gate --peer", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hollr-peer-"));
+    const env = {
+      ...Bun.env,
+      HOLLR_STATE_DIR: dir,
+      HOLLR_AUTHORIZED_KEYS: join(dir, "authorized_keys"),
+      HOLLR_GATE_PATH: "1",
+      HOME: dir,
+    };
+    const gate = async (args: string[], command: string, body?: unknown) => {
+      const proc = Bun.spawn([process.execPath, CLI, "gate", ...args], {
+        env: { ...env, SSH_ORIGINAL_COMMAND: command },
+        stdin: body === undefined ? "ignore" : new Blob([`${JSON.stringify(body)}\n`]),
+        stdout: "pipe",
+      });
+      return JSON.parse((await new Response(proc.stdout).text()).split("\n")[0] ?? "{}");
+    };
+    try {
+      expect(await gate(["--peer"], "pairlink")).toEqual({ error: "peer_refused" });
+      expect(await gate(["--peer"], "machines", { op: "merge", machines: [] })).toEqual({
+        error: "peer_refused",
+      });
+      // the body read for the check still reaches the command
+      expect(await gate(["--peer"], "machines", { op: "get" })).toMatchObject({ machines: [] });
+      expect(await gate([], "machines", { op: "request", fp: "X", install: "app" })).toMatchObject({
+        requests: [{ fp: "X", install: "app" }],
+      });
+
+      const saved = Bun.env.HOLLR_AUTHORIZED_KEYS;
+      Bun.env.HOLLR_AUTHORIZED_KEYS = env.HOLLR_AUTHORIZED_KEYS;
+      try {
+        const { publicLine } = newBootstrapKey();
+        const { id } = addBootstrap(newBootstrapKey().publicLine);
+        const device = enroll(id, publicLine, "hollr auf buzz", "peer");
+        const line = readFileSync(env.HOLLR_AUTHORIZED_KEYS, "utf8").trim();
+        expect(line).toMatch(/^restrict,command="[^"]* gate --peer" ssh-ed25519 /);
+        expect(line).not.toContain("port-forwarding");
+        expect(listDevices()).toMatchObject([{ id: device.id, kind: "peer" }]);
+      } finally {
+        if (saved === undefined) delete Bun.env.HOLLR_AUTHORIZED_KEYS;
+        else Bun.env.HOLLR_AUTHORIZED_KEYS = saved;
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+});
+
 /**
- * A machine list with this machine, buzz and workr in a temp state dir, and fake `ssh` / `ssh-keyscan` first on the
- * PATH: they log each call and answer from fake.json – `ssh` by "<address> <command>", "<address> *", "<command>" or
- * "*", `ssh-keyscan` by address or "*".
+ * A machine list with this machine, buzz and workr in a temp state dir; this machine's gate is the real one for the
+ * device list (`gate machines`) and an echo for the rest; fake `ssh` / `ssh-keyscan` first on the PATH: they log each
+ * call and answer from fake.json – `ssh` by "<address> <command>", "<address> *", "<command>" or "*", `ssh-keyscan`
+ * by address or "*".
  */
 describe("other machines", () => {
   let dir: string;
   let state: string;
+  let local: LocalGate;
+  let cli: string[];
   const saved: Record<string, string | undefined> = {};
   const own = newBootstrapKey().publicLine;
   const ownFp = fingerprintOfLine(own);
@@ -216,6 +333,7 @@ describe("other machines", () => {
   };
   const sshCalls = () => calls().filter((c) => c.mode === "ssh");
   const json = (v: unknown): Reply => ({ stdout: JSON.stringify(v) });
+  const linksFile = () => join(state, "remote", "links.json");
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "hollr-remote-"));
@@ -254,11 +372,31 @@ process.exit(r.code ?? 0);
         `#!/bin/sh\nexec "${process.execPath}" "${join(dir, "fake.ts")}" ${mode} "$@"\n`,
         { mode: 0o755 },
       );
+    // this machine's gate: the real one for the device list, an echo for everything else
+    writeFileSync(
+      join(dir, "gate.sh"),
+      `#!/bin/sh
+case "$SSH_ORIGINAL_COMMAND" in
+  machines) exec "${process.execPath}" "${CLI}" gate ;;
+  hello) echo '{"hollr":"0.70.0","host":"here"}' ;;
+  *) echo "{\\"local\\":\\"$SSH_ORIGINAL_COMMAND\\"}" ;;
+esac
+`,
+    );
+    cli = ["/bin/sh", join(dir, "gate.sh")];
+    local = (command, body, opts) => gateCall(cli, command, body, opts);
     writeFileSync(join(dir, "own.pub"), `${own} root@here\n`);
-    for (const k of ["HOLLR_STATE_DIR", "HOLLR_HOST_KEY", "PATH", "FAKE_SSH"])
+    for (const k of [
+      "HOLLR_STATE_DIR",
+      "HOLLR_HOST_KEY",
+      "HOLLR_AUTHORIZED_KEYS",
+      "PATH",
+      "FAKE_SSH",
+    ])
       saved[k] = Bun.env[k];
     Bun.env.HOLLR_STATE_DIR = state;
     Bun.env.HOLLR_HOST_KEY = join(dir, "own.pub");
+    Bun.env.HOLLR_AUTHORIZED_KEYS = join(dir, "authorized_keys");
     Bun.env.PATH = `${bin}:${saved.PATH ?? "/usr/bin:/bin"}`;
     Bun.env.FAKE_SSH = join(dir, "fake.json");
     // never the real ssh: these tests must not reach any machine
@@ -298,10 +436,17 @@ process.exit(r.code ?? 0);
       l: "buzz",
       ...extra,
     });
+  const enrolls = (device = "ab12cd34", host = "buzz") => ({
+    keyscan: { "*": buzzKey },
+    ssh: {
+      enroll: json({ ok: true, device, name: "hollr auf x", user: "martin" }),
+      hello: json({ hollr: "0.71.0", host }),
+    },
+  });
   const linkBuzz = () => {
     mkdirSync(join(state, "remote"), { recursive: true });
     writeFileSync(
-      join(state, "remote", "links.json"),
+      linksFile(),
       JSON.stringify({
         links: [
           {
@@ -317,42 +462,39 @@ process.exit(r.code ?? 0);
       }),
     );
   };
-  const abort = () => new AbortController().signal;
-  const run = async (name: string, args: Record<string, unknown>) => {
+  const run = async (name: string, args: Record<string, unknown>, readOnly = false) => {
     const def = TOOLS.find((t) => t.name === name);
     if (!def) throw new Error(`no tool ${name}`);
-    const gate = join(dir, "gate.sh");
-    writeFileSync(gate, `#!/bin/sh\necho "{\\"local\\":\\"$SSH_ORIGINAL_COMMAND\\"}"\n`);
     return runTool(def, def.input.parse(args), {
-      cli: ["/bin/sh", gate],
+      cli,
       via: "cli",
-      signal: abort(),
+      signal: new AbortController().signal,
+      readOnly,
     });
   };
+  const view = () => machinesView(local);
 
-  test("without a link: a request for the apps; their invite is taken and enrolled with the host key checked", async () => {
-    const asked = await linkMachine({ machine: "buzz" });
-    expect(asked).toMatchObject({ linked: false, waiting: true, machine: "buzz" });
+  test("without a link: the apps are asked; their invite is taken, enrolled as a peer, nothing left waiting", async () => {
+    const asked = await linkMachine({ machine: "buzz" }, { gate: local });
+    expect(asked).toMatchObject({ linked: false, requested: true, machine: "buzz" });
     expect(String(asked.next)).toContain("hollr pair --link");
     expect(loadMachines().requests).toMatchObject([
       { fp: buzzFp, install, name: `hollr auf ${hostname()}`.slice(0, 60) },
     ]);
-    const listed = await listMachines({ probe: false, localHello: async () => ({}) });
-    expect(listed.machines.find((m) => m.name === "buzz")).toMatchObject({
+    const before = await listMachines({ probe: false, gate: local });
+    expect(before.machines.find((m) => m.name === "buzz")).toMatchObject({
       linked: false,
-      waiting: true,
+      requested: true,
     });
 
-    // an app paired with buzz answers the request
+    // an app paired with buzz answers the request; listing it leaves it where it is
     machines({ op: "invite", fp: buzzFp, install, url: pairLink() });
-    fake({
-      keyscan: { "*": buzzKey },
-      ssh: {
-        enroll: json({ ok: true, device: "ab12cd34", name: "hollr auf x", user: "martin" }),
-        hello: json({ hollr: "0.71.0", host: "buzz" }),
-      },
-    });
-    const linked = await linkMachine({ machine: "buzz" });
+    const invited = await listMachines({ probe: false, gate: local });
+    expect(invited.machines.find((m) => m.name === "buzz")).toMatchObject({ invited: true });
+    expect(loadMachines().invites).toHaveLength(1);
+
+    fake(enrolls());
+    const linked = await linkMachine({ machine: "buzz" }, { gate: local });
     expect(linked).toMatchObject({
       linked: true,
       machine: "buzz",
@@ -360,28 +502,47 @@ process.exit(r.code ?? 0);
       address: "100.64.0.9",
       revoke: "auf buzz: hollr revoke ab12cd34",
     });
-    const [enroll, hello] = sshCalls();
-    expect(enroll?.argv.at(-1)).toBe("enroll");
-    expect(enroll?.argv.at(-2)).toBe("100.64.0.9");
-    // the link's one-time key, as a key file ssh reads – gone right after
-    expect(enroll?.key.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----")).toBe(true);
-    expect(enroll?.argv[enroll.argv.indexOf("-i") + 1]).toContain("boot-");
+    const [enrollCall] = sshCalls();
+    expect(enrollCall?.argv.at(-1)).toBe("enroll");
+    // the link's one-time key, as a key file ssh reads – gone right after; its connection never shared
+    expect(enrollCall?.key.startsWith("-----BEGIN OPENSSH PRIVATE KEY-----")).toBe(true);
+    expect(enrollCall?.argv).toContain("ControlPath=none");
     expect(readdirSync(join(state, "remote")).filter((f) => f.startsWith("boot-"))).toEqual([]);
-    // this hollr's own public key is what buzz pins
-    const ownPub = readFileSync(join(state, "remote", "id_ed25519.pub"), "utf8");
-    expect(JSON.parse(enroll?.stdin ?? "{}")).toEqual({
-      pub: ownPub.trim().split(" ").slice(0, 2).join(" "),
+    // this hollr's own public key, as a peer
+    expect(JSON.parse(enrollCall?.stdin ?? "{}")).toEqual({
+      pub: ownKey().publicLine,
       name: `hollr auf ${hostname()}`,
+      kind: "peer",
     });
-    expect(hello?.argv[hello.argv.indexOf("-i") + 1]).toBe(join(state, "remote", "id_ed25519"));
     expect(statSync(join(state, "remote")).mode & 0o777).toBe(0o700);
     expect(statSync(join(state, "remote", "id_ed25519")).mode & 0o777).toBe(0o600);
     expect(readFileSync(join(state, "remote", "known_hosts"), "utf8")).toBe(
       `hollr-${shortId(buzzFp)} ${buzzKey}\n`,
     );
     expect(loadLinks()).toMatchObject([{ fp: buzzFp, device: "ab12cd34", host: "buzz" }]);
+    expect(loadMachines()).toMatchObject({ requests: [], invites: [] });
+    expect(await linkMachine({ machine: "buzz" }, { gate: local })).toMatchObject({
+      linked: true,
+      already: true,
+    });
+  });
+
+  test("a link from hollr pair --link: linked at once, the open request goes; a later invite is dropped, never enrolled twice", async () => {
+    await linkMachine({ machine: "buzz" }, { gate: local });
+    fake(enrolls());
+    expect(await linkMachine({ machine: "buzz", link: pairLink() }, { gate: local })).toMatchObject(
+      { linked: true },
+    );
+    expect(loadMachines().requests).toEqual([]);
+
+    // the apps answer the old request anyway
+    machines({ op: "invite", fp: buzzFp, install, url: pairLink() });
+    await linkMachine({ machine: "workr" }, { gate: local });
+    expect(sshCalls().filter((c) => c.argv.at(-1) === "enroll")).toHaveLength(1);
     expect(loadMachines().invites).toEqual([]);
-    expect(await linkMachine({ machine: "buzz" })).toMatchObject({ linked: true, already: true });
+    expect(loadMachines().requests.map((r) => r.fp)).toEqual([
+      "SHA256:hE05LOlVrKerZYZxM8+2rX9uLxKcm4JXtsUHOsauPLM",
+    ]);
   });
 
   test("a host key other than the pairing's: never connects", async () => {
@@ -389,25 +550,42 @@ process.exit(r.code ?? 0);
       keyscan: { "*": newBootstrapKey().publicLine },
       ssh: { "*": json({ ok: true, device: "x" }) },
     });
-    const err = await failure(enrollLink(pairLink()));
-    expect(err).toBeInstanceOf(GateError);
+    const err = await failure(enrollLink(pairLink(), { view: await view() }));
     expect(err.message).toContain("anderer Host-Key");
     expect(sshCalls()).toEqual([]);
     expect(loadLinks()).toEqual([]);
-    // a link for another machine than the one named
-    expect((await failure(linkMachine({ machine: "workr", link: pairLink() }))).code).toBe(
-      "wrong_machine",
+    // a link of another machine than the one named
+    expect(
+      (await failure(linkMachine({ machine: "workr", link: pairLink() }, { gate: local }))).code,
+    ).toBe("wrong_machine");
+    expect((await failure(enrollLink(pairLink({ e: 1 }), { view: await view() }))).code).toBe(
+      "link_expired",
     );
-    expect((await failure(enrollLink(pairLink({ e: 1 })))).code).toBe("link_expired");
+  });
+
+  test("a new link of a machine with a new host key replaces the old link, its pin and stays the same machine", async () => {
+    fake(enrolls("old00001"));
+    await linkMachine({ machine: "buzz", link: pairLink() }, { gate: local });
+    const newKey = newBootstrapKey().publicLine;
+    const newFp = fingerprintOfLine(newKey);
+    fake({ ...enrolls("new00002"), keyscan: { "*": newKey } });
+    // the remedy the host_key_changed message names: just the link
+    await linkMachine({ link: pairLink({ fp: newFp }) }, { gate: local });
+    expect(loadLinks()).toMatchObject([{ fp: newFp, replaces: buzzFp, device: "new00002" }]);
+    expect(readFileSync(join(state, "remote", "known_hosts"), "utf8")).toBe(
+      `hollr-${shortId(newFp)} ${newKey}\n`,
+    );
+    const { machines: rows } = await listMachines({ probe: false, gate: local });
+    expect(rows.filter((r) => r.name === "buzz")).toMatchObject([{ linked: true }]);
+    fake({ ssh: { tree: json({ workspaces: [] }) } });
+    expect(await run("list_sessions", { machine: "buzz" })).toEqual({ workspaces: [] });
+    expect(sshCalls().at(-1)?.argv).toContain(`HostKeyAlias=hollr-${shortId(newFp)}`);
   });
 
   test("list_machines: this machine first, removed ones left out, probed in parallel", async () => {
     linkBuzz();
     fake({ ssh: { hello: json({ hollr: "0.71.0", host: "buzz" }) } });
-    const { machines: rows } = await listMachines({
-      probe: true,
-      localHello: async () => ({ hollr: "0.70.0" }),
-    });
+    const { machines: rows } = await listMachines({ probe: true, gate: local });
     expect(rows).toEqual([
       {
         name: "MacBook-Pro16",
@@ -449,11 +627,7 @@ process.exit(r.code ?? 0);
     expect(await run("read_screen", { pane: "w1:p2", machine: "buzz" })).toEqual({
       text: "on buzz",
     });
-    const [call] = sshCalls();
-    expect(call?.argv.at(-1)).toBe("screen w1:p2 40");
-    expect(call?.argv).toContain("StrictHostKeyChecking=yes");
-    expect(call?.argv).toContain(`UserKnownHostsFile=${join(state, "remote", "known_hosts")}`);
-
+    expect(sshCalls()[0]?.argv.at(-1)).toBe("screen w1:p2 40");
     // the tool's body goes over as it is – without `machine`
     await run("start_session", { kind: "shell", machine: "BUZ" });
     expect(JSON.parse(sshCalls()[1]?.stdin ?? "{}")).toEqual({ kind: "shell", focus: false });
@@ -462,14 +636,30 @@ process.exit(r.code ?? 0);
     expect(await run("read_screen", { pane: "w1:p2", machine: "macbook-pro16" })).toEqual({
       local: "screen w1:p2 40",
     });
-    expect(sshCalls().length).toBe(2);
+    expect(sshCalls()).toHaveLength(2);
     expect(
-      await run("read_screen", { pane: "w1:p2", machine: "nope" }).catch(toolErrorText),
+      toolErrorText(await failure(run("read_screen", { pane: "w1:p2", machine: "nope" }))),
     ).toContain("Kein Rechner „nope“");
   });
 
-  test("not linked yet: the apps are asked, the call says what happens next", async () => {
-    const err = await failure(run("list_sessions", { machine: "buzz" }));
+  test("reading never links: no request, no invite taken – the answer says how to link", async () => {
+    let err = await failure(run("list_sessions", { machine: "buzz" }));
+    expect(err.code).toBe("not_linked");
+    expect(err.message).toContain("hollr link_machine --machine buzz");
+    expect(loadMachines().requests).toEqual([]);
+
+    machines({ op: "invite", fp: buzzFp, install, url: pairLink() });
+    err = await failure(run("list_sessions", { machine: "buzz" }));
+    expect(err.message).toContain("Eine Einladung liegt bereit");
+    // a writing tool on a read-only server reads only, too
+    err = await failure(run("start_session", { kind: "shell", machine: "buzz" }, true));
+    expect(err.code).toBe("not_linked");
+    expect(loadMachines().invites).toHaveLength(1);
+    expect(sshCalls()).toEqual([]);
+  });
+
+  test("a writing call to a machine not linked yet: the apps are asked, the answer says what happens next", async () => {
+    const err = await failure(run("start_session", { kind: "shell", machine: "buzz" }));
     expect(err.code).toBe("not_linked");
     expect(err.message).toContain("Eine App, die mit buzz gekoppelt ist");
     expect(loadMachines().requests.map((r) => r.fp)).toEqual([buzzFp]);
@@ -479,13 +669,12 @@ process.exit(r.code ?? 0);
   test("an older hollr there: „zu alt“ with its version", async () => {
     linkBuzz();
     fake({ ssh: { jobs: json({ error: "not_allowed" }), hello: json({ hollr: "0.60.0" }) } });
-    const err = await failure(run("list_jobs", { machine: "buzz" }));
-    expect(toolErrorText(err)).toBe(
+    expect(toolErrorText(await failure(run("list_jobs", { machine: "buzz" })))).toBe(
       "hollr auf buzz ist zu alt (Version 0.60.0) für diesen Befehl – aktualisieren: hollr update_tool hollr --machine buzz",
     );
   });
 
-  test("an address that does not answer: the next one, remembered for the next call", async () => {
+  test("an address that never answered: the next one, kept for the run and written once", async () => {
     linkBuzz();
     fake({
       ssh: {
@@ -493,14 +682,59 @@ process.exit(r.code ?? 0);
           code: 255,
           stderr: "ssh: connect to host 100.64.0.9 port 22: Operation timed out",
         },
+        "192.0.2.9 *": json({ workspaces: [], jobs: [] }),
+      },
+    });
+    expect(await run("list_sessions", { machine: "buzz" })).toMatchObject({ workspaces: [] });
+    expect(sshCalls().map((c) => c.argv.at(-2))).toEqual(["100.64.0.9", "192.0.2.9"]);
+    expect(loadLinks()[0]?.address).toBe("192.0.2.9");
+    const written = statSync(linksFile()).ino;
+    // several gate calls in one run: the address that answered first, links.json untouched
+    await run("hollr_status", { machine: "buzz" });
+    expect(
+      sshCalls()
+        .slice(2)
+        .every((c) => c.argv.at(-2) === "192.0.2.9"),
+    ).toBe(true);
+    expect(statSync(linksFile()).ino).toBe(written);
+  });
+
+  test("ssh failing after the session may have started: no second try on another address", async () => {
+    linkBuzz();
+    fake({
+      ssh: {
+        "100.64.0.9 *": { code: 255, stderr: "Connection to 100.64.0.9 closed by remote host." },
+        "192.0.2.9 *": json({ pane: "w2:p1" }),
+      },
+    });
+    const err = await failure(run("send_prompt", { pane: "w1:p2", text: "hi", machine: "buzz" }));
+    expect(err.code).toBe("unreachable");
+    expect(sshCalls()).toHaveLength(1);
+  });
+
+  test("another host key at one address: the next one; at every address that answers: host_key_changed with the remedy", async () => {
+    linkBuzz();
+    fake({
+      ssh: {
+        "100.64.0.9 *": { code: 255, stderr: "Host key verification failed." },
         "192.0.2.9 tree": json({ workspaces: [] }),
       },
     });
     expect(await run("list_sessions", { machine: "buzz" })).toEqual({ workspaces: [] });
-    expect(sshCalls().map((c) => c.argv.at(-2))).toEqual(["100.64.0.9", "192.0.2.9"]);
-    expect(loadLinks()[0]?.address).toBe("192.0.2.9");
-    await run("list_sessions", { machine: "buzz" });
-    expect(sshCalls()[2]?.argv.at(-2)).toBe("192.0.2.9");
+    fake({
+      ssh: {
+        "100.64.0.9 *": { code: 255, stderr: "Host key verification failed." },
+        "192.0.2.9 *": {
+          code: 255,
+          stderr: "ssh: connect to host 192.0.2.9 port 22: Connection refused",
+        },
+      },
+    });
+    const err = await failure(run("list_sessions", { machine: "buzz" }));
+    expect(err.code).toBe("host_key_changed");
+    expect(err.message).toContain(
+      "auf buzz `hollr pair --link`, hier `hollr link_machine --link <Link>`",
+    );
   });
 
   test("a key revoked there: the link goes, the error says how to link again", async () => {
@@ -512,6 +746,36 @@ process.exit(r.code ?? 0);
     expect(err.code).toBe("not_linked");
     expect(err.message).toContain("hollr link_machine --machine buzz");
     expect(loadLinks()).toEqual([]);
-    expect(existsSync(join(state, "remote", "links.json"))).toBe(true);
   });
+
+  test("this hollr's key: made once, its public half read from the key itself", () => {
+    const first = ownKey();
+    expect(ownKey()).toEqual(first);
+    if (Bun.which("ssh-keygen", { PATH: "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin" })) {
+      const r = Bun.spawnSync(["ssh-keygen", "-y", "-f", first.file], {
+        env: { PATH: "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin" },
+      });
+      expect(r.stdout.toString().trim().split(" ").slice(0, 2).join(" ")).toBe(first.publicLine);
+    }
+  });
+
+  test("the shared connection's socket path stays short enough", () => {
+    const path = controlPath(`hollr-${shortId(buzzFp)}`, "martin", "100.64.0.9", 22);
+    expect(path).toBeDefined();
+    expect(Buffer.byteLength(path ?? "") + 17).toBeLessThan(100);
+    expect(statSync(join(path ?? "", "..")).mode & 0o077).toBe(0);
+  });
+
+  test("requests of several processes at once: none lost", async () => {
+    await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        local("machines", { op: "request", fp: `SHA256:m${i}`, install: `app${i}` }),
+      ),
+    );
+    expect(
+      loadMachines()
+        .requests.map((r) => r.fp)
+        .sort(),
+    ).toEqual(Array.from({ length: 8 }, (_, i) => `SHA256:m${i}`));
+  }, 15_000);
 });
