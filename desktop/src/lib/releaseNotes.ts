@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 134,
+    version: "0.71.0",
+    date: "09.12.2026",
+    items: [
+      { icon: "🖥️", text: "Agenten steuern alle deine Rechner: „hollr machines“ (MCP: list_machines) zeigt sie mit Kurz-ID, und jedes Werkzeug nimmt „--machine“ – Name oder Kurz-ID. Ein Rechner koppelt sich dafür beim anderen wie eine App, nur für Werkzeuge, und ist dort unter Geräte widerrufbar. Braucht Hollr 0.71.0 auf beiden Rechnern." },
+    ],
+  },
+  {
     build: 133,
     version: "0.70.0",
     date: "09.12.2026",
