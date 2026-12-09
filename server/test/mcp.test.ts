@@ -2,11 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { GATE_COMMANDS } from "../src/gatecommands";
 import type { Agent } from "../src/herdr";
 import { mcpConfigText } from "../src/mcp";
 import type { Grill } from "../src/grills";
 import {
   compactTimeline,
+  GATE_SURFACE,
   GateError,
   grillSummary,
   type ToolCtx,
@@ -781,6 +783,269 @@ describe("setup, checkout and upkeep tools", () => {
   });
 });
 
+describe("GATE_SURFACE", () => {
+  const names = TOOLS.map((t) => t.name);
+
+  test("decides every gate command; every tool it names exists and every tool is named", () => {
+    expect(Object.keys(GATE_SURFACE).sort()).toEqual([...GATE_COMMANDS].sort());
+    const named = new Set<string>();
+    const unknown: string[] = [];
+    const unreasoned: string[] = [];
+    for (const [command, reach] of Object.entries(GATE_SURFACE)) {
+      if ("appOnly" in reach) {
+        if (!reach.appOnly.trim()) unreasoned.push(command);
+        continue;
+      }
+      expect(reach.tools.length).toBeGreaterThan(0);
+      for (const tool of reach.tools) {
+        named.add(tool);
+        if (!names.includes(tool)) unknown.push(`${command}: ${tool}`);
+      }
+      for (const [op, why] of Object.entries(reach.appOnlyOps ?? {}))
+        if (!why.trim()) unreasoned.push(`${command} ${op}`);
+    }
+    expect(unknown).toEqual([]);
+    expect(unreasoned).toEqual([]);
+    expect(names.filter((n) => !named.has(n))).toEqual([]);
+  });
+
+  test("every tool is a CLI command of its own: snake_case with an underscore, once", () => {
+    for (const n of names) expect(n).toMatch(/^[a-z]+(_[a-z]+)+$/);
+    expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe("tools for what the apps show", () => {
+  const input = (name: string) => {
+    const def = TOOLS.find((t) => t.name === name);
+    if (!def) throw new Error(`no tool ${name}`);
+    return def.input;
+  };
+
+  const cases: {
+    name: string;
+    args?: Record<string, unknown>;
+    command: string;
+    body?: unknown;
+    readOnly: boolean;
+    destructive?: boolean;
+  }[] = [
+    { name: "list_agent_kinds", command: "kinds", readOnly: true },
+    {
+      name: "session_links",
+      args: { pane: "w1:p2" },
+      command: "links",
+      body: { pane: "w1:p2" },
+      readOnly: true,
+    },
+    {
+      name: "read_session_job",
+      args: { pane: "w1:p2", id: "bg-3" },
+      command: "job w1:p2 bg-3",
+      readOnly: true,
+    },
+    {
+      name: "upload_file",
+      args: { name: "shot.png", data: "aGk=" },
+      command: "upload",
+      body: { name: "shot.png", data: "aGk=" },
+      readOnly: false,
+    },
+    { name: "get_shared_state", command: "shared", body: { op: "get" }, readOnly: true },
+    {
+      name: "hide_space",
+      args: { ws: "w3" },
+      command: "space",
+      body: { op: "hide", ws: "w3" },
+      readOnly: false,
+    },
+    {
+      name: "hide_space",
+      args: { ws: "w3", hidden: false },
+      command: "space",
+      body: { op: "unhide", ws: "w3" },
+      readOnly: false,
+    },
+    {
+      name: "list_dirs",
+      args: { path: "~/projects" },
+      command: "dirs",
+      body: { path: "~/projects" },
+      readOnly: true,
+    },
+    {
+      name: "git_graph",
+      args: { ws: "w3" },
+      command: "fs",
+      body: { op: "graph", ws: "w3", limit: 150, remotes: false },
+      readOnly: true,
+    },
+    {
+      name: "github_setup_git",
+      command: "secrets",
+      body: { op: "setup-git" },
+      readOnly: false,
+    },
+    { name: "list_plugins", command: "plugins", body: { op: "list" }, readOnly: true },
+    { name: "plugin_updates", command: "plugins", body: { op: "updates" }, readOnly: true },
+    {
+      name: "update_plugin",
+      args: { id: "sandcastle" },
+      command: "plugins",
+      body: { op: "update", id: "sandcastle" },
+      readOnly: false,
+    },
+    {
+      name: "plugin_api",
+      args: { id: "sandcastle", path: "/api/issues?slug=acme%2Fshop" },
+      command: "plugins",
+      body: { op: "api", id: "sandcastle", path: "/api/issues?slug=acme%2Fshop" },
+      readOnly: true,
+    },
+    {
+      name: "worktree_check",
+      args: { path: "/home/u/wt/shop-1" },
+      command: "worktrees",
+      body: { op: "check", path: "/home/u/wt/shop-1" },
+      readOnly: true,
+    },
+    {
+      name: "run_mole",
+      args: { id: "mole-purge", paths: ["~/projects/shop/node_modules"] },
+      command: "caches",
+      body: { op: "mole", id: "mole-purge", paths: ["~/projects/shop/node_modules"] },
+      readOnly: false,
+      destructive: true,
+    },
+    {
+      name: "show_stash",
+      args: { repo: "/home/u/shop", sha: "0123abcd" },
+      command: "gitclean",
+      body: { op: "stash", repo: "/home/u/shop", name: "0123abcd" },
+      readOnly: true,
+    },
+    {
+      name: "fork_session",
+      args: { pane: "w1:p2", replace: "w1:p5" },
+      command: "fork w1:p2",
+      body: { label: undefined, replace: "w1:p5" },
+      readOnly: false,
+    },
+  ];
+
+  test.each(cases)("$name → $command", async (c) => {
+    const { def, calls } = await call(c.name, c.args ?? {});
+    expect(def.readOnly).toBe(c.readOnly);
+    expect(def.destructive === true).toBe(c.destructive === true);
+    expect(calls).toEqual([{ command: c.command, body: c.body, opts: undefined }]);
+  });
+
+  test("set_shared_state: one change, a map entry by its id, a list whole, null removes", async () => {
+    const title = await call("set_shared_state", {
+      key: "chatTitles",
+      entry: "chat-1",
+      value: "Release",
+    });
+    expect(title.def.readOnly).toBe(false);
+    expect(title.calls[0]).toMatchObject({
+      command: "shared",
+      body: { op: "patch", changes: [{ path: ["chatTitles", "chat-1"], value: "Release" }] },
+    });
+    const pins = await call("set_shared_state", { key: "chatPins", value: ["chat-2", "chat-1"] });
+    expect(pins.calls[0]?.body).toEqual({
+      op: "patch",
+      changes: [{ path: ["chatPins"], value: ["chat-2", "chat-1"] }],
+    });
+    const unread = await call("set_shared_state", { key: "unread", entry: "w1:p2", value: null });
+    expect(unread.calls[0]?.body).toEqual({
+      op: "patch",
+      changes: [{ path: ["unread", "w1:p2"], value: null }],
+    });
+    // only the shared state's own entries, and values it can hold
+    expect(() => input("set_shared_state").parse({ key: "hidden", value: ["w1"] })).toThrow();
+    expect(() =>
+      input("set_shared_state").parse({ key: "unread", entry: "w1:p2", value: false }),
+    ).toThrow();
+    expect(() =>
+      input("set_shared_state").parse({ key: "chatTitles", entry: "c", value: { a: 1 } }),
+    ).toThrow();
+    expect(() => input("set_shared_state").parse({ key: "chatPins" })).toThrow();
+  });
+
+  test("integrations_status: field by field – a token in the gate's reply is never passed on", async () => {
+    const { def, calls, result } = await call(
+      "integrations_status",
+      {},
+      {
+        jira: {
+          site: "https://acme.atlassian.net",
+          email: "m@acme.de",
+          account: "Martin",
+          updatedAt: "2026-12-01T10:00:00.000Z",
+          token: "jira-secret-token",
+        },
+        github: {
+          account: "martin",
+          scopes: "repo",
+          expiresAt: null,
+          updatedAt: "2026-12-01T10:00:00.000Z",
+          gh: "ok",
+          token: "ghp_secret",
+        },
+      },
+    );
+    expect(def.readOnly).toBe(true);
+    expect(calls).toEqual([{ command: "secrets", body: { op: "status" }, opts: undefined }]);
+    expect(result).toEqual({
+      jira: {
+        site: "https://acme.atlassian.net",
+        email: "m@acme.de",
+        account: "Martin",
+        updatedAt: "2026-12-01T10:00:00.000Z",
+      },
+      github: {
+        account: "martin",
+        scopes: "repo",
+        expiresAt: null,
+        updatedAt: "2026-12-01T10:00:00.000Z",
+        gh: "ok",
+      },
+    });
+    const text = JSON.stringify(result);
+    expect(text).not.toContain("jira-secret-token");
+    expect(text).not.toContain("ghp_secret");
+    // nothing stored: null each
+    const none = await call("integrations_status", {}, { jira: null, github: null });
+    expect(none.result).toEqual({ jira: null, github: null });
+  });
+
+  test("read_session lists the session's running background jobs for read_session_job", () => {
+    const job = { id: "bg-3", type: "bash", label: "bun test", startedAt: 1 };
+    expect(compactTimeline("w1:p2", { items: [], jobs: [job] }).jobs).toEqual([job]);
+    expect("jobs" in compactTimeline("w1:p2", { items: [], jobs: [] })).toBe(false);
+  });
+
+  test("refuses what the gate must not get", () => {
+    // job ids are words: nothing that could reach the gate's command line as more
+    expect(() => input("read_session_job").parse({ pane: "w1:p2", id: "a b" })).toThrow();
+    expect(() => input("read_session_job").parse({ pane: "w1:p2", id: "x;rm" })).toThrow();
+    expect(() => input("session_links").parse({ pane: "w1" })).toThrow();
+    expect(() => input("upload_file").parse({ name: "x", data: "" })).toThrow();
+    expect(() =>
+      input("upload_file").parse({ name: "x", data: "a".repeat(28 * 1024 * 1024) }),
+    ).toThrow();
+    expect(() => input("git_graph").parse({ ws: "w3", limit: 401 })).toThrow();
+    // a plugin's API only, GET paths under /api/
+    for (const path of ["/etc/passwd", "api/issues", "/api/a b", "/api/x#y", "/api\\..\\x"])
+      expect(() => input("plugin_api").parse({ id: "sandcastle", path })).toThrow();
+    expect(() => input("update_plugin").parse({ id: "../x" })).toThrow();
+    expect(() => input("worktree_check").parse({ path: "wt/shop-1" })).toThrow();
+    expect(() => input("run_mole").parse({ id: "rm-rf" })).toThrow();
+    expect(() => input("show_stash").parse({ repo: "/home/u/shop", sha: "stash@{0}" })).toThrow();
+    expect(() => input("fork_session").parse({ pane: "w1:p2", replace: "--all" })).toThrow();
+  });
+});
+
 describe("mcpConfigText", () => {
   test("local and ssh entries with the binary's absolute path", () => {
     const text = mcpConfigText({
@@ -921,6 +1186,19 @@ describe("hollr mcp", () => {
       "branch_checkouts",
       "upkeep_state",
       "upkeep_preview",
+      "list_agent_kinds",
+      "session_links",
+      "read_session_job",
+      "get_shared_state",
+      "list_dirs",
+      "git_graph",
+      // status only, shaped field by field: never a token
+      "integrations_status",
+      "list_plugins",
+      "plugin_updates",
+      "plugin_api",
+      "worktree_check",
+      "show_stash",
     ])
       expect(names).toContain(n);
     for (const n of [
@@ -936,6 +1214,12 @@ describe("hollr mcp", () => {
       "sandcastle_queue_set",
       "retry_job",
       "dismiss_job",
+      "upload_file",
+      "set_shared_state",
+      "hide_space",
+      "github_setup_git",
+      "update_plugin",
+      "run_mole",
     ])
       expect(names).not.toContain(n);
   }, 20_000);

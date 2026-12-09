@@ -72,6 +72,8 @@ const SHAPE: Record<keyof SharedState, "number" | "true" | "ids" | "list" | "tex
   chatPins: "list",
   chatTitles: "text",
 };
+/** the top-level entries a `patch` change may name (mcptools.ts checks set_shared_state against them) */
+export const SHARED_KEYS = Object.keys(SHAPE) as [keyof SharedState, ...(keyof SharedState)[]];
 const MAX_IDS = 500;
 
 const file = (name: string) => join(stateDir(), name);
