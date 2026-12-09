@@ -9,6 +9,8 @@
  *   hollr doctor                                            check the server setup
  *   hollr mcp [--read-only]                                 MCP server (stdio) for other tools
  *   hollr mcp config [--read-only]                          client entries (Claude Code, Cursor …)
+ *   hollr tools [group] [--json]                            what an agent can do from outside (the MCP catalog)
+ *   hollr <tool> [value …] [--option value …]               runs one of those tools (toolcli.ts)
  *   hollr version
  *
  * Called by sshd for paired phones (forced command):
@@ -52,6 +54,7 @@ import { linksForCwd, paneCwd } from "./links";
 import { LOG_FILE, log } from "./log";
 import { listModels, switchCommand } from "./models";
 import { type SettingsRequest, settings } from "./settings";
+import { findTool, type ToolCliIo, toolCommand, toolsCommand } from "./toolcli";
 import {
   addressesFor,
   IPHONE_TAILSCALE_HINT,
@@ -183,6 +186,19 @@ function hollrCli(): string[] {
   return Bun.argv[1]?.startsWith("/$bunfs/")
     ? [process.execPath]
     : [process.execPath, Bun.argv[1] ?? ""];
+}
+
+/** Output and input of `hollr tools` / `hollr <tool>` (toolcli.ts): stdout through the queue that is flushed
+ *  before the process exits, like every JSON reply here. */
+function toolIo(): ToolCliIo {
+  return {
+    cli: hollrCli(),
+    out: (text) => {
+      pendingOutput = pendingOutput.then(() => Bun.write(Bun.stdout, `${text}\n`));
+    },
+    err: (text) => console.error(text),
+    read: (source) => readFileSync(source === "stdin" ? "/dev/stdin" : source.file, "utf8"),
+  };
 }
 
 /** `hollr session new …`: a new herdr workspace with an agent, optionally sent a first prompt. */
@@ -1525,7 +1541,16 @@ async function main(argv: string[]): Promise<number> {
     case "--version":
       console.log(VERSION);
       return 0;
-    default:
+    case "tools":
+      return toolsCommand(args, toolIo());
+    default: {
+      // every tool of `hollr mcp` is a command of the same name (toolcli.ts)
+      const tool = findTool(cmd);
+      if (tool) {
+        // like `hollr mcp`: over ssh the PATH is minimal; the gate children inherit this one
+        process.env.PATH = installerPath() ?? process.env.PATH;
+        return toolCommand(tool, args, toolIo());
+      }
       console.log(`hollr ${VERSION}
 
   hollr pair [--name LABEL] [--host ADDR] [--port N] [--link]   iPhone koppeln (QR-Code)
@@ -1540,8 +1565,11 @@ async function main(argv: string[]): Promise<number> {
   hollr session new --kind K --cwd D --label L [--prompt T]     neue Agent-Sitzung in herdr
   hollr mcp [--read-only]                                       MCP-Server (stdio) für andere Tools
   hollr mcp config [--read-only]                                Einträge für Claude Code, Cursor …
+  hollr tools [gruppe] [--json]                                 was Agenten von außen sehen und tun können
+  hollr <werkzeug> [wert …] [--option wert …]                   ein Werkzeug ausführen, dieselben wie über MCP (--help)
   hollr recto [pfad|link] · link · bild · check · fenster       Recto öffnen, Links schreiben (hollr recto help)`);
       return cmd === "help" || cmd === "--help" ? 0 : 2;
+    }
   }
 }
 
