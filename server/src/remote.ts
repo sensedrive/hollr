@@ -1129,7 +1129,11 @@ export async function linkMachine(
       "machine (Name oder Kennung aus list_machines) oder link (von hollr pair --link) angeben.",
     );
   const have = linkOf(target, links);
-  if (have) return done(have, true);
+  if (have) {
+    // a request left from before the link (an older hollr kept it) goes too
+    if (view.requested.includes(target.fp)) await withdraw(o.gate, target.fp);
+    return done(have, true);
+  }
   const taken = linkOf(target, await takeInvites(o.gate, view, o.signal));
   if (taken) return done(taken);
   await requestLink(o.gate, target.fp);

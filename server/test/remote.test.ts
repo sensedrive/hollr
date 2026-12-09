@@ -545,6 +545,15 @@ esac
     ]);
   });
 
+  test("a request an older hollr left after linking goes with the next link_machine", async () => {
+    linkBuzz();
+    machines({ op: "request", fp: buzzFp, install, name: "hollr auf x" });
+    expect(await linkMachine({ machine: "buzz" }, { gate: local })).toMatchObject({
+      already: true,
+    });
+    expect(loadMachines().requests).toEqual([]);
+  });
+
   test("a host key other than the pairing's: never connects", async () => {
     fake({
       keyscan: { "*": newBootstrapKey().publicLine },
