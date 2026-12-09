@@ -159,6 +159,24 @@ tool update is retried by starting it again.
   to the lul-workr bundle as a pull request, pull, sandbox image). `setup_files_read` returns file contents with env
   secrets, so it is not a reading tool: `--read-only` never offers it.
 
+**CLI.** Every tool above is also a command of the same name, run the same way – for agents and scripts without an MCP client,
+on the machine or as `ssh user@host hollr <tool> …`:
+
+```bash
+hollr tools                      # the catalog, grouped (hollr tools sandcastle · hollr tools --json with every schema)
+hollr grill_start --help         # usage and parameters, from the tool's schema
+hollr hollr_status               # JSON on stdout
+hollr read_session w1:p2 --limit 20
+hollr grill_start acme/shop --key SHOP-50 --mode auto --model null
+hollr sandcastle_queue_add acme/shop 41 42
+hollr set_settings --json '{"models":{"grill":{"model":"claude-opus-5-5","level":"high"}}}'
+```
+
+Values without an option fill the required parameters in the order `--help` shows; options are `--name value`, a boolean
+`--name` / `--no-name`, a list by repeating the option (numbers also `3,5,8`), nested values as JSON, and `--json '{…}'`,
+`--json @file` or `--json -` for the whole arguments object. Dashes work in names (`hollr grill-start`). Exit code 0 with the
+result as JSON; 1 with the reason on stderr when the tool or the gate refuses; 2 for a wrong command line.
+
 ## Apps
 
 | | |
