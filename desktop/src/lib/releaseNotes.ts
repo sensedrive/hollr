@@ -12,6 +12,15 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 133,
+    version: "0.70.0",
+    date: "09.12.2026",
+    items: [
+      { icon: "🤖", text: "Modelle je Rechner: Unter Einstellungen › Modelle legst du fest, mit welchem omp-Modell und welcher Thinking-Stufe Hollr Grills, Auto-Grills, JIRA-Tickets und Sandcastle-Läufe startet. Das Sandcastle-Board zeigt die Vorgabe und lässt sie für einen Start ändern. Braucht Hollr 0.70.0 auf dem Rechner." },
+      { icon: "🧰", text: "Agenten steuern Hollr von außen: Jedes MCP-Werkzeug ist auch ein Befehl – „hollr tools“ listet sie, „hollr <werkzeug> --help“ zeigt die Parameter. Neu sind unter anderem „hollr_status“ für alles auf einen Blick, Hintergrundjobs, Spuren, Einrichtung und Pflege, Plugins und der Status der Zugänge (ohne Tokens). Braucht Hollr 0.70.0 auf dem Rechner." },
+    ],
+  },
+  {
     build: 132,
     version: "0.69.1",
     date: "08.12.2026",

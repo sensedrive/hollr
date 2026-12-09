@@ -17189,6 +17189,26 @@
         }
       }
     },
+    "Modelle je Rechner: Unter Mehr › Modelle legst du fest, mit welchem omp-Modell und welcher Thinking-Stufe Hollr Grills, Auto-Grills, JIRA-Tickets und Sandcastle-Läufe startet. Das Sandcastle-Board zeigt die Vorgabe und lässt sie für einen Start ändern. Braucht Hollr 0.70.0 auf dem Server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Models per machine: under More › Models you choose which omp model and thinking level Hollr starts grills, auto-grills, JIRA tickets and Sandcastle runs with. The Sandcastle board shows the default and lets you change it for one start. Needs Hollr 0.70.0 on the server."
+          }
+        }
+      }
+    },
+    "Agenten steuern Hollr von außen: Jedes MCP-Werkzeug ist auch ein Befehl – „hollr tools“ listet sie. Neu sind unter anderem „hollr_status“ für alles auf einen Blick, Hintergrundjobs, Spuren, Einrichtung und Pflege, Plugins und der Status der Zugänge (ohne Tokens). Braucht Hollr 0.70.0 auf dem Server.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agents steer Hollr from outside: every MCP tool is also a command – “hollr tools” lists them. New among others: “hollr_status” for everything at a glance, background jobs, tracks, setup and upkeep, plugins and the status of the accesses (without tokens). Needs Hollr 0.70.0 on the server."
+          }
+        }
+      }
+    },
     "Videos und Audio spielen direkt in der Dateivorschau. Was Hollr nicht selbst zeigen kann, öffnet es mit dem System – am Mac mit dem passenden Programm, auf dem iPhone über „Öffnen in …“. Braucht Hollr 0.68.5 auf dem Server.": {
       "localizations": {
         "en": {

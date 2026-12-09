@@ -10,6 +10,10 @@ struct ReleaseNote: Identifiable {
 
 enum ReleaseNotes {
     static let all: [ReleaseNote] = [
+        ReleaseNote(build: 101, date: "09.12.2026", items: [
+            ("cpu", String(localized: "Modelle je Rechner: Unter Mehr › Modelle legst du fest, mit welchem omp-Modell und welcher Thinking-Stufe Hollr Grills, Auto-Grills, JIRA-Tickets und Sandcastle-Läufe startet. Das Sandcastle-Board zeigt die Vorgabe und lässt sie für einen Start ändern. Braucht Hollr 0.70.0 auf dem Server.")),
+            ("terminal.fill", String(localized: "Agenten steuern Hollr von außen: Jedes MCP-Werkzeug ist auch ein Befehl – „hollr tools“ listet sie. Neu sind unter anderem „hollr_status“ für alles auf einen Blick, Hintergrundjobs, Spuren, Einrichtung und Pflege, Plugins und der Status der Zugänge (ohne Tokens). Braucht Hollr 0.70.0 auf dem Server.")),
+        ]),
         ReleaseNote(build: 95, date: "07.12.2026", items: [
             ("play.rectangle.fill", String(localized: "Videos und Audio spielen direkt in der Dateivorschau. Was Hollr nicht selbst zeigen kann, öffnet es mit dem System – am Mac mit dem passenden Programm, auf dem iPhone über „Öffnen in …“. Braucht Hollr 0.68.5 auf dem Server.")),
             ("flame.fill", String(localized: "Läufe & Grills: Ein fertiger Grill steht nicht mehr unter „läuft“, ein abgebrochener heißt „abgebrochen“, und ein Grill für mehrere Tickets zeigt alle davon.")),
