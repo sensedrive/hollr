@@ -5,12 +5,15 @@
  */
 const LONE = /\\ud[89a-f][0-9a-f]{2}/i;
 
-export function wireJson(data: unknown): string {
-  const text = JSON.stringify(data);
+/** `indent`: for output a person reads (the CLI); the apps get one line. */
+export function wireJson(data: unknown, indent?: number): string {
+  const text = JSON.stringify(data, null, indent);
   // the usual case: nothing to repair, no second pass
   if (!LONE.test(text)) return text;
-  return JSON.stringify(data, (_key, value) =>
-    typeof value === "string" ? value.toWellFormed() : value,
+  return JSON.stringify(
+    data,
+    (_key, value) => (typeof value === "string" ? value.toWellFormed() : value),
+    indent,
   );
 }
 

@@ -2,7 +2,7 @@
  * The tools `hollr mcp` offers (mcp.ts): each one a `hollr gate` command – the same path, checks, log and error codes
  * the apps use. Only `read_session` (shortens the timeline), `wait_session` (polls herdr), `hollr_status` (several
  * gate commands, cut down to what is going on) and `integrations_status` (names each field it passes on, so no token
- * could slip through) add logic of their own. GATE_SURFACE says for every gate command which tools reach it.
+ * could slip through) add logic of their own. GATE_SURFACE says for every gate command which tools cover it.
  */
 import { z } from "zod";
 import { MOLE_JOBS } from "./caches";
@@ -1864,7 +1864,7 @@ export const TOOLS: ToolDef[] = [
     run: (a, ctx) => ctx.gate("gitclean", { op: a.names?.length ? "bulk" : "delete", ...a }),
   }),
   tool({
-    name: "show_stash",
+    name: "read_stash",
     group: "cleanup",
     title: "Show stash",
     description:
@@ -1883,8 +1883,9 @@ export const TOOLS: ToolDef[] = [
 
 // ---- the gate's surface ----
 
-/** One gate command as outside agents reach it: through tools, or not at all because it is the apps' transport. */
-export type GateReach =
+/** What covers one gate command for outside agents: tools (they need not send this very command – `history` is
+ *  covered by read_session, which reads the same session file), or nothing, with the reason. */
+export type GateCover =
   | {
       tools: string[];
       /** ops of the command deliberately without a tool, each with its reason */
@@ -1894,12 +1895,14 @@ export type GateReach =
 
 /**
  * For every `hollr gate` command, the tools that give an outside agent (`hollr mcp`, `hollr <tool>`) what it gives
- * the apps. The rule: what a person can see or do in the apps gets a tool. Only transport stays app-only – byte and
- * event streams (terminal, live feed, voice), the pairing handshake and device sync, push device tokens, app
- * diagnostics –, and no tool takes or returns a credential. A command added to GATE_COMMANDS does not compile until
- * it is decided here; the tests check that every tool named here exists and every tool is named.
+ * the apps. The rule: what a person can see or do in the apps gets a tool. App-only stays what is transport (byte and
+ * event streams – terminal, live feed, voice –, the pairing handshake and device sync, push device tokens, app
+ * diagnostics), a view on the device itself (reveal in Finder, read aloud), or an access Hollr stores: no tool takes
+ * or returns a JIRA or GitHub token, a pairing secret or a plugin's page token, and a tool that carries a project's
+ * env files (setup_files_read / _write) is never a reading tool. A command added to GATE_COMMANDS does not compile
+ * until it is decided here; ops are not typed – a new op of a command is checked by hand against `appOnlyOps`.
  */
-export const GATE_SURFACE: Record<GateCommand, GateReach> = {
+export const GATE_SURFACE: Record<GateCommand, GateCover> = {
   hello: {
     appOnly:
       "the apps' connection handshake: host and the LAN / Tailscale addresses they connect over (server_info has the version)",
@@ -2089,7 +2092,7 @@ export const GATE_SURFACE: Record<GateCommand, GateReach> = {
     appOnlyOps: { work: "the job worker's own entry" },
   },
   gitclean: {
-    tools: ["cleanup_scan", "git_cleanup", "show_stash", "retry_job", "dismiss_job"],
+    tools: ["cleanup_scan", "git_cleanup", "read_stash", "retry_job", "dismiss_job"],
     appOnlyOps: {
       refresh: "the detached scan's own entry",
       work: "the job worker's own entry",

@@ -29,7 +29,7 @@ import { runDoctor } from "./doctor";
 import { jobDetail } from "./jobs";
 import { listSkills } from "./skills";
 import { cut, wireJson } from "./wire";
-import type { GateCommand } from "./gatecommands";
+import { isGateCommand } from "./gatecommands";
 import { mcpConfigText, runMcp } from "./mcp";
 import { miniLines } from "./minimap";
 import { runEvents } from "./events";
@@ -155,11 +155,13 @@ const PANE_RE = /^[\w-]+:[\w-]+$/;
 
 let pendingOutput: Promise<unknown> = Promise.resolve();
 
-/** Queues a JSON line; flushed completely before the process exits (pipes would truncate otherwise). */
-function json(data: unknown) {
-  const text = `${wireJson(data)}\n`;
+/** Queues text for stdout; flushed completely before the process exits (pipes would truncate otherwise). */
+function write(text: string) {
   pendingOutput = pendingOutput.then(() => Bun.write(Bun.stdout, text));
 }
+
+/** Queues a JSON line. */
+const json = (data: unknown) => write(`${wireJson(data)}\n`);
 
 /** Reads the first line from stdin (clients cannot always send EOF on an SSH channel). */
 async function readStdinLine(limit = 64 * 1024): Promise<string> {
@@ -188,14 +190,11 @@ function hollrCli(): string[] {
     : [process.execPath, Bun.argv[1] ?? ""];
 }
 
-/** Output and input of `hollr tools` / `hollr <tool>` (toolcli.ts): stdout through the queue that is flushed
- *  before the process exits, like every JSON reply here. */
+/** Output and input of `hollr tools` / `hollr <tool>` (toolcli.ts). */
 function toolIo(): ToolCliIo {
   return {
     cli: hollrCli(),
-    out: (text) => {
-      pendingOutput = pendingOutput.then(() => Bun.write(Bun.stdout, `${text}\n`));
-    },
+    out: (text) => write(`${text}\n`),
     err: (text) => console.error(text),
     read: (source) => readFileSync(source === "stdin" ? "/dev/stdin" : source.file, "utf8"),
   };
@@ -387,9 +386,16 @@ async function gate(): Promise<number> {
   } catch (err) {
     log("gate", `key upgrade failed: ${err}`);
   }
-  // typed with the gate's command list: a case that is not in GATE_COMMANDS does not compile (gatecommands.ts)
-  const command = cmd as GateCommand;
-  switch (command) {
+  // the switch is typed with the gate's command list: a case that is not in GATE_COMMANDS does not compile, and
+  // neither does a listed command without a case (gatecommands.ts)
+  if (!isGateCommand(cmd)) {
+    json({
+      error: "not_allowed",
+      hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | brain | plugins | links | secrets | settings | sandcastle | shared | machines | pairlink",
+    });
+    return 2;
+  }
+  switch (cmd) {
     case "hello": {
       // the app shows how it is connected and can switch between LAN and Tailscale
       const ts = tailscaleInfo();
@@ -1199,13 +1205,7 @@ async function gate(): Promise<number> {
       return 0;
     }
     default:
-      // … and neither does a listed command without a case
-      command satisfies never;
-      json({
-        error: "not_allowed",
-        hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | brain | plugins | links | secrets | settings | sandcastle | shared | machines | pairlink",
-      });
-      return 2;
+      return cmd satisfies never;
   }
 }
 

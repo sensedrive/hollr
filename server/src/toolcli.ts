@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { runTool, toolErrorText } from "./mcp";
 import { type ToolDef, TOOLS } from "./mcptools";
+import { wireJson } from "./wire";
 
 /** how a parameter is written on the command line; `json`: anything nested, given as JSON text */
 type Kind = "string" | "number" | "boolean" | "strings" | "numbers" | "json";
@@ -33,8 +34,8 @@ interface JsonSchema {
   required?: string[];
 }
 
-/** A wrong command line; German, shown with the tool's usage. */
-export class UsageError extends Error {}
+/** A wrong command line; shown with the tool's usage. English like the catalog: this is the agents' surface. */
+class UsageError extends Error {}
 
 export interface ToolCliIo {
   /** argv that runs this hollr again (for the gate children) */
@@ -83,7 +84,7 @@ function fromJson(text: string, what: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    throw new UsageError(`${what}: kein gültiges JSON.`);
+    throw new UsageError(`${what}: not valid JSON.`);
   }
 }
 
@@ -93,7 +94,7 @@ function typed(p: Param, text: string): unknown {
   const number = (t: string) => {
     const n = Number(t);
     if (t.trim() === "" || !Number.isFinite(n))
-      throw new UsageError(`--${p.name}: „${t}“ ist keine Zahl.`);
+      throw new UsageError(`--${p.name}: "${t}" is not a number.`);
     return n;
   };
   switch (p.kind) {
@@ -102,8 +103,7 @@ function typed(p: Param, text: string): unknown {
     case "number":
       return number(text);
     case "boolean":
-      if (text !== "true" && text !== "false")
-        throw new UsageError(`--${p.name}: true oder false.`);
+      if (text !== "true" && text !== "false") throw new UsageError(`--${p.name}: true or false.`);
       return text === "true";
     case "strings":
       // text may hold commas (a path, a key name): several values repeat the flag or come as a JSON list
@@ -153,16 +153,17 @@ export function parseArgs(
     const inline = eq === -1 ? undefined : arg.slice(eq + 1);
     if (name === "json") {
       const source = inline ?? argv[++i];
-      if (source === undefined) throw new UsageError("--json braucht '{…}', @datei oder -.");
-      const text =
-        source === "-"
-          ? read("stdin")
-          : source.startsWith("@")
-            ? read({ file: source.slice(1) })
-            : source;
+      if (source === undefined) throw new UsageError("--json needs '{…}', @file or -.");
+      let text = source;
+      if (source === "-" || source.startsWith("@"))
+        try {
+          text = read(source === "-" ? "stdin" : { file: source.slice(1) });
+        } catch {
+          throw new UsageError(`--json ${source}: cannot be read.`);
+        }
       const value = fromJson(text, "--json");
       if (!value || typeof value !== "object" || Array.isArray(value))
-        throw new UsageError("--json: ein Objekt mit den Argumenten ist nötig.");
+        throw new UsageError("--json: an object with the arguments is needed.");
       whole = value as Record<string, unknown>;
       continue;
     }
@@ -170,7 +171,7 @@ export function parseArgs(
     if (!p) {
       const negated = name.startsWith("no-") ? byFlag.get(flagKey(name.slice(3))) : undefined;
       if (negated?.kind !== "boolean" || inline !== undefined)
-        throw new UsageError(`Unbekannte Option --${name}.`);
+        throw new UsageError(`Unknown option --${name}.`);
       args[negated.name] = false;
       continue;
     }
@@ -179,7 +180,7 @@ export function parseArgs(
       continue;
     }
     const text = inline ?? argv[++i];
-    if (text === undefined) throw new UsageError(`--${name} braucht einen Wert.`);
+    if (text === undefined) throw new UsageError(`--${name} needs a value.`);
     put(p, text);
   }
   const open = params.filter((p) => p.required && !(p.name in args) && !(p.name in whole));
@@ -187,7 +188,7 @@ export function parseArgs(
     const p = open[Math.min(i, open.length - 1)];
     const rest = i >= open.length;
     if (!p || (rest && p.kind !== "strings" && p.kind !== "numbers"))
-      throw new UsageError(`Zu viele Werte ohne Option („${text}“).`);
+      throw new UsageError(`Too many values without an option ("${text}").`);
     put(p, text);
   });
   return { ...whole, ...args };
@@ -197,11 +198,11 @@ function typeText(p: Param): string {
   const base =
     p.choices?.join(" | ") ??
     {
-      string: "Text",
-      number: "Zahl",
+      string: "text",
+      number: "number",
       boolean: `--${p.name} / --no-${p.name}`,
-      strings: "Text, mehrfach",
-      numbers: "Zahlen: 3,5,8",
+      strings: "text, repeatable",
+      numbers: "numbers: 3,5,8",
       json: "JSON",
     }[p.kind];
   return p.nullable ? `${base} | null` : base;
@@ -212,13 +213,13 @@ const usageLine = (def: ToolDef, params: Param[]) =>
     "hollr",
     def.name,
     ...params.filter((p) => p.required).map((p) => `<${p.name}>`),
-    ...(params.some((p) => !p.required) ? ["[--option wert …]"] : []),
+    ...(params.some((p) => !p.required) ? ["[--option value …]"] : []),
   ].join(" ");
 
 const EFFECT = {
-  reads: "liest nur",
-  changes: "ändert etwas",
-  destroys: "entfernt oder überschreibt",
+  reads: "reads only",
+  changes: "changes something",
+  destroys: "removes or overwrites",
 } as const;
 const effectOf = (def: ToolDef) =>
   def.readOnly ? "reads" : def.destructive ? "destroys" : "changes";
@@ -229,7 +230,7 @@ export function helpText(def: ToolDef): string {
   const width = Math.max(6, ...params.map((p) => p.name.length)) + 4;
   const row = (p: Param) =>
     [
-      `  ${`--${p.name}`.padEnd(width)}${typeText(p)}${p.required ? " (nötig)" : ""}${p.default !== undefined ? ` (Vorgabe: ${JSON.stringify(p.default)})` : ""}`,
+      `  ${`--${p.name}`.padEnd(width)}${typeText(p)}${p.required ? " (required)" : ""}${p.default !== undefined ? ` (default: ${JSON.stringify(p.default)})` : ""}`,
       ...(p.description ? [`  ${" ".repeat(width)}${p.description}`] : []),
     ].join("\n");
   return [
@@ -237,10 +238,10 @@ export function helpText(def: ToolDef): string {
     "",
     `${def.title} (${EFFECT[effectOf(def)]})`,
     def.description,
-    ...(params.length ? ["", "Parameter", ...params.map(row)] : []),
+    ...(params.length ? ["", "Parameters", ...params.map(row)] : []),
     "",
-    "Werte ohne Option füllen die nötigen Parameter in dieser Reihenfolge.",
-    `Alle Argumente als JSON: --json '{…}' | --json @datei | --json -   ·   MCP: dasselbe Werkzeug „${def.name}“`,
+    "Values without an option fill the required parameters in this order; a value that starts with -- goes after a lone --.",
+    `All arguments as JSON: --json '{…}' | --json @file | --json -   ·   the same tool over MCP: ${def.name}`,
   ].join("\n");
 }
 
@@ -249,7 +250,7 @@ export function toolsCommand(args: string[], io: ToolCliIo): number {
   const group = args.find((a) => !a.startsWith("--"));
   const list = group ? TOOLS.filter((t) => t.group === group) : TOOLS;
   if (!list.length) {
-    io.err(`Keine Gruppe „${group}“ (${[...new Set(TOOLS.map((t) => t.group))].join(", ")}).`);
+    io.err(`No group "${group}" (${[...new Set(TOOLS.map((t) => t.group))].join(", ")}).`);
     return 2;
   }
   if (args.includes("--json")) {
@@ -280,7 +281,7 @@ export function toolsCommand(args: string[], io: ToolCliIo): number {
   }
   io.out(
     [
-      `hollr <werkzeug> [wert …] [--option wert …]   ·   hollr <werkzeug> --help   ·   ${list.length} Werkzeuge, dieselben wie über „hollr mcp“`,
+      `hollr <tool> [value …] [--option value …]   ·   hollr <tool> --help   ·   ${list.length} tools, the same as over hollr mcp`,
       ...lines,
       "",
       `* ${EFFECT.changes}   ! ${EFFECT.destroys}`,
@@ -307,7 +308,7 @@ export async function toolCommand(def: ToolDef, argv: string[], io: ToolCliIo): 
     if (!checked.success)
       throw new UsageError(
         checked.error.issues
-          .map((issue) => `${issue.path.join(".") || "Argumente"}: ${issue.message}`)
+          .map((issue) => `${issue.path.join(".") || "arguments"}: ${issue.message}`)
           .join("\n"),
       );
     args = checked.data;
@@ -322,7 +323,8 @@ export async function toolCommand(def: ToolDef, argv: string[], io: ToolCliIo): 
   process.once("SIGTERM", stop);
   try {
     const result = await runTool(def, args, { cli: io.cli, via: "cli", signal: abort.signal });
-    io.out(JSON.stringify(result, null, 2));
+    // indented for people, repaired like every reply (wire.ts)
+    io.out(wireJson(result, 2));
     return 0;
   } catch (err) {
     io.err(toolErrorText(err));

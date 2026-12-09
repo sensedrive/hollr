@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GATE_COMMANDS } from "../src/gatecommands";
 import type { Agent } from "../src/herdr";
 import { mcpConfigText } from "../src/mcp";
 import type { Grill } from "../src/grills";
@@ -786,8 +785,7 @@ describe("setup, checkout and upkeep tools", () => {
 describe("GATE_SURFACE", () => {
   const names = TOOLS.map((t) => t.name);
 
-  test("decides every gate command; every tool it names exists and every tool is named", () => {
-    expect(Object.keys(GATE_SURFACE).sort()).toEqual([...GATE_COMMANDS].sort());
+  test("every tool it names exists, every tool is named, every exception has its reason", () => {
     const named = new Set<string>();
     const unknown: string[] = [];
     const unreasoned: string[] = [];
@@ -809,7 +807,7 @@ describe("GATE_SURFACE", () => {
     expect(names.filter((n) => !named.has(n))).toEqual([]);
   });
 
-  test("every tool is a CLI command of its own: snake_case with an underscore, once", () => {
+  test("tool names cannot collide with hollr's own commands: snake_case with an underscore, unique", () => {
     for (const n of names) expect(n).toMatch(/^[a-z]+(_[a-z]+)+$/);
     expect(new Set(names).size).toBe(names.length);
   });
@@ -918,7 +916,7 @@ describe("tools for what the apps show", () => {
       destructive: true,
     },
     {
-      name: "show_stash",
+      name: "read_stash",
       args: { repo: "/home/u/shop", sha: "0123abcd" },
       command: "gitclean",
       body: { op: "stash", repo: "/home/u/shop", name: "0123abcd" },
@@ -1041,7 +1039,7 @@ describe("tools for what the apps show", () => {
     expect(() => input("update_plugin").parse({ id: "../x" })).toThrow();
     expect(() => input("worktree_check").parse({ path: "wt/shop-1" })).toThrow();
     expect(() => input("run_mole").parse({ id: "rm-rf" })).toThrow();
-    expect(() => input("show_stash").parse({ repo: "/home/u/shop", sha: "stash@{0}" })).toThrow();
+    expect(() => input("read_stash").parse({ repo: "/home/u/shop", sha: "stash@{0}" })).toThrow();
     expect(() => input("fork_session").parse({ pane: "w1:p2", replace: "--all" })).toThrow();
   });
 });
@@ -1198,7 +1196,7 @@ describe("hollr mcp", () => {
       "plugin_updates",
       "plugin_api",
       "worktree_check",
-      "show_stash",
+      "read_stash",
     ])
       expect(names).toContain(n);
     for (const n of [

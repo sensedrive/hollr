@@ -104,9 +104,10 @@ issue board for lul-workr projects with a Sandcastle queue and run view (`hollr 
 `ssh user@host hollr mcp`; `hollr mcp config` prints ready-made entries. Every tool runs a `hollr gate` command, so checks, log
 and errors are the apps'. 109 tools; `--read-only` registers only the 53 reading ones. `hollr_status` answers in one call
 what is going on on the machine: sessions, Sandcastle runs and grills, background jobs, usage limits. What a person can see or
-do in the apps has a tool; only the apps' transport stays app-only – terminal, live-feed and voice streams, pairing and device
-sync, push tokens, app diagnostics –, and no tool takes or returns a credential: `integrations_status` names the stored
-accesses without their tokens, storing or removing one stays in the apps.
+do in the apps has a tool. App-only stays the apps' transport – terminal, live-feed and voice streams, pairing and device
+sync, push tokens, app diagnostics – and what is a view on the device itself. No tool takes or returns an access Hollr stores:
+`integrations_status` names the stored JIRA and GitHub accesses without their tokens, storing or removing one stays in the
+apps.
 
 | Group | Tools |
 |---|---|
@@ -118,7 +119,7 @@ accesses without their tokens, storing or removing one stays in the apps.
 | Sandcastle | `sandcastle_projects`, `sandcastle_status`, `sandcastle_log`, `sandcastle_queue`, `sandcastle_queue_add`, `sandcastle_queue_remove`, `sandcastle_queue_set`, `sandcastle_preview`, `sandcastle_start`, `sandcastle_advance`, `sandcastle_stop_track`, `sandcastle_stop`, `sandcastle_release` |
 | Grills & JIRA | `grill_status`, `grill_start`, `jira_ticket_create` |
 | Sandcastle setup & upkeep | `setup_check`, `setup_clone`, `setup_files`, `setup_files_read`, `setup_files_write`, `setup_install`, `branch_checkouts`, `branch_checkout`, `upkeep_state`, `upkeep_preview`, `upkeep_migrate`, `upkeep_pull`, `upkeep_image` |
-| Cleanup | `cleanup_scan`, `build_dirs_check`, `worktree_check`, `remove_worktree`, `prune_worktrees`, `remove_build_dirs`, `remove_docker`, `clean_cache`, `run_mole`, `end_process`, `git_cleanup`, `show_stash` |
+| Cleanup | `cleanup_scan`, `build_dirs_check`, `worktree_check`, `remove_worktree`, `prune_worktrees`, `remove_build_dirs`, `remove_docker`, `clean_cache`, `run_mole`, `end_process`, `git_cleanup`, `read_stash` |
 
 `get_shared_state` / `set_shared_state` read and change what both apps share about the machine – pinned and renamed chats,
 „Meine Sitzungen“, sessions marked unread, the dragged order of spaces and tabs, results looked at or removed –, `hide_space`

@@ -1,5 +1,5 @@
 // The commands of `hollr gate` – everything the apps and plugins can ask of this machine. The gate's switch
-// (cli.ts) is typed with this list, and mcptools.ts must say for each command which tools reach it or why it is
+// (cli.ts) is typed with this list, and mcptools.ts must say for each command which tools cover it or why it is
 // the apps' transport only (GATE_SURFACE): a command added here without that does not compile. That keeps the
 // apps, `hollr mcp` and the CLI (`hollr <tool>`) level.
 export const GATE_COMMANDS = [
@@ -62,3 +62,6 @@ export const GATE_COMMANDS = [
 ] as const;
 
 export type GateCommand = (typeof GATE_COMMANDS)[number];
+
+export const isGateCommand = (command: string): command is GateCommand =>
+  (GATE_COMMANDS as readonly string[]).includes(command);

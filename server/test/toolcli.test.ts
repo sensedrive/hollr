@@ -37,7 +37,7 @@ describe("argv to a tool's arguments", () => {
       pane: "w1:p2",
       text: "Tests, bitte",
     });
-    expect(() => args("read_screen", ["w1:p2", "extra"])).toThrow("Zu viele Werte");
+    expect(() => args("read_screen", ["w1:p2", "extra"])).toThrow("Too many values");
   });
 
   test("options: --name value, --name=value, any spelling of the name, booleans, numbers, lists", () => {
@@ -67,9 +67,9 @@ describe("argv to a tool's arguments", () => {
       pane: "w1:p2",
       keys: ["a,b"],
     });
-    expect(() => args("wait_session", ["w1:p2", "--timeout_s", "bald"])).toThrow("keine Zahl");
-    expect(() => args("wait_session", ["w1:p2", "--nope", "1"])).toThrow("Unbekannte Option --nope");
-    expect(() => args("wait_session", ["w1:p2", "--timeout_s"])).toThrow("braucht einen Wert");
+    expect(() => args("wait_session", ["w1:p2", "--timeout_s", "bald"])).toThrow("is not a number");
+    expect(() => args("wait_session", ["w1:p2", "--nope", "1"])).toThrow("Unknown option --nope");
+    expect(() => args("wait_session", ["w1:p2", "--timeout_s"])).toThrow("needs a value");
   });
 
   test("null is a value of its own, an option left out stays absent", () => {
@@ -84,7 +84,7 @@ describe("argv to a tool's arguments", () => {
     expect(
       args("set_settings", ["--models", '{"grill":{"model":"claude-opus-5-5","level":"high"}}']),
     ).toEqual({ models: { grill: { model: "claude-opus-5-5", level: "high" } } });
-    expect(() => args("set_settings", ["--models", "{grill"])).toThrow("kein gültiges JSON");
+    expect(() => args("set_settings", ["--models", "{grill"])).toThrow("not valid JSON");
     const read: ToolCliIo["read"] = (source) =>
       source === "stdin"
         ? '{"slug":"acme/shop","key":"SHOP-1","mode":"auto"}'
@@ -96,7 +96,20 @@ describe("argv to a tool's arguments", () => {
     });
     expect(args("read_screen", ["--json", "@w3:p1"], read)).toMatchObject({ pane: "w3:p1" });
     expect(args("read_screen", ['--json={"pane":"w1:p2"}'])).toMatchObject({ pane: "w1:p2" });
-    expect(() => args("read_screen", ["--json", "[1]"])).toThrow("ein Objekt");
+    expect(() => args("read_screen", ["--json", "[1]"])).toThrow("an object");
+    // a file that is not there is a wrong command line, not a crash
+    const missing: ToolCliIo["read"] = () => {
+      throw new Error("ENOENT");
+    };
+    expect(() => args("read_screen", ["--json", "@nope.json"], missing)).toThrow("cannot be read");
+    // a value that starts with -- goes after a lone --
+    expect(args("send_prompt", ["w1:p2", "--", "--fix das"])).toEqual({
+      pane: "w1:p2",
+      text: "--fix das",
+    });
+    expect(args("send_prompt", ["w1:p2", "--text", "--fix das"])).toMatchObject({
+      text: "--fix das",
+    });
   });
 });
 
@@ -107,15 +120,20 @@ describe("the catalog as commands", () => {
       expect(findTool(def.name.replaceAll("_", "-"))).toBe(def);
       const help = helpText(def);
       expect(help).toStartWith(`hollr ${def.name}`);
-      for (const p of paramsOf(def)) expect(help).toContain(`--${p.name}`);
+      const params = paramsOf(def);
+      for (const p of params) expect(help).toContain(`--${p.name}`);
+      // every parameter can be named: none is shadowed by the CLI's own options or by another one's spelling
+      const keys = params.map((p) => p.name.replace(/[-_]/g, "").toLowerCase());
+      expect(new Set(keys).size).toBe(keys.length);
+      expect(keys.filter((k) => k === "json" || k === "help")).toEqual([]);
     }
     expect(findTool("pair")).toBeUndefined();
     const help = helpText(tool("grill_start"));
-    expect(help).toContain("hollr grill_start <slug> [--option wert …]");
+    expect(help).toContain("hollr grill_start <slug> [--option value …]");
     expect(help).toContain("interactive | auto");
-    expect(help).toContain('(Vorgabe: "interactive")');
-    expect(help).toContain("ändert etwas");
-    expect(helpText(tool("close_space"))).toContain("entfernt oder überschreibt");
+    expect(help).toContain('(default: "interactive")');
+    expect(help).toContain("changes something");
+    expect(helpText(tool("close_space"))).toContain("removes or overwrites");
   });
 
   test("hollr tools: all of them, one group, or as JSON with the schemas", () => {
