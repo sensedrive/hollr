@@ -64,7 +64,7 @@ export function installedHollr(): string | undefined {
   return existsSync(bin) ? bin : undefined;
 }
 
-function sshString(data: Uint8Array): Buffer {
+export function sshString(data: Uint8Array): Buffer {
   const len = Buffer.alloc(4);
   len.writeUInt32BE(data.length);
   return Buffer.concat([len, Buffer.from(data)]);

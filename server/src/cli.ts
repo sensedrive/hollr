@@ -10,7 +10,8 @@
  *   hollr mcp [--read-only]                                 MCP server (stdio) for other tools
  *   hollr mcp config [--read-only]                          client entries (Claude Code, Cursor …)
  *   hollr tools [group] [--json]                            what an agent can do from outside (the MCP catalog)
- *   hollr <tool> [value …] [--option value …]               runs one of those tools (toolcli.ts)
+ *   hollr <tool> [value …] [--option value …]               runs one of those tools (toolcli.ts), --machine X: on X
+ *   hollr machines                                          the user's machines (hollr list_machines --probe)
  *   hollr version
  *
  * Called by sshd for paired phones (forced command):
@@ -1544,17 +1545,19 @@ async function main(argv: string[]): Promise<number> {
     case "tools":
       return toolsCommand(args, toolIo());
     default: {
-      // every tool of `hollr mcp` is a command of the same name (toolcli.ts)
-      const tool = findTool(cmd);
+      // every tool of `hollr mcp` is a command of the same name (toolcli.ts); `hollr machines` is list_machines
+      // that also asks every machine whether it answers
+      const tool = findTool(cmd === "machines" ? "list_machines" : cmd);
       if (tool) {
         // like `hollr mcp`: over ssh the PATH is minimal; the gate children inherit this one
         process.env.PATH = installerPath() ?? process.env.PATH;
-        return toolCommand(tool, args, toolIo());
+        return toolCommand(tool, cmd === "machines" ? ["--probe", ...args] : args, toolIo());
       }
       console.log(`hollr ${VERSION}
 
   hollr pair [--name LABEL] [--host ADDR] [--port N] [--link]   iPhone koppeln (QR-Code)
   hollr devices                                                 gekoppelte Geräte
+  hollr machines                                                deine Rechner: erreichbar? hollr-Version? (list_machines)
   hollr revoke <id|name>                                        Gerät entfernen
   hollr doctor                                                  Server-Setup prüfen
   hollr logs [n]                                                letzte Log-Zeilen
@@ -1567,6 +1570,8 @@ async function main(argv: string[]): Promise<number> {
   hollr mcp config [--read-only]                                Einträge für Claude Code, Cursor …
   hollr tools [gruppe] [--json]                                 was Agenten von außen sehen und tun können
   hollr <werkzeug> [wert …] [--option wert …]                   ein Werkzeug ausführen, dieselben wie über MCP (--help)
+  hollr <werkzeug> … --machine NAME                             dasselbe auf einem anderen deiner Rechner
+  hollr link_machine --machine NAME [--link LINK]               diesen Rechner mit einem anderen verbinden
   hollr recto [pfad|link] · link · bild · check · fenster       Recto öffnen, Links schreiben (hollr recto help)`);
       return cmd === "help" || cmd === "--help" ? 0 : 2;
     }

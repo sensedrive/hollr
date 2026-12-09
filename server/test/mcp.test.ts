@@ -31,6 +31,14 @@ async function call(name: string, args: Record<string, unknown>, reply: unknown 
       return typeof reply === "function" ? reply(command, body) : reply;
     },
     agents: async () => [],
+    machines: {
+      list: async () => {
+        throw new Error("not in these tests");
+      },
+      link: async () => {
+        throw new Error("not in these tests");
+      },
+    },
     signal: new AbortController().signal,
   };
   const result = await def.run(def.input.parse(args), ctx);
