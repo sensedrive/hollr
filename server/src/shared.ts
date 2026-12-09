@@ -159,10 +159,11 @@ export function applyChanges(state: SharedState, changes: SharedChange[]): Share
   return next;
 }
 
-/** Two devices changing at once must not lose one change: read–change–write runs under a lock file. */
-function withLock<T>(fn: () => T): T {
+/** Two gate calls changing one state file at once must not lose one change: read–change–write runs under a lock
+ *  file, `<name>.lock` in the state folder. `busy`: the error when it stays held. */
+export function withStateLock<T>(name: string, busy: string, fn: () => T): T {
   mkdirSync(stateDir(), { recursive: true });
-  const lock = file(`${SHARED_FILE}.lock`);
+  const lock = file(`${name}.lock`);
   const until = Date.now() + 3000;
   for (;;) {
     try {
@@ -173,8 +174,7 @@ function withLock<T>(fn: () => T): T {
       try {
         if (Date.now() - statSync(lock).mtimeMs > 5000) unlinkSync(lock);
       } catch {}
-      if (Date.now() > until)
-        throw new Error("Gemeinsamer Zustand ist gerade gesperrt – bitte gleich noch einmal");
+      if (Date.now() > until) throw new Error(busy);
       Bun.sleepSync(20);
     }
   }
@@ -188,7 +188,8 @@ function withLock<T>(fn: () => T): T {
 }
 
 export function patchShared(changes: SharedChange[]): SharedState {
-  return withLock(() => {
+  const busy = "Gemeinsamer Zustand ist gerade gesperrt – bitte gleich noch einmal";
+  return withStateLock(SHARED_FILE, busy, () => {
     const state = loadShared();
     const next = applyChanges(state, changes);
     // every write wakes every app's feed: a patch that changes nothing must not start another round

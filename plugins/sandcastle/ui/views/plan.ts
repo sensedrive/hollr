@@ -17,6 +17,7 @@ import {
   removeTrack,
   resume,
   runConfigOf,
+  runSessionOf,
   saveConfig,
   setAuto,
   setStoryFlags,
@@ -46,11 +47,28 @@ import {
   readyLists,
   trackLabel,
 } from "../plan";
-import { currentProject, errorText, hooks, prefGet, prefSet, projectOn, state, toast } from "../state";
+import {
+  agentOptions,
+  agentsLevel,
+  agentText,
+  agentValue,
+  builtAgent,
+  choiceText,
+  defaultFormConfig,
+  MACHINE_MARK,
+  previewFacts,
+  runConfigPatch,
+  sessionFields,
+  startChoice,
+  storedRunConfig,
+  withAgent,
+} from "../startmodels";
+import { currentProject, errorText, hooks, prefGet, prefSet, projectOn, reloadMachineModels, state, toast } from "../state";
 import { hasStep, TEST_STEPS, toggleStep } from "../testLevel";
-import type { Project, Run, RunConfig, RunTest, TicketFlags } from "../types";
+import type { Project, Run, RunTest, StoredRunConfig, TicketFlags } from "../types";
 import { machineSwitchModal } from "./machineswitch";
 import { menuRow, popover } from "./menu";
+import { type ModelPick, modelPart } from "./modelpick";
 import { claimPanel, closeSidebar } from "./sidebar";
 
 // ---- module state
@@ -281,12 +299,10 @@ function showLogs(server: string, runId: string): void {
 
 const AGENT_HARNESS: Readonly<Record<string, string>> = { claudeCode: "Claude Code", omp: "omp", codex: "Codex", cursor: "Cursor" };
 
-/** „Claude Code · Opus 5.5 · 3 parallel“ */
+/** „Claude Code · Opus 5.5 · 3 parallel“, with the machine's build-agent model „omp · Claude Sonnet 5.5 · 3 parallel“ */
 function configLine(server: string): string {
   const cfg = runConfigOf(server);
-  const agent = (projectOn(server) ?? currentProject())?.agents.find((a) => a.key === cfg.agent);
-  const who = cfg.agent === "custom" ? `${cfg.provider ?? ""} · ${cfg.model ?? ""}` : (agent?.label ?? cfg.agent);
-  return `${who} · ${cfg.parallel} parallel`;
+  return `${agentText(cfg, (projectOn(server) ?? currentProject())?.agents ?? [], state.machineModels.get(server)?.omp)} · ${cfg.parallel} parallel`;
 }
 
 const TEST_AFTER: Readonly<Record<RunTest, string>> = {
@@ -804,20 +820,31 @@ const AFTER_PR: Readonly<Record<Exclude<RunTest, "none">, { label: string; title
   video: { label: "Video", title: "Screencast nach der Testnotiz – sie ist sein Drehbuch" },
 };
 
+/**
+ * „So baut <Rechner>“ (Recto „Lauf einstellen“, sandcastle-neu-4 with the machine's models): build agents,
+ * parallelism, what follows the PR, and the model of the run's session. The machine is asked for its models when the
+ * form opens; one with an older hollr answers none, and the form is the one from before them. No agent is pinned
+ * unless the user picks one here (or one is stored): parallelism or the test server alone never store the model.
+ */
 function settingsPopover(server: string, anchor: Element): void {
   const p = projectOn(server) ?? currentProject();
   if (!p) return;
   const label = state.servers.find((s) => s.id === server)?.label ?? server;
-  const cfg: RunConfig = { ...runConfigOf(server) };
+  const stored = state.queues.get(server)?.config ?? null;
+  let cfg: StoredRunConfig = { ...(stored ?? defaultFormConfig(p)) };
   const agents = p.agents.length ? p.agents : [{ key: p.defaults.agent, label: p.defaults.agent, harness: "", model: "" }];
-  const harnesses = [...new Set(agents.map((a) => a.harness))];
   const locked = p.testServer?.ok === false;
   if (locked) cfg.test = "none";
+  const models = () => state.machineModels.get(server) ?? null;
+  // a hollr without the `settings` gate wants a complete config: its agent is stored as before
+  const legacy = () => state.noSettingsGate.has(server);
+  const was = runSessionOf(server);
+  const session: ModelPick = { pick: { model: was?.model ?? "", effort: was?.effort ?? "" }, open: !!was };
   const body = h("div", { class: "sc-settings" });
   const preview = h("pre", { class: "sc-preview", hidden: true });
+  const facts = h("div", { class: "sc-preview-facts", hidden: true });
   const error = h("p", { class: "error small" });
   let close = () => {};
-  const harnessOf = () => agents.find((a) => a.key === cfg.agent)?.harness ?? harnesses[0] ?? "";
   const chip = (text: string, on: boolean, pickIt: () => void, title?: string, disabled = false) =>
     h(
       "button",
@@ -838,12 +865,25 @@ function settingsPopover(server: string, anchor: Element): void {
     paint();
   };
   const paint = () => {
-    const harness = harnessOf();
-    const models = agents.filter((a) => a.harness === harness);
-    const select = h("select", { "aria-label": "Modell" }, ...models.map((a) => h("option", { value: a.key }, a.model || a.label)));
-    select.value = cfg.agent;
+    const m = models();
+    const options = agentOptions(agents, cfg, m);
+    const harnesses = [...new Set(options.map((o) => o.harness))];
+    const harness = options.find((o) => o.value === agentValue(cfg, p, m))?.harness ?? harnesses[0] ?? "";
+    const select = h("select", { "aria-label": "Modell" }, ...options.filter((o) => o.harness === harness).map((o) => h("option", { value: o.value }, o.label)));
+    select.value = agentValue(cfg, p, m);
+    // the machine's level goes with the machine's model only
+    const level = h("p", { class: "sc-dim small" });
+    const paintLevel = () => {
+      const l = agentsLevel(builtAgent(cfg, p, m), m);
+      level.hidden = !l;
+      level.textContent = l ? `${MACHINE_MARK} · Thinking ${l}` : "";
+    };
+    paintLevel();
     select.addEventListener("change", () => {
-      cfg.agent = select.value;
+      const o = options.find((x) => x.value === select.value);
+      if (!o) return;
+      cfg = withAgent(cfg, o.agent);
+      paintLevel();
     });
     fill(
       body,
@@ -853,12 +893,14 @@ function settingsPopover(server: string, anchor: Element): void {
         { class: "sc-chips" },
         ...harnesses.map((x) =>
           chip(AGENT_HARNESS[x] ?? (x || "Standard"), x === harness, () => {
-            cfg.agent = agents.find((a) => a.harness === x)?.key ?? cfg.agent;
+            const first = options.find((o) => o.harness === x);
+            if (first) cfg = withAgent(cfg, first.agent);
           }),
         ),
       ),
       h("span", { class: "sc-set-label" }, "Modell"),
       select,
+      level,
       h("span", { class: "sc-set-label" }, "Kinder gleichzeitig"),
       h(
         "div",
@@ -886,7 +928,14 @@ function settingsPopover(server: string, anchor: Element): void {
         ),
       ),
       h("p", { class: "sc-dim small" }, `${TEST_AFTER[cfg.test][0]?.toUpperCase()}${TEST_AFTER[cfg.test].slice(1)} – Video nimmt Testnotiz und Testserver mit.`),
+      ...(m
+        ? [
+            h("span", { class: "sc-set-label" }, "Lauf-Sitzung"),
+            modelPart(m, [{ role: "sandcastleSession" }], session, "run-session", "Gilt für den nächsten Start, den du hier auslöst. Ohne Angabe bleibt es bei der Vorgabe."),
+          ]
+        : []),
       preview,
+      facts,
       error,
       h(
         "footer",
@@ -894,33 +943,44 @@ function settingsPopover(server: string, anchor: Element): void {
         h("button", { class: "link", type: "button", onclick: showCommand }, "Befehl anzeigen ›"),
         h("span", { class: "sc-grow" }),
         h("button", { class: "btn", type: "button", onclick: () => close() }, "Abbrechen"),
-        h(
-          "button",
-          {
-            class: "btn primary",
-            type: "button",
-            onclick: async () => {
-              if (await saveConfig(server, { ...cfg, split: "batch" })) close();
-            },
-          },
-          "Übernehmen",
-        ),
+        h("button", { class: "btn primary", type: "button", onclick: apply }, "Übernehmen"),
       ),
     );
   };
+  async function apply(): Promise<void> {
+    const m = models();
+    const next = storedRunConfig({ ...cfg, split: "batch" }, p, legacy());
+    // nothing of its own stored and nothing to store: the defaults stay
+    if (!(next === null && stored === null) && !(await saveConfig(server, next))) return;
+    const pick = sessionFields(m, session.pick);
+    if (m && (pick.model || pick.effort)) {
+      state.runSessionPicks.set(server, { model: pick.model ?? "", effort: pick.effort ?? "", slug: state.slug });
+      toast(`Nächster Start auf ${label}: Lauf-Sitzung mit ${choiceText(startChoice(m, "sandcastleSession", session.pick), m.omp)}`, "info");
+    } else state.runSessionPicks.delete(server);
+    close();
+  }
   async function showCommand(): Promise<void> {
     preview.hidden = false;
     preview.textContent = "…";
+    facts.hidden = true;
     const next = machineOf(server)?.tracks.flatMap((t) => t.segments.filter((s) => !s.started)).find(Boolean);
     try {
-      const r = await sc.preview(server, state.slug, { ...cfg, split: "batch" }, next?.stories.flatMap((s) => s.ns) ?? []);
+      const r = await sc.preview(server, state.slug, runConfigPatch({ ...cfg, split: "batch" }, p, legacy()), next?.stories.flatMap((s) => s.ns) ?? [], sessionFields(models(), session.pick));
       preview.textContent = r.prompt;
+      const rows = previewFacts(r, agents, models()?.omp);
+      facts.hidden = !rows.length;
+      fill(facts, ...rows.flatMap((x) => [h("span", { class: "sc-dim" }, x.label), h("span", {}, x.text)]));
     } catch (err) {
       preview.textContent = errorText(err);
     }
   }
   paint();
   close = popover(anchor, body, { title: h("header", { class: "sc-pop-title" }, h("b", {}, `So baut ${label}`), h("span", { class: "sc-dim" }, isNarrow() ? "gilt ab dem nächsten Start" : "ab dem nächsten Start")) });
+  reloadMachineModels(server).then(() => {
+    paint();
+    // the track's config line follows the same answer
+    hooks.render();
+  });
 }
 
 // ---- Story-Details

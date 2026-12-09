@@ -50,6 +50,7 @@ import { runLive } from "./live";
 import { linksForCwd, paneCwd } from "./links";
 import { LOG_FILE, log } from "./log";
 import { listModels, switchCommand } from "./models";
+import { type SettingsRequest, settings } from "./settings";
 import {
   addressesFor,
   IPHONE_TAILSCALE_HINT,
@@ -141,6 +142,7 @@ import { type CachesRequest, cachesGate } from "./caches";
 import { type DockerRequest, dockerGate } from "./docker";
 import { type GitCleanRequest, gitclean } from "./gitclean";
 import { type ProcsRequest, procs } from "./procs";
+import { type JobsRequest, serverJobs } from "./serverjobs";
 import { type WorktreesRequest, worktrees } from "./worktrees";
 
 export const VERSION = "0.69.1";
@@ -338,6 +340,8 @@ async function gate(): Promise<number> {
       "machines",
       // stdin carries tokens: only the op and name are logged below
       "secrets",
+      // read whenever a start form or the settings open; a change is logged below
+      "settings",
       // polled by the open „Worktrees“ page while it scans; remove / prune log themselves (worktrees.ts)
       "worktrees",
       // polled by the open „Aufräumen“ tabs; removals and clearing log themselves (docker.ts, caches.ts)
@@ -349,6 +353,8 @@ async function gate(): Promise<number> {
       "procs",
       // polled by the open „Git“ tab; every delete logs itself (gitclean.ts)
       "gitclean",
+      // read by `hollr mcp` (hollr_status, list_jobs); retry / dismiss are logged below
+      "jobs",
     ].includes(cmd)
   )
     log("gate", original);
@@ -713,6 +719,21 @@ async function gate(): Promise<number> {
       }
       return 0;
     }
+    case "settings": {
+      // this machine's settings (settings.ts): {"op": "get", "omp"?: true} | {"op": "set", "models"?: {…}, "advisor"?: …}
+      try {
+        const req = JSON.parse((await readStdinLine()) || "{}") as SettingsRequest;
+        if (req.op === "set")
+          log(
+            "gate",
+            `settings set ${[...Object.keys(req.models ?? {}), ...(req.advisor !== undefined ? ["advisor"] : [])].join(",")}`,
+          );
+        json(settings(req));
+      } catch (err) {
+        json({ error: err instanceof Error ? err.message : String(err) });
+      }
+      return 0;
+    }
     case "sandcastle": {
       // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queue-set|queue-add|queue-remove|preview|start|advance|track-stop|release|stop|grill-start|ticket-create|setup-*|branch-checkout(s)|upkeep-*}
       try {
@@ -1065,6 +1086,18 @@ async function gate(): Promise<number> {
       }
       return 0;
     }
+    case "jobs": {
+      // every background job of this machine in one list (serverjobs.ts): {"op": list (default) | output | retry | dismiss}
+      const req = JSON.parse((await readStdinLine()) || "{}") as JobsRequest;
+      if (req.op === "retry" || req.op === "dismiss")
+        log("gate", `jobs ${req.op} ${req.kind ?? ""} ${req.id ?? ""}`);
+      try {
+        json(await serverJobs(req, { cli: hollrCli() }));
+      } catch (err) {
+        json({ error: err instanceof Error ? err.message : String(err) });
+      }
+      return 0;
+    }
     case "live":
       await runLive(pane, herdr, {
         input: Bun.stdin.stream() as unknown as AsyncIterable<Uint8Array>,
@@ -1149,7 +1182,7 @@ async function gate(): Promise<number> {
     default:
       json({
         error: "not_allowed",
-        hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | brain | plugins | links | secrets | sandcastle | shared | machines | pairlink",
+        hint: "hello | events | tree | kinds | new | chats | close <pane> | fork <pane> | rename <tab> | ports | history <pane> | live <pane> | prompt <pane> | answer <pane> | keys <pane> <key>... | summarize | brain | plugins | links | secrets | settings | sandcastle | shared | machines | pairlink",
       });
       return 2;
   }

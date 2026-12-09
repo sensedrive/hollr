@@ -10,6 +10,7 @@
   import General from "./settings/General.svelte";
   import Integrations from "./settings/Integrations.svelte";
   import Live from "./settings/Live.svelte";
+  import Models from "./settings/Models.svelte";
   import Notes from "./settings/Notes.svelte";
   import Servers from "./settings/Servers.svelte";
   import Speech from "./settings/Speech.svelte";
@@ -20,6 +21,7 @@
   const PAGES: { page: Page; label: string; icon: string }[] = [
     { page: undefined, label: "Allgemein", icon: "sliders" },
     { page: "design", label: "Design", icon: "sun" },
+    { page: "models", label: "Modelle", icon: "cpu" },
     { page: "dictation", label: "Diktat", icon: "mic" },
     { page: "speech", label: "Vorlesen", icon: "volume" },
     { page: "live", label: "Live", icon: "mic" },
@@ -48,6 +50,8 @@
       <Servers />
     {:else if page === "integrations"}
       <Integrations />
+    {:else if page === "models"}
+      <Models />
     {:else if page === "dictation"}
       <Dictation />
     {:else if page === "speech"}

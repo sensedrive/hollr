@@ -167,10 +167,11 @@ describe("API", () => {
     expect(labels.body.error).toContain("gibtsnicht");
   });
 
-  test("host gate fallback: only sandcastle and tools pass; gate errors are {error}", async () => {
+  test("host gate fallback: only sandcastle, tools and settings pass; gate errors are {error}", async () => {
     const ok = await call("/api/host/gate", { method: "POST", body: { command: "sandcastle", stdin: { op: "status" } } });
     expect(ok.body).toEqual({ echo: { op: "status" } });
     expect((await call("/api/host/gate", { method: "POST", body: { command: "tools", stdin: { op: "list" } } })).status).toBe(200);
+    expect((await call("/api/host/gate", { method: "POST", body: { command: "settings", stdin: { op: "get", omp: true } } })).body).toEqual({ echo: { op: "get", omp: true } });
     for (const command of ["secrets", "constructor", ""])
       expect((await call("/api/host/gate", { method: "POST", body: { command, stdin: {} } })).status).toBe(400);
     const err = await call("/api/host/gate", { method: "POST", body: { command: "sandcastle", stdin: { op: "boom" } } });

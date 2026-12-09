@@ -215,6 +215,8 @@ export function listModels(kind: string, refresh = false): ModelList {
 }
 
 const SAFE = /^[\w./:@+-]{1,120}$/;
+/** what a Sandcastle run config (`custom` agent) and its skill line accept as a model */
+export const RUN_MODEL_RE = /^[\w.:/-]{1,80}$/;
 
 /** CLI args to start an agent with a model / level. */
 export function startArgs(kind: string, model?: string, level?: string): string[] {

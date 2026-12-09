@@ -47,6 +47,7 @@ import {
   validateConfig,
   type Project,
 } from "../src/sandcastle";
+import { settings } from "../src/settings";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "hollr-sandcastle-")));
 const saved = { HOME: Bun.env.HOME, HOLLR_STATE_DIR: Bun.env.HOLLR_STATE_DIR };
@@ -834,13 +835,23 @@ describe("start / release (queue mode via events)", () => {
     const preview = (await sandcastle(
       { op: "preview", slug: SLUG, config: { agent: "opus-5", parallel: 2, test: "none" } },
       { ...deps, startSession: async () => Promise.reject(new Error("must not start")) },
-    )) as { prompt: string; queueMode: boolean; order: number[]; scope: number[] | null };
+    )) as {
+      prompt: string;
+      queueMode: boolean;
+      order: number[];
+      scope: number[] | null;
+      session: unknown;
+      agents: unknown;
+    };
     expect(preview).toEqual({
       // ticket 5 asks for the test stack: no --kein-testserver in queue mode
       prompt: "/skill:lul-workr-run-sandcastle shop opus-5 2 warteschlange",
       queueMode: true,
       order: [5, 3, 8],
       scope: null,
+      // nothing chosen and nothing set on this machine: omp's defaults
+      session: {},
+      agents: { agent: "opus-5", provider: null, model: null, thinking: null },
     });
     const front = (await sandcastle(
       { op: "preview", slug: SLUG, config: { agent: "opus-5", parallel: 1 }, tickets: [8] },
@@ -950,7 +961,7 @@ describe("start / release (queue mode via events)", () => {
           scope: number[] | null;
         };
       // never the issue number where the story goes: #3 and #8 are children of story 30
-      expect(await preview({ agent: "opus-5", parallel: 1, test: "note" }, [8])).toEqual({
+      expect(await preview({ agent: "opus-5", parallel: 1, test: "note" }, [8])).toMatchObject({
         prompt: "/skill:lul-workr-run-sandcastle shop opus-5 1 30,5 --batch --no-testnote",
         queueMode: false,
         order: [8, 5, 3],
@@ -1708,6 +1719,152 @@ describe("grills", () => {
       prompt: r.prompt,
       agent: { model: "openai-codex/gpt-5.5", level: "medium" },
     });
+  });
+
+  test("this machine's models: used where a call names none, the call's own value wins", async () => {
+    sessions.length = 0;
+    const opus = "anthropic/claude-opus-5-5";
+    const gpt = "openai-codex/gpt-5.5";
+    const roles = ["grill", "autoGrill", "ticket", "sandcastleSession", "sandcastleAgents"];
+    settings(
+      {
+        op: "set",
+        models: {
+          grill: { model: opus, level: "high" },
+          autoGrill: { level: "xhigh" },
+          ticket: { model: gpt },
+          sandcastleSession: { model: gpt, level: "low" },
+          sandcastleAgents: { model: opus, level: "medium" },
+        },
+        advisor: "gpt-5.5",
+      },
+      deps.ompModels,
+    );
+    try {
+      const grill = (req: Record<string, unknown>) =>
+        sandcastle({ op: "grill-start", slug: SLUG, ...req }, deps);
+      await grill({ key: "SHOP-60", mode: "interactive" });
+      expect(sessions[0]?.agent).toEqual({ model: opus, level: "high" });
+      // the call's effort wins, the model stays the machine's
+      await grill({ key: "SHOP-61", mode: "interactive", effort: "low" });
+      expect(sessions[1]?.agent).toEqual({ model: opus, level: "low" });
+      // an auto-grill: its own role, and the machine's advisor unless the call names one
+      await grill({ key: "SHOP-62", mode: "auto" });
+      expect(sessions[2]).toMatchObject({
+        prompt: "/skill:lul-workr-auto-grill-jira-ticket SHOP-62 --advisor=gpt-5.5",
+        agent: { level: "xhigh" },
+      });
+      await grill({ key: "SHOP-63", mode: "auto", advisor: "opus-5", model: gpt });
+      expect(sessions[3]).toMatchObject({
+        prompt: "/skill:lul-workr-auto-grill-jira-ticket SHOP-63 --advisor=opus-5",
+        agent: { model: gpt, level: "xhigh" },
+      });
+      await sandcastle({ op: "ticket-create", slug: SLUG, description: "Reset-Mail" }, deps);
+      expect(sessions[4]?.agent).toEqual({ model: gpt });
+
+      // a run without an agent of its own: custom omp with the machine's build-agent model, the project's
+      // parallelism, and the session's model
+      const run: Deps = { ...deps, queuedIssues: async () => [3] };
+      const preview = (await sandcastle({ op: "preview", slug: SLUG }, run)) as {
+        prompt: string;
+        session: unknown;
+        agents: unknown;
+      };
+      expect(preview.prompt).toStartWith(
+        `/skill:lul-workr-run-sandcastle shop custom:omp:${opus} 2 `,
+      );
+      expect(preview.session).toEqual({ model: gpt, level: "low" });
+      expect(preview.agents).toEqual({
+        agent: "custom",
+        provider: "omp",
+        model: opus,
+        thinking: "medium",
+      });
+      // the config's own agent wins: no build-agent level from the machine either
+      const own = (await sandcastle(
+        { op: "preview", slug: SLUG, config: { agent: "opus-5", parallel: 1 }, model: opus },
+        run,
+      )) as { prompt: string; session: unknown; agents: unknown };
+      expect(own.prompt).toStartWith("/skill:lul-workr-run-sandcastle shop opus-5 1 ");
+      expect(own.session).toEqual({ model: opus, level: "low" });
+      expect(own.agents).toEqual({ agent: "opus-5", provider: null, model: null, thinking: null });
+      // a config that builds with the machine's model keeps the machine's level (the board changed only the
+      // parallelism); another omp model does not get it
+      const agentsOf = async (model: string) =>
+        (
+          (await sandcastle(
+            {
+              op: "preview",
+              slug: SLUG,
+              config: { agent: "custom", provider: "omp", model, parallel: 1 },
+            },
+            run,
+          )) as { agents: { thinking: string | null } }
+        ).agents.thinking;
+      expect(await agentsOf(opus)).toBe("medium");
+      expect(await agentsOf(gpt)).toBeNull();
+      // null asks for omp's default although the machine has a setting; an empty string counts as absent
+      const sessionOf = async (extra: Record<string, unknown>) =>
+        ((await sandcastle({ op: "preview", slug: SLUG, ...extra }, run)) as { session: unknown })
+          .session;
+      expect(await sessionOf({ model: null, effort: null })).toEqual({});
+      expect(await sessionOf({ model: null })).toEqual({ level: "low" });
+      expect(await sessionOf({ model: "", effort: "" })).toEqual({ model: gpt, level: "low" });
+
+      // a stored run config without an agent stays unpinned: it follows the machine's model, level included
+      const stored = (await sandcastle(
+        { op: "queue-set", slug: SLUG, config: { parallel: 3, test: "none" } },
+        run,
+      )) as { config: unknown };
+      expect(stored.config).toMatchObject({ agent: null, provider: null, model: null, parallel: 3 });
+      settings({ op: "set", models: { sandcastleAgents: { model: gpt, level: "max" } } }, deps.ompModels);
+      const pinned = (await sandcastle(
+        { op: "queue-set", slug: SLUG, config: { agent: "opus-5", parallel: 1 } },
+        run,
+      )) as { config: unknown };
+      expect(pinned.config).toMatchObject({ agent: "opus-5", parallel: 1 });
+      await sandcastle({ op: "queue-set", slug: SLUG, config: null }, run);
+      settings(
+        { op: "set", models: { sandcastleAgents: { model: opus, level: "medium" } } },
+        deps.ompModels,
+      );
+
+      // the start hands the session its model and the loop the build agents' level
+      const started = (await sandcastle({ op: "start", slug: SLUG }, run)) as {
+        lock: { config: { agent: string; provider: string; model: string; parallel: number } };
+      };
+      await sandcastle({ op: "release" }, run);
+      expect(started.lock.config).toMatchObject({
+        agent: "custom",
+        provider: "omp",
+        model: opus,
+        parallel: 2,
+      });
+      expect(sessions[5]).toMatchObject({
+        prompt: preview.prompt,
+        origin: "sandcastle",
+        agent: { model: gpt, level: "low", env: { SANDCASTLE_THINKING: "medium" } },
+      });
+      // an auto-grill that asks for no advisor and omp's defaults gets neither from the machine
+      await grill({ key: "SHOP-65", mode: "auto", advisor: null, model: null, effort: null });
+      expect(sessions[6]).toEqual({
+        cwd: shop,
+        label: "Auto-Grill SHOP-65",
+        prompt: "/skill:lul-workr-auto-grill-jira-ticket SHOP-65",
+      });
+
+      // a model omp no longer offers is refused before any session opens
+      writeFileSync(
+        join(root, "state", "settings.json"),
+        JSON.stringify({ models: { grill: { model: "gone/model", level: null } } }),
+      );
+      await expect(grill({ key: "SHOP-64", mode: "interactive" })).rejects.toThrow(
+        "Modell „gone/model“ gibt es für omp",
+      );
+      expect(sessions).toHaveLength(7);
+    } finally {
+      settings({ op: "set", models: Object.fromEntries(roles.map((r) => [r, null])), advisor: null });
+    }
   });
 });
 

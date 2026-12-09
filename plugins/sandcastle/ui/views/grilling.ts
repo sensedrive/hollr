@@ -10,15 +10,34 @@ import { advisorOptions, GRILL_STATUS_TEXT, GRILL_STEP_COUNT, GRILL_STEP_LABELS,
 import { isStarting, startGrill } from "../grillqueue";
 import { ICON } from "../icons";
 import { since } from "../model";
-import { currentProject, hooks, laneServers, prefGet, serverLabel, state } from "../state";
-import type { Family, Grill, Server } from "../types";
+import { advisorStart, NO_ADVISOR } from "../startmodels";
+import { currentProject, hooks, laneServers, prefGet, reloadMachineModels, serverLabel, state } from "../state";
+import type { Family, Grill, MachineModels, Server } from "../types";
+import { type ModelPick, modelPart, newModelPick } from "./modelpick";
 import type { CardGrill } from "./ticketcard";
 import { type StepRow, stepList, waitBanner } from "./runparts";
 
 const CUSTOM = "__custom__";
 
-/** Choices of the start block, kept across rebuilds (polls) and tickets. */
-const form = { server: null as string | null, advisor: null as string | null };
+/** Choices of the start block, kept across rebuilds (polls) and tickets; `models`: the pick for this one start. */
+const form = { server: null as string | null, advisor: null as string | null, models: newModelPick() as ModelPick };
+/** machines asked for their models since the start form opened */
+const asked = new Set<string>();
+/** repaints what the start form on screen shows of its machine (models, the advisor's default) */
+let repaint = () => {};
+
+/** A ticket's details open: its start form asks the machines anew and starts without a pick. */
+export function grillFormOpened(): void {
+  asked.clear();
+  form.models = newModelPick();
+}
+
+/** The chosen machine's models, once per open form – not with every poll; an older hollr answers none. */
+function askModels(server: string): void {
+  if (asked.has(server)) return;
+  asked.add(server);
+  reloadMachineModels(server).then(() => repaint());
+}
 
 function defaultServer(list: Server[]): string | null {
   const online = list.filter((s) => s.online);
@@ -162,16 +181,22 @@ function machineChooser(list: Server[], chosen: string | null, onPick: (id: stri
 
 const ADVISOR_HINT = "Gegenprüfung durch ein zweites Modell – nur beim Auto-Grillen.";
 
-/** Advisor select („ohne“, project models, recent ones, „Anderes Modell …“ with a field) bound to `form`. */
-function advisorField(id: string): HTMLElement {
+/**
+ * Advisor select (the machine's own advisor and „ohne“ – or only „ohne“ where it has none –, project models, recent
+ * ones, „Anderes Modell …“ with a field) bound to `form`.
+ */
+function advisorField(id: string, m: MachineModels | null): HTMLElement {
   const choices = advisorChoices();
-  form.advisor ??= prefGet<string>("grillAdvisor") ?? "";
+  const start = advisorStart(prefGet<string>("grillAdvisor"), m);
+  form.advisor ??= start.value;
+  // „ohne“ as a choice of its own exists only next to a machine's advisor; elsewhere it is the first choice
+  if (form.advisor === NO_ADVISOR && !m?.settings.advisor) form.advisor = "";
   const current = form.advisor;
-  const known = !current || choices.some((c) => c.value === current);
+  const known = [...start.head, ...choices].some((c) => c.value === current);
   const select = h(
     "select",
     { id, title: ADVISOR_HINT },
-    h("option", { value: "" }, "ohne"),
+    ...start.head.map((c) => h("option", { value: c.value }, c.label)),
     ...choices.map((c) => h("option", { value: c.value }, c.label)),
     h("option", { value: CUSTOM }, "Anderes Modell …"),
   );
@@ -186,23 +211,53 @@ function advisorField(id: string): HTMLElement {
   custom.addEventListener("input", () => {
     form.advisor = custom.value.trim();
   });
-  return h("div", { class: "grill-adv" }, h("label", { for: id, title: ADVISOR_HINT }, "Advisor:"), select, custom);
+  return h("div", { class: `grill-adv${m?.settings.advisor ? " machine" : ""}` }, h("label", { for: id, title: ADVISOR_HINT }, "Advisor:"), select, custom);
 }
+
+const GRILL_ROWS = [
+  { role: "grill", label: "Grillen" },
+  { role: "autoGrill", label: "Auto-Grillen" },
+] as const;
 
 function startPart(n: number): HTMLElement[] {
   const list = laneServers();
   form.server = defaultServer(list);
   const starting = isStarting(n);
   const none = !form.server;
-  const start = (mode: "interactive" | "auto") => {
-    if (form.server) startGrill(form.server, n, mode, mode === "auto" ? form.advisor || null : null);
+  const start = async (mode: "interactive" | "auto") => {
+    if (!form.server) return;
+    // the pick was for this start
+    if (await startGrill(form.server, n, mode, form.advisor ?? "", form.models.pick)) form.models = newModelPick();
   };
+  const machine = () => (form.server ? (state.machineModels.get(form.server) ?? null) : null);
+  const models = h("fieldset", { class: "grill-field" });
+  let advisor = advisorField("grill-advisor", machine());
+  const paintModels = () => {
+    const m = machine();
+    models.hidden = !m;
+    fill(
+      models,
+      ...(m ? [h("legend", { class: "det-cap" }, "Modell"), modelPart(m, [...GRILL_ROWS], form.models, "grill-model", "Gilt für diesen einen Start. Ohne Angabe bleibt es bei der Vorgabe.")] : []),
+    );
+  };
+  const paint = () => {
+    paintModels();
+    const next = advisorField("grill-advisor", machine());
+    advisor.replaceWith(next);
+    advisor = next;
+  };
+  repaint = paint;
+  if (form.server) askModels(form.server);
+  paintModels();
   return [
     list.length
       ? machineChooser(list, form.server, (id) => {
           form.server = id;
+          askModels(id);
+          paint();
         })
       : h("p", { class: "grill-hint" }, "Kein gekoppelter Rechner hat dieses Projekt ausgecheckt."),
+    models,
     h(
       "div",
       { class: "det-actions" },
@@ -214,7 +269,7 @@ function startPart(n: number): HTMLElement[] {
       ),
       h("button", { class: "btn", disabled: none || starting, title: "Entscheidet ohne Rückfrage – nächster Mensch erst bei der Abnahme.", onclick: () => start("auto") }, "Auto-Grillen"),
       h("span", { class: "sc-grow" }),
-      advisorField("grill-advisor"),
+      advisor,
     ),
     h("p", { class: "grill-hint" }, "Grillen: du beantwortest die Fragen im Hollr-Chat. Auto-Grillen entscheidet ohne Rückfrage – der nächste Mensch erst bei der Abnahme."),
   ];

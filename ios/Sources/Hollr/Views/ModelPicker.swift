@@ -64,6 +64,12 @@ struct ModelPicker: View {
     var note: String? = nil
     /// what went wrong on confirming
     var problem: String? = nil
+    /// the first row: what choosing no model means here
+    var emptyTitle = String(localized: "Standard des Agents")
+    /// false when the level is chosen outside the dialog
+    var showsLevel = true
+    /// a list the caller already holds; fetched here when nil or without models
+    var preloaded: ModelList? = nil
     var onConfirm: (() -> Void)? = nil
     @State private var list: ModelList?
     @State private var error: String?
@@ -103,7 +109,7 @@ struct ModelPicker: View {
                 Text(current).font(Typo.mono).lineLimit(1).truncationMode(.middle)
             }
         }
-        if let list, !list.levels.isEmpty {
+        if showsLevel, let list, !list.levels.isEmpty {
             DialogField(label: list.levelName) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     Segmented(label: list.levelName,
@@ -127,7 +133,7 @@ struct ModelPicker: View {
             .redacted(reason: .placeholder)
         }
         if search.isEmpty, onConfirm == nil {
-            row(id: nil, name: String(localized: "Standard des Agents"), detail: nil)
+            row(id: nil, name: emptyTitle, detail: nil)
         }
         let recent = RecentModels.list(kind).compactMap { id in list?.models.first { $0.id == id } }
         if search.isEmpty, !recent.isEmpty {
@@ -186,6 +192,10 @@ struct ModelPicker: View {
     }
 
     private func load(refresh: Bool) async {
+        if !refresh, let preloaded, !preloaded.models.isEmpty {
+            list = preloaded
+            return
+        }
         do {
             list = try await HollrClient.models(server, kind: kind, refresh: refresh)
             error = nil

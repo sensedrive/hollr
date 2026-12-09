@@ -1,7 +1,8 @@
 // Server-side helpers for Settings, Server info and Tools (`sysinfo` and `tools` gates).
 // JSON shapes mirror server/src/sysinfo.ts and server/src/tools.ts.
-import { gate } from "./api";
+import { gate, type ModelList } from "./api";
 import { lang, t } from "./i18n";
+import type { ModelSettings, ModelSettingsPatch } from "./modelSettings";
 
 export interface ProcessInfo {
   pid: number;
@@ -75,6 +76,13 @@ export const restartWatch = async (server: string) =>
 
 /** `gh auth setup-git` on the server: git asks gh for github.com instead of the macOS keychain (server/src/secrets.ts). */
 export const setupGit = (server: string) => gate(server, "secrets", { op: "setup-git" });
+
+/** This machine's models (`settings` gate, server/src/settings.ts) with omp's models and levels – the pickers' choices. */
+export const modelSettings = (server: string) =>
+  gate<{ settings: ModelSettings; omp: ModelList }>(server, "settings", { op: "get", omp: true });
+/** A patch; the reply carries what is stored now (models by id). */
+export const setModelSettings = (server: string, patch: ModelSettingsPatch) =>
+  gate<{ settings: ModelSettings }>(server, "settings", { op: "set", ...patch });
 
 /** `dirs {path}` – subfolders of a path in the server's home directory (server/src/dirs.ts). */
 export interface DirEntry {

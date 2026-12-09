@@ -4,8 +4,9 @@
 import { hasHost, openSession, sc } from "./api";
 import { derive } from "./derive";
 import { ADVISOR_RE, isLiveGrill, rememberAdvisor } from "./grill";
+import { advisorModel, grillRequest } from "./startmodels";
 import { errorText, hooks, prefGet, prefSet, serverLabel, state, toast } from "./state";
-import type { Grill, GrillMode } from "./types";
+import type { Grill, GrillMode, StartOverride } from "./types";
 
 /** `${slug}#${n}` of starts in flight */
 const starting = new Set<string>();
@@ -29,9 +30,11 @@ function hasLiveGrill(slug: string, n: number): boolean {
 }
 
 /**
- * Starts one grill. Interactive grills open their session in Hollr: the questions come there.
+ * Starts one grill. Interactive grills open their session in Hollr: the questions come there. `advisor`: the choice
+ * of the advisor field (a model, „ohne“, or the first choice – see `grillRequest`). `pick`: the model and level
+ * chosen for this one start – without it the machine's setting applies.
  */
-export async function startGrill(server: string, n: number, mode: GrillMode, advisor: string | null): Promise<boolean> {
+export async function startGrill(server: string, n: number, mode: GrillMode, advisor: string, pick?: StartOverride): Promise<boolean> {
   const slug = state.slug;
   const key = derive().issues.get(n)?.jira ?? null;
   const id = ticketKey(slug, n);
@@ -40,16 +43,17 @@ export async function startGrill(server: string, n: number, mode: GrillMode, adv
     toast(`Für #${n} läuft schon ein Grill.`);
     return false;
   }
-  if (advisor && !ADVISOR_RE.test(advisor)) {
+  const own = mode === "auto" ? advisorModel(advisor) : null;
+  if (own && !ADVISOR_RE.test(own)) {
     toast("Advisor: nur Buchstaben, Ziffern und . : / - _ (höchstens 60 Zeichen).");
     return false;
   }
   starting.add(id);
   hooks.render();
   try {
-    const { grill, note } = await sc.grillStart(server, slug, { n, key, mode, advisor: mode === "auto" ? advisor : null });
+    const { grill, note } = await sc.grillStart(server, slug, grillRequest({ n, key, mode }, advisor, state.machineModels.get(server) ?? null, pick));
     putGrill(server, grill);
-    remember(server, mode, advisor);
+    remember(server, mode, own);
     toast(`${mode === "auto" ? "Auto-Grill" : "Grill"} für #${n} auf ${serverLabel(server)} gestartet`, "info");
     if (note) toast(`#${n}: ${note}`);
     if (mode === "interactive" && grill.pane && hasHost()) openSession(server, grill.pane);

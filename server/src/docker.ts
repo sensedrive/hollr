@@ -981,6 +981,13 @@ async function runJob(job: CleanJob): Promise<void> {
 
 const jobs = new JobQueue("docker", runJob);
 
+/** The removal jobs as the apps see them (a job whose worker died has failed); queued ones get a worker. */
+export const liveJobs = (now: number, cli: string[], spawn: Spawn): CleanJob[] =>
+  jobs.live(now, cli, spawn);
+
+/** What `retry` / `dismiss` take for a job's key: the entry's key itself. */
+export const jobRef = (key: string) => ({ key });
+
 /** Checks the entries now (refusals answer at once) and queues them; with many, a refused one fails on its row. */
 function queueRemove(req: DockerRequest, now: number) {
   const scan = readScan();

@@ -40,9 +40,37 @@ enum DemoMode {
         case "shared": json = sharedOp(body, on: server)
         case "machines": json = ["machines": [], "requests": []]
         case "chats": json = chatsOp(body, on: server)
+        case "settings": json = settingsOp(body, on: server)
         default: json = [:]
         }
         return (try? JSONSerialization.data(withJSONObject: json)) ?? Data("{}".utf8)
+    }
+
+    /// the agent models and advisor per demo server (`settings` gate): what a `set` sent stays for the process
+    private static var agentSettings: [UUID: [String: Any]] = [:]
+
+    private static func settingsOp(_ body: [String: Any], on server: Server) -> [String: Any] {
+        let settings: [String: Any] = lock.withLock {
+            var stored = agentSettings[server.id] ?? [
+                "models": ["grill": ["model": "anthropic/claude-opus-5-5", "level": "high"]],
+                "advisor": NSNull(), "updatedAt": NSNull(),
+            ]
+            if body["op"] as? String == "set" {
+                var models = stored["models"] as? [String: Any] ?? [:]
+                for (role, choice) in body["models"] as? [String: Any] ?? [:] { models[role] = choice }
+                stored["models"] = models
+                if let advisor = body["advisor"] { stored["advisor"] = advisor }
+                agentSettings[server.id] = stored
+            }
+            return stored
+        }
+        guard body["omp"] as? Bool == true else { return ["settings": settings] }
+        let omp: [String: Any] = [
+            "kind": "omp", "levelName": "Thinking", "canSwitch": true,
+            "levels": ["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max"],
+            "models": [["id": "anthropic/claude-opus-5-5", "name": "Claude Opus 5.5", "group": "anthropic"]],
+        ]
+        return ["settings": settings, "omp": omp]
     }
 
     /// spaces hidden with „Verstecken“ per demo server (in memory, like the servers); nil = not touched yet: the

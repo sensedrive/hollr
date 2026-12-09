@@ -4,20 +4,22 @@
  * the relay falls back to /api/host/* of this plugin's own machine.
  */
 import { reconnectPolicy } from "./reconnect";
+import { askModels, type ModelsAnswer } from "./startmodels";
 import type {
   AdvanceResult,
   BranchCheckout,
   CheckoutResult,
   Grill,
-  GrillMode,
+  GrillStart,
   HeadPull,
   LogChunk,
   Project,
   QueuePatch,
   QueueState,
-  RunConfig,
+  RunConfigPatch,
   RunPreview,
   Server,
+  SessionFields,
   SetupCheck,
   SetupFileInfo,
   SetupFilePath,
@@ -286,17 +288,26 @@ export const sc = {
   queue: (server: string, slug: string) => gate<QueueState>(server, { op: "queue", slug }),
   /** each given field replaces the stored one; `tickets` merges (null removes an issue's flags) */
   queueSet: (server: string, slug: string, patch: QueuePatch) => gate<QueueState>(server, { op: "queue-set", slug, ...patch }),
-  /** starts the track's next segment (`force`: also after a failed run); an older hollr answers „Unbekannte Operation“ */
-  advance: (server: string, slug: string, track: string, force = false) =>
-    gate<AdvanceResult>(server, force ? { op: "advance", slug, track, force: true } : { op: "advance", slug, track }, 60_000),
+  /**
+   * starts the track's next segment (`force`: also after a failed run; `session`: model and level of this start's
+   * session instead of the machine's setting); an older hollr answers „Unbekannte Operation“
+   */
+  advance: (server: string, slug: string, track: string, force = false, session: SessionFields = {}) =>
+    gate<AdvanceResult>(server, { op: "advance", slug, track, ...(force ? { force: true } : {}), ...session }, 60_000),
   /** Ctrl-C into the track's run, its lock ends „gestoppt“ */
   trackStop: (server: string, slug: string, track: string) => gate(server, { op: "track-stop", slug, track }),
-  /** the exact skill line `start` would send with the same arguments – starts and writes nothing */
-  preview: (server: string, slug: string, config: RunConfig, tickets: number[] = []) =>
-    gate<RunPreview>(server, tickets.length ? { op: "preview", slug, config, tickets } : { op: "preview", slug, config }, 60_000),
+  /**
+   * the exact skill line `start` would send with the same arguments, and what its session and build agents would
+   * start with – starts and writes nothing. A config without `agent` is filled in as every start does.
+   */
+  preview: (server: string, slug: string, config: RunConfigPatch, tickets: number[] = [], session: SessionFields = {}) =>
+    gate<RunPreview>(server, { op: "preview", slug, config, ...(tickets.length ? { tickets } : {}), ...session }, 60_000),
   release: (server: string) => gate(server, { op: "release" }),
-  /** `note`: why the main checkout stayed behind its upstream (the grill reads the old state) */
-  grillStart: (server: string, slug: string, g: { n: number; key: string | null; mode: GrillMode; advisor: string | null }) =>
+  /**
+   * `note`: why the main checkout stayed behind its upstream (the grill reads the old state). `model` / `effort`
+   * only when picked for this start – without them the machine's setting applies.
+   */
+  grillStart: (server: string, slug: string, g: GrillStart & SessionFields) =>
     gate<{ grill: Grill; note?: string }>(server, { op: "grill-start", slug, ...g }, 120_000),
   // ---- setup of a project on another machine („Maschine wechseln“); file contents only pass through, never kept
   /** checklist of the machine; `expect`: the files the source has (only those are checked) */
@@ -346,6 +357,14 @@ async function toolsGate(server: string, stdin: Record<string, unknown>): Promis
   if (r.error || !r.tools) throw new Error(r.error ?? "Werkzeuge: keine Antwort");
   return r.tools;
 }
+
+/**
+ * Gate `settings` – this machine's models (Settings › Modelle) with omp's models and thinking levels; without the
+ * list when only the second, plain call answered. `no-gate`: the machine's hollr has no such gate (it answers
+ * `not_allowed` – as {error} through the relay, as a failure through /api/host/gate). null: no answer.
+ */
+export const machineModels = (server: string): Promise<ModelsAnswer> =>
+  askModels((omp) => gate<unknown>(server, omp ? { op: "get", omp: true } : { op: "get" }, omp ? 20_000 : 10_000, "settings"));
 
 /** Opens the run's omp session in Hollr. */
 export function openSession(server: string, pane: string): void {

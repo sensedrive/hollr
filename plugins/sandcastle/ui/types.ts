@@ -71,7 +71,7 @@ export interface RunIssue {
 /** What a run does after the PR (skill flags --kein-testserver / --no-testnote / --testnote / --screencast). */
 export type RunTest = "none" | "note" | "instructions" | "video";
 
-/** `start`/`preview` config of the gate. */
+/** A run config with its agent named: what a start builds with (`start`/`preview` of the gate). */
 export interface RunConfig {
   agent: string;
   provider?: string;
@@ -83,12 +83,92 @@ export interface RunConfig {
   branch?: string;
 }
 
-/** `preview`: the skill line a start would send; scope = stories/issues of a loop without queue mode, else null. */
+/**
+ * A run config as the board sends it (`queue-set`, `preview`). Without `agent` it is not pinned: every start builds
+ * with the machine's build-agent model (Settings › Modelle), else the project's default agent – a later change of
+ * the setting still counts. With one it stays as it is.
+ */
+export type RunConfigPatch = Omit<RunConfig, "agent"> & { agent?: string };
+
+/** A machine's run settings as `queue` returns them; `agent` null: not pinned (see `RunConfigPatch`). */
+export interface StoredRunConfig {
+  agent: string | null;
+  provider?: string | null;
+  model?: string | null;
+  parallel: number;
+  test: RunTest;
+  split: "batch" | "single";
+  branch?: string | null;
+}
+
+/**
+ * `preview`: the skill line a start would send; scope = stories/issues of a loop without queue mode, else null.
+ * `session` (what the driving omp session would start with; empty = omp's defaults) and `agents` (the build agents;
+ * `thinking` = the level from the machine's setting) are missing with a hollr from before the `settings` gate.
+ */
 export interface RunPreview {
   prompt: string;
   queueMode: boolean;
   order: number[];
   scope: number[] | null;
+  session?: { model?: string; level?: string };
+  agents?: { agent: string; provider: string | null; model: string | null; thinking: string | null };
+}
+
+// ---- gate `settings`: this machine's omp models (Settings › Modelle), per machine and not synced
+
+export type ModelRole = "grill" | "autoGrill" | "ticket" | "sandcastleSession" | "sandcastleAgents";
+
+/** null = not set: omp's default (`sandcastleAgents`: the project's default agent) */
+export interface ModelChoice {
+  model: string | null;
+  level: string | null;
+}
+
+export interface MachineSettings {
+  models: Record<ModelRole, ModelChoice>;
+  /** auto-grill: the advisor a start without one consults */
+  advisor: string | null;
+  updatedAt: string | null;
+}
+
+/** omp's models and thinking levels on a machine – the pickers' choices; `models` is empty when omp did not answer */
+export interface ModelList {
+  kind: string;
+  models: { id: string; name: string; group: string }[];
+  levels: string[];
+  levelName: string;
+  canSwitch: boolean;
+  fast?: string;
+}
+
+/** `settings` `get` with `omp: true` */
+export interface MachineModels {
+  settings: MachineSettings;
+  omp?: ModelList;
+}
+
+/** The model and level a user picked for one start, on top of the machine's setting; "" = not picked. */
+export interface StartOverride {
+  model: string;
+  effort: string;
+}
+
+/** What a start (`grill-start`, `advance`, `preview`) carries for its session: only what was picked. */
+export interface SessionFields {
+  model?: string;
+  effort?: string;
+}
+
+/**
+ * The ticket and mode of a `grill-start`. `advisor` (auto-grill): a model; null – none, also where the machine has
+ * one of its own; absent – the machine's, if it has one.
+ */
+export interface GrillStart {
+  n: number;
+  key: string | null;
+  mode: GrillMode;
+  advisor?: string | null;
 }
 
 export interface Run {
@@ -246,14 +326,14 @@ export interface QueueState {
   order: number[];
   tickets: Record<string, TicketFlags>;
   /** this machine's run settings for the repo (all its tracks); null = project defaults */
-  config?: RunConfig | null;
+  config?: StoredRunConfig | null;
   tracks?: Track[];
 }
 
 /** What `queue-set` replaces (`tickets` merges: null removes an issue's flags; a track keeps its stored halt/ran unless given). */
 export interface QueuePatch {
   tickets?: Record<string, TicketFlags | null>;
-  config?: RunConfig | null;
+  config?: RunConfigPatch | null;
   tracks?: TrackPatch[];
 }
 
