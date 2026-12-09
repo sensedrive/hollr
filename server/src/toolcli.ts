@@ -17,6 +17,8 @@ export interface Param {
   required: boolean;
   /** the literal `null` is a value of its own (e.g. „omp's default even where a setting exists“) */
   nullable: boolean;
+  /** `json` that may also be plain text: what is not JSON is taken as the text */
+  text: boolean;
   choices?: string[];
   default?: unknown;
   description?: string;
@@ -36,6 +38,9 @@ interface JsonSchema {
 
 /** A wrong command line; shown with the tool's usage. English like the catalog: this is the agents' surface. */
 class UsageError extends Error {}
+
+/** `--help` / `-h` where an option stands. */
+class HelpWanted extends Error {}
 
 export interface ToolCliIo {
   /** argv that runs this hollr again (for the gate children) */
@@ -61,7 +66,9 @@ export function paramsOf(def: ToolDef): Param[] {
   const schema = z.toJSONSchema(def.input, { io: "input" }) as JsonSchema;
   const required = new Set(schema.required ?? []);
   return Object.entries(schema.properties ?? {}).map(([name, raw]) => {
-    const variants = raw.anyOf ?? [raw];
+    // `.nullable()` on a union nests it: anyOf [anyOf […], null]
+    const flat = (s: JsonSchema): JsonSchema[] => (s.anyOf ? s.anyOf.flatMap(flat) : [s]);
+    const variants = flat(raw);
     const values = variants.filter((v) => v.type !== "null");
     // a real union has no single command-line form: JSON
     const one = values.length === 1 ? values[0] : undefined;
@@ -70,6 +77,7 @@ export function paramsOf(def: ToolDef): Param[] {
       kind: kindOf(one),
       required: required.has(name),
       nullable: values.length < variants.length,
+      text: !one && values.some((v) => v.type === "string"),
       choices: one?.enum?.map(String),
       default: raw.default ?? one?.default,
       description: raw.description ?? one?.description,
@@ -111,7 +119,12 @@ function typed(p: Param, text: string): unknown {
     case "numbers":
       return text.startsWith("[") ? fromJson(text, `--${p.name}`) : text.split(",").map(number);
     case "json":
-      return fromJson(text, `--${p.name}`);
+      if (!p.text) return fromJson(text, `--${p.name}`);
+      try {
+        return JSON.parse(text);
+      } catch {
+        return text;
+      }
   }
 }
 
@@ -144,6 +157,8 @@ export function parseArgs(
       loose.push(...argv.slice(i + 1));
       break;
     }
+    // only where an option stands: a value that reads `--help` (after `--`, or after an option that takes it) stays
+    if (arg === "--help" || arg === "-h") throw new HelpWanted();
     if (!arg.startsWith("--")) {
       loose.push(arg);
       continue;
@@ -176,7 +191,10 @@ export function parseArgs(
       continue;
     }
     if (p.kind === "boolean" && inline === undefined) {
-      args[p.name] = true;
+      // `--force false` is a value, not `--force` and a stray word that would fill another parameter
+      const next = argv[i + 1];
+      args[p.name] = next === "false" ? false : true;
+      if (next === "true" || next === "false") i++;
       continue;
     }
     const text = inline ?? argv[++i];
@@ -297,10 +315,6 @@ export const findTool = (command: string): ToolDef | undefined =>
 /** `hollr <tool> …`: the result as JSON on stdout; exit 1 with the reason on stderr when the tool or the gate
  *  refuses, 2 for a wrong command line. */
 export async function toolCommand(def: ToolDef, argv: string[], io: ToolCliIo): Promise<number> {
-  if (argv.includes("--help") || argv.includes("-h")) {
-    io.out(helpText(def));
-    return 0;
-  }
   const params = paramsOf(def);
   let args: Record<string, unknown>;
   try {
@@ -313,6 +327,10 @@ export async function toolCommand(def: ToolDef, argv: string[], io: ToolCliIo): 
       );
     args = checked.data;
   } catch (err) {
+    if (err instanceof HelpWanted) {
+      io.out(helpText(def));
+      return 0;
+    }
     if (!(err instanceof UsageError)) throw err;
     io.err(`${err.message}\n\n${usageLine(def, params)}   (hollr ${def.name} --help)`);
     return 2;

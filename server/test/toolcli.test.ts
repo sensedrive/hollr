@@ -72,6 +72,32 @@ describe("argv to a tool's arguments", () => {
     expect(() => args("wait_session", ["w1:p2", "--timeout_s"])).toThrow("needs a value");
   });
 
+  test("a boolean takes a following true / false as its value, never as another parameter's", () => {
+    expect(args("remove_docker", ["img:abc", "--force", "false"])).toMatchObject({
+      keys: ["img:abc"],
+      force: false,
+    });
+    expect(args("remove_docker", ["--force", "true", "img:abc"])).toMatchObject({
+      keys: ["img:abc"],
+      force: true,
+    });
+    expect(args("hide_space", ["w1", "--hidden", "false"])).toEqual({ ws: "w1", hidden: false });
+  });
+
+  test("a union that takes text: plain text works, JSON still does", () => {
+    const shared = (argv: string[]) => parseArgs(paramsOf(tool("set_shared_state")), argv, noRead);
+    expect(shared(["chatTitles", "Mein Titel", "--entry", "c1"])).toEqual({
+      key: "chatTitles",
+      value: "Mein Titel",
+      entry: "c1",
+    });
+    expect(shared(["mySessions", '["w1:p2","w3:p1"]'])).toEqual({
+      key: "mySessions",
+      value: ["w1:p2", "w3:p1"],
+    });
+    expect(shared(["unread", "true", "--entry", "w1:p2"])).toMatchObject({ value: true });
+  });
+
   test("null is a value of its own, an option left out stays absent", () => {
     const given = args("grill_start", ["acme/shop", "--key", "SHOP-1", "--model", "null"]);
     expect(given.model).toBeNull();
@@ -224,6 +250,15 @@ describe("hollr <tool>", () => {
     const help = await run("grill_start", ["--help"], { must: "not run" });
     expect(help.code).toBe(0);
     expect(help.out).toStartWith("hollr grill_start <slug>");
+    // --help as a value is a value: the prompt is sent, no help is shown
+    for (const argv of [
+      ["w1:p2", "--", "--help"],
+      ["w1:p2", "--text", "-h"],
+    ]) {
+      const sent = await run("send_prompt", argv);
+      expect(sent.code).toBe(0);
+      expect(JSON.parse(sent.out)).toMatchObject({ command: "prompt w1:p2" });
+    }
   });
 });
 

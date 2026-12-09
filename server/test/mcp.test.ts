@@ -898,8 +898,10 @@ describe("tools for what the apps show", () => {
       args: { id: "sandcastle", path: "/api/issues?slug=acme%2Fshop" },
       command: "plugins",
       body: { op: "api", id: "sandcastle", path: "/api/issues?slug=acme%2Fshop" },
-      readOnly: true,
+      readOnly: false,
     },
+    { name: "restart_watcher", command: "tools", body: { op: "restart-watch" }, readOnly: false },
+    { name: "push_test", command: "push", body: { op: "test" }, readOnly: false },
     {
       name: "worktree_check",
       args: { path: "/home/u/wt/shop-1" },
@@ -1194,7 +1196,6 @@ describe("hollr mcp", () => {
       "integrations_status",
       "list_plugins",
       "plugin_updates",
-      "plugin_api",
       "worktree_check",
       "read_stash",
     ])
@@ -1213,6 +1214,10 @@ describe("hollr mcp", () => {
       "retry_job",
       "dismiss_job",
       "upload_file",
+      // starts the plugin's process
+      "plugin_api",
+      "restart_watcher",
+      "push_test",
       "set_shared_state",
       "hide_space",
       "github_setup_git",

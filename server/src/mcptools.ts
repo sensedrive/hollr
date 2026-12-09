@@ -786,6 +786,8 @@ export const TOOLS: ToolDef[] = [
         .nullable(),
     }),
     readOnly: false,
+    // a list is replaced whole and null empties it: pins or „Meine Sitzungen“ can be gone
+    destructive: true,
     run: (a, ctx) =>
       ctx.gate("shared", {
         op: "patch",
@@ -1202,6 +1204,26 @@ export const TOOLS: ToolDef[] = [
     run: (a, ctx) => ctx.gate("tools", { op: "run", name: a.name, lang: "de" }),
   }),
   tool({
+    name: "restart_watcher",
+    group: "server",
+    title: "Restart watcher",
+    description:
+      "Restarts Hollr's watcher on this machine (the setup checklist's fix): the service that keeps herdr running, sends the push notices and runs the Sandcastle autopilot. Answers ok when it came back.",
+    input: z.object({}),
+    readOnly: false,
+    run: (_, ctx) => ctx.gate("tools", { op: "restart-watch" }),
+  }),
+  tool({
+    name: "push_test",
+    group: "server",
+    title: "Send test notice",
+    description:
+      "Sends a test push notice to every paired phone, as the apps' „Test-Mitteilung“ does; answers whether push is set up and how many notices went out.",
+    input: z.object({}),
+    readOnly: false,
+    run: (_, ctx) => ctx.gate("push", { op: "test" }),
+  }),
+  tool({
     name: "list_jobs",
     group: "server",
     title: "List jobs",
@@ -1336,7 +1358,7 @@ export const TOOLS: ToolDef[] = [
     group: "server",
     title: "Plugin API",
     description:
-      "A GET of the plugin's own API (`/api/…`, with a query if it takes one), started if it is not running; returns the plugin's JSON. The Sandcastle board, for one, answers its issues and runs here.",
+      "A GET of the plugin's own API (`/api/…`, with a query if it takes one), started if it is not running; returns the plugin's JSON. The Sandcastle board, for one, answers its issues and runs here. Not a reading tool: it may start the plugin's process.",
     input: z.object({
       id: pluginId,
       path: z
@@ -1345,7 +1367,7 @@ export const TOOLS: ToolDef[] = [
         .max(2000)
         .describe("path under /api/, e.g. /api/issues?slug=acme/shop"),
     }),
-    readOnly: true,
+    readOnly: false,
     run: (a, ctx) => ctx.gate("plugins", { op: "api", id: a.id, path: a.path }),
   }),
 
@@ -1932,10 +1954,7 @@ export const GATE_SURFACE: Record<GateCommand, GateCover> = {
   sysinfo: { tools: ["server_info"] },
   models: { tools: ["list_models"] },
   model: { tools: ["switch_model"] },
-  tools: {
-    tools: ["tool_versions", "update_tool"],
-    appOnlyOps: { "restart-watch": "restarts the push watcher (setup checklist): push transport" },
-  },
+  tools: { tools: ["tool_versions", "update_tool", "restart_watcher"] },
   links: { tools: ["session_links"] },
   plugins: {
     tools: ["list_plugins", "plugin_updates", "update_plugin", "plugin_api"],
@@ -1989,7 +2008,16 @@ export const GATE_SURFACE: Record<GateCommand, GateCover> = {
       tidy: "the detached tidy pass's own entry (spaces starts it), not a request",
     },
   },
-  push: { appOnly: "push: device and Live Activity tokens, the APNs key, the test notice" },
+  push: {
+    tools: ["push_test"],
+    appOnlyOps: {
+      setup: "stores the APNs key: an access Hollr stores",
+      export: "hands the APNs key to a paired device: an access Hollr stores",
+      register: "a phone's device token: push transport",
+      activity: "a Live Activity's token: push transport",
+      unregister: "a phone's device token: push transport",
+    },
+  },
   spaces: { tools: ["list_spaces"] },
   attach: { appOnly: "the pane's real terminal as a byte stream" },
   shell: { appOnly: "the phone's own shell as a byte stream" },
