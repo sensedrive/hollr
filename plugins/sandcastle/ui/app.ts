@@ -5,7 +5,7 @@
  * on its own and re-renders when it arrives – nothing waits for the slowest machine. The Läufe/log screen is reached
  * only from Story-Details („Logs“).
  */
-import { writing } from "./actions";
+import { statusAnswered, writing } from "./actions";
 import { api, type HostTheme, hostEvents, hostTheme, initToken, peekClose, sc, servers } from "./api";
 import { dragging } from "./drag";
 import { fill, h, icon, reconcile } from "./dom";
@@ -353,7 +353,9 @@ async function loadStatus(s: Server): Promise<void> {
     `status:${s.id}`,
     async () => {
       try {
-        state.statuses.set(s.id, await sc.status(s.id));
+        const asked = Date.now();
+        const next = await sc.status(s.id);
+        state.statuses.set(s.id, statusAnswered(s.id, asked, next));
         state.fresh.statuses.add(s.id);
         if (state.statusErrors.get(s.id)?.startsWith("Status")) state.statusErrors.delete(s.id);
       } catch (err) {
@@ -501,7 +503,7 @@ function isActive(slug: string, picked: ReadonlySet<string>): boolean {
   for (const q of state.queues.get(slug)?.values() ?? []) if (q.tracks?.length || q.order.length) return true;
   for (const st of state.statuses.values()) {
     if (st.runs.some((r) => r.slug === slug && r.status !== "ended")) return true;
-    if (st.tracks?.some((t) => t.slug === slug && t.lock && !t.lock.endedAt)) return true;
+    if (st.tracks?.some((t) => t.slug === slug && ((t.lock && !t.lock.endedAt) || t.cleanup))) return true;
   }
   return false;
 }

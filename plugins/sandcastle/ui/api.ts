@@ -9,6 +9,8 @@ import type {
   AdvanceResult,
   BranchCheckout,
   CheckoutResult,
+  CleanupCheck,
+  CleanupStepId,
   Grill,
   GrillStart,
   HeadPull,
@@ -26,6 +28,7 @@ import type {
   SetupJob,
   Status,
   ToolState,
+  TrackCleanup,
 } from "./types";
 import type { MigratePreview, UpkeepJob, UpkeepProject } from "./upkeep";
 
@@ -298,6 +301,16 @@ export const sc = {
     gate<AdvanceResult>(server, { op: "advance", slug, track, ...(force ? { force: true } : {}), ...session }, 60_000),
   /** Ctrl-C into the track's run, its lock ends „gestoppt“ */
   trackStop: (server: string, slug: string, track: string) => gate(server, { op: "track-stop", slug, track }),
+  // ---- „Aufräumen“ of an ended track run (a server background job; `status` reports it per track)
+  /** what the run left behind and what would be lost (read-only); refuses while the run is active */
+  trackCleanupCheck: (server: string, slug: string, track: string) => gate<CleanupCheck>(server, { op: "track-cleanup-check", slug, track }, 60_000),
+  /** queues the job and answers at once; a chosen step with a loss runs only when it is in `force` */
+  trackCleanup: (server: string, slug: string, track: string, steps: CleanupStepId[], force: CleanupStepId[]) =>
+    gate<{ cleanup: TrackCleanup }>(server, { op: "track-cleanup", slug, track, steps, force }, 60_000),
+  /** a failed job again from its failed step */
+  trackCleanupRetry: (server: string, slug: string, track: string) => gate<{ cleanup: TrackCleanup | null }>(server, { op: "track-cleanup-retry", slug, track }),
+  /** drops a failed job */
+  trackCleanupDismiss: (server: string, slug: string, track: string) => gate<{ cleanup: TrackCleanup | null }>(server, { op: "track-cleanup-dismiss", slug, track }),
   /**
    * the exact skill line `start` would send with the same arguments, and what its session and build agents would
    * start with – starts and writes nothing. A config without `agent` is filled in as every start does.

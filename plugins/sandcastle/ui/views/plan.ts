@@ -6,7 +6,7 @@
  * action. Stories are dragged from „Bereit“ onto a track of their own project or onto „Frei“, within a track and
  * between the project's tracks; while one hangs under the pointer the other projects' tracks fade. A story's menu
  * (⋯, right click, long press) links, moves, sets test wishes and takes it out. Story-Details open in the side panel
- * (a sheet on phones), the run settings of a project on a machine in a popover. Phones (≤ 699 px): a strip of
+ * (a sheet on phones), the run settings of a project on a machine and the cleanup of an ended run in modals. Phones (≤ 699 px): a strip of
  * machines with their track cards and „Frei“, the selected track below, „+ Bereit“ as a sheet; a drag turns the strip
  * into the machine pick. Columns are rebuilt only when what they show changes, so polls never reset a scrolled list.
  */
@@ -39,6 +39,7 @@ import { ICON } from "../icons";
 import { normaliseFlags, since } from "../model";
 import {
   type BlockTrack,
+  cleanupNote,
   dropIndex,
   type FreeSlot,
   findStory,
@@ -74,8 +75,10 @@ import {
 import { errorText, hooks, pickKey, prefGet, prefSet, projectOn, projects, queueOf, reloadMachineModels, serverLabel, state, toast, visibleProjects } from "../state";
 import { hasStep, TEST_STEPS, toggleStep } from "../testLevel";
 import type { Run, RunTest, StoredRunConfig, TicketFlags } from "../types";
+import { cleanupBox, cleanupConfirm, cleanupFoot } from "./cleanup";
 import { machineSwitchModal } from "./machineswitch";
 import { menuRow, popover } from "./menu";
+import { layer } from "./modal";
 import { type ModelPick, modelPart } from "./modelpick";
 import { claimPanel, closeSidebar, projectTag } from "./sidebar";
 
@@ -320,8 +323,13 @@ function actOn(el: HTMLElement): void {
       if (ref?.from && card) storyMenu(ref, card);
       break;
     case "settings":
-      settingsPopover(slug, server, track, el);
+      settingsModal(slug, server, track);
       break;
+    case "cleanup": {
+      const t = trackOf(slug, { server, track });
+      if (t) cleanupConfirm(slug, server, track, stateText(t));
+      break;
+    }
     case "add-track":
       addTrack(slug, server).then((id) => id && pick(slug, { server, track: id }));
       break;
@@ -438,7 +446,9 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const interrupted = (t: Pick<PlanTrack, "state" | "halt">) => t.state === "halted" && interruptedOpen(t.halt) !== null;
 /** the state a track shows: an interrupted halt is its own („unterbrochen“, yellow) */
 const shownState = (t: PlanTrack) => (interrupted(t) ? "interrupted" : t.state);
-const stateText = (t: PlanTrack) => (interrupted(t) ? "unterbrochen" : trackLabel(t));
+const stateText = (t: PlanTrack) => (t.cleanup ? cleanupNote(t.cleanup).state : interrupted(t) ? "unterbrochen" : trackLabel(t));
+/** the colour of the state word: a cleanup job's own (working / failed), else the track's */
+const stateTone = (t: PlanTrack) => (t.cleanup ? (t.cleanup.phase === "failed" ? "halted" : "running") : shownState(t));
 
 // ---- pieces
 
@@ -654,6 +664,7 @@ function interruptedNote(t: PlanTrack): HTMLElement {
 
 /** What a track says about itself under its head (special states). */
 function noteOf(t: PlanTrack, m: PlanMachine): HTMLElement | null {
+  if (t.cleanup) return cleanupBox(t.cleanup);
   if (interrupted(t)) return interruptedNote(t);
   const label = t.server.label;
   const text =
@@ -672,8 +683,9 @@ function noteOf(t: PlanTrack, m: PlanMachine): HTMLElement | null {
   return text ? h("p", { class: "sc-note", "data-state": t.state }, text) : null;
 }
 
-/** The track's one action at the bottom. */
+/** The track's one action at the bottom (an ended run: also „Aufräumen“; its cleanup job: the job's). */
 function footOf(slug: string, t: PlanTrack): HTMLElement | null {
+  if (t.cleanup) return cleanupFoot(slug, t, t.cleanup);
   const at = { "data-slug": slug, "data-server": t.server.id, "data-track": t.id };
   const btn = (act: string, ico: string, text: string, primary = false) =>
     h("button", { class: `btn small${primary ? " primary" : " ghost"}`, "data-act": act, ...at }, icon(ico, "sc-ico"), text);
@@ -682,7 +694,13 @@ function footOf(slug: string, t: PlanTrack): HTMLElement | null {
     return t.auto
       ? h("footer", { class: "sc-foot" }, btn("pause", ICON.pause, "Anhalten"))
       : h("footer", { class: "sc-foot" }, h("span", { class: "sc-dim sc-grow" }, icon(ICON.pause, "sc-ico"), " hält danach an"), btn("go-on", ICON.play, "Doch weiter"));
-  if (t.state === "paused" || t.state === "halted") return h("footer", { class: "sc-foot" }, btn("resume", ICON.play, "Fortsetzen", true));
+  if (t.state === "paused" || t.state === "halted")
+    return h(
+      "footer",
+      { class: "sc-foot" },
+      btn("resume", ICON.play, "Fortsetzen", true),
+      t.cleanable ? h("button", { class: "btn small", "data-act": "cleanup", ...at, title: "Entfernt, was der Lauf angelegt hat – im Hintergrund" }, "Aufräumen") : null,
+    );
   if (t.state === "offline")
     return waiting ? h("footer", { class: "sc-foot" }, h("button", { class: "btn small", "data-act": "move-list", ...at }, icon(ICON.move, "sc-ico"), "Liste umziehen")) : null;
   if (t.state === "free" && t.index > 1 && !t.run)
@@ -712,7 +730,7 @@ function trackEl(d: ProjectView, m: PlanMachine, t: PlanTrack, phone: boolean, a
     addable && !phone && m.state === "ok" && !m.old
       ? h("button", { class: "sc-icon-btn", "data-act": "add-track", ...at, "aria-label": `Weitere Spur für ${d.project?.name ?? d.slug} auf ${t.server.label}`, title: `＋ Weitere Spur für ${d.project?.name ?? d.slug} auf ${t.server.label} – läuft gleichzeitig` }, icon(ICON.plus, "sc-ico"))
       : null;
-  const stateEl = h("span", { class: "sc-state", "data-state": shownState(t) }, stateText(t));
+  const stateEl = h("span", { class: "sc-state", "data-state": stateTone(t) }, stateText(t));
   const head = phone
     ? h(
         "header",
@@ -1061,7 +1079,7 @@ function stripCard(d: ProjectView, t: PlanTrack, on: boolean): HTMLElement {
       "data-state": shownState(t),
     },
     h("span", { class: "sc-lane-row" }, h("span", { class: "sc-dot", "data-state": shownState(t) }), projectTag(d.slug), h("b", {}, `Spur ${t.index}`)),
-    h("span", { class: "sc-state", "data-state": shownState(t) }, sub),
+    h("span", { class: "sc-state", "data-state": stateTone(t) }, sub),
     kids.length ? kidBar(kids, `${count} gemergt`, true) : h("span", { class: "sc-bar mini" }, h("span", { class: "seg empty" })),
   );
 }
@@ -1227,20 +1245,31 @@ const AFTER_PR: Readonly<Record<Exclude<RunTest, "none">, { label: string; title
   instructions: { label: "Testnotiz", title: "Testanweisung samt Testdaten ans Ticket – braucht den Testserver" },
   video: { label: "Video", title: "Screencast nach der Testnotiz – sie ist sein Drehbuch" },
 };
+/** what the run does after its PR, as the ladder stands */
+const AFTER_PR_TEXT: Readonly<Record<RunTest, string>> = {
+  none: "Kein Testserver – abgenommen wird lokal am PR.",
+  note: "Stack auf workr.",
+  instructions: "Stack auf workr, dann die Testanweisung samt Testdaten ans Ticket.",
+  video: "Stack auf workr, die Testanweisung samt Testdaten ans Ticket, dann der Screencast.",
+};
+
+/** A section of a modal column: „Bau-Agenten“ and what they do. */
+const section = (label: string, caption: string, ...children: (HTMLElement | null)[]) =>
+  h("section", { class: "sc-set-sec", "aria-label": label }, h("div", { class: "sc-set-h" }, h("b", {}, label), h("span", { class: "sc-cap" }, caption)), ...children);
+const field = (label: string, ...children: (HTMLElement | null)[]) => h("div", { class: "sc-set-field" }, h("span", { class: "sc-set-label" }, label), ...children);
 
 /**
- * „Lauf einstellen · <projekt> · <rechner> · Spur N“ (Recto `sandcastle-alle` „Lauf einstellen“, the form of
- * sandcastle-neu-4 with the machine's models): build agents, parallelism, what follows the PR, and the model of the
- * run's session – stored per project and machine, so every track of the project there follows it. The machine is
- * asked for its models when the form opens; one with an older hollr answers none, and the form is the one from
- * before them. No agent is pinned unless the user picks one here (or one is stored): parallelism or the test server
- * alone never store the model.
+ * „Lauf einstellen“ (Recto `sandcastle-alle-2` „Lauf einstellen · Fenster“, the form of sandcastle-neu-4 with the
+ * machine's models): a centred modal, the build agents on the left – tool, model, how many issues at once – and on
+ * the right what follows the PR and the model of the run's session; stored per project and machine, so every track
+ * of the project there follows it. The machine is asked for its models when the form opens; one with an older hollr
+ * answers none, and the form is the one from before them. No agent is pinned unless the user picks one here (or one
+ * is stored): parallelism or the test server alone never store the model.
  */
-function settingsPopover(slug: string, server: string, track: string, anchor: Element): void {
+function settingsModal(slug: string, server: string, track: string): void {
   const p = projectOn(server, slug) ?? viewOf(slug)?.project;
   if (!p) return;
   const label = serverLabel(server);
-  const index = trackOf(slug, { server, track })?.index;
   const stored = queueOf(slug, server)?.config ?? null;
   let cfg: StoredRunConfig = { ...(stored ?? defaultFormConfig(p)) };
   const agents = p.agents.length ? p.agents : [{ key: p.defaults.agent, label: p.defaults.agent, harness: "", model: "" }];
@@ -1250,20 +1279,22 @@ function settingsPopover(slug: string, server: string, track: string, anchor: El
   // a hollr without the `settings` gate wants a complete config: its agent is stored as before
   const legacy = () => state.noSettingsGate.has(server);
   const was = runSessionOf(slug, server);
-  const session: ModelPick = { pick: { model: was?.model ?? "", effort: was?.effort ?? "" }, open: !!was };
-  const body = h("div", { class: "sc-settings" });
+  // the modal has room: the pick for this start is open from the start
+  const session: ModelPick = { pick: { model: was?.model ?? "", effort: was?.effort ?? "" }, open: true };
+  const cols = h("div", { class: "sc-set-cols" });
   const preview = h("pre", { class: "sc-preview", hidden: true });
   const facts = h("div", { class: "sc-preview-facts", hidden: true });
-  const error = h("p", { class: "error small" });
-  let close = () => {};
-  const chip = (text: string, on: boolean, pickIt: () => void, title?: string, disabled = false) =>
+  const { el: overlay, close } = layer("");
+  const chip = (text: string, on: boolean, pickIt: () => void, opts: { title?: string; disabled?: boolean; role: "radio" | "checkbox" }) =>
     h(
       "button",
       {
         class: `sc-chip${on ? " on" : ""}`,
         type: "button",
-        title,
-        disabled,
+        role: opts.role,
+        "aria-checked": String(on),
+        title: opts.title,
+        disabled: opts.disabled,
         onclick: () => {
           pickIt();
           paint();
@@ -1280,10 +1311,10 @@ function settingsPopover(slug: string, server: string, track: string, anchor: El
     const options = agentOptions(agents, cfg, m);
     const harnesses = [...new Set(options.map((o) => o.harness))];
     const harness = options.find((o) => o.value === agentValue(cfg, p, m))?.harness ?? harnesses[0] ?? "";
-    const select = h("select", { "aria-label": "Modell" }, ...options.filter((o) => o.harness === harness).map((o) => h("option", { value: o.value }, o.label)));
+    const select = h("select", { "aria-label": "Modell der Bau-Agenten" }, ...options.filter((o) => o.harness === harness).map((o) => h("option", { value: o.value }, o.label)));
     select.value = agentValue(cfg, p, m);
     // the machine's level goes with the machine's model only
-    const level = h("p", { class: "sc-dim small" });
+    const level = h("span", { class: "sc-cap" });
     const paintLevel = () => {
       const l = agentsLevel(builtAgent(cfg, p, m), m);
       level.hidden = !l;
@@ -1296,65 +1327,81 @@ function settingsPopover(slug: string, server: string, track: string, anchor: El
       cfg = withAgent(cfg, o.agent);
       paintLevel();
     });
+    const tool = AGENT_HARNESS[harness] ?? harness;
+    const steps = TEST_STEPS.flatMap((step, i) => [
+      i ? h("span", { class: "sc-chip-arrow", "aria-hidden": "true" }, "→") : null,
+      chip(
+        AFTER_PR[step].label,
+        hasStep(cfg.test, step),
+        () => {
+          cfg.test = toggleStep(cfg.test, step);
+        },
+        { title: locked ? `nicht wählbar – kein Testserver für ${p.name}` : AFTER_PR[step].title, disabled: locked, role: "checkbox" },
+      ),
+    ]);
     fill(
-      body,
-      h("span", { class: "sc-set-label" }, "Agent"),
-      h(
-        "div",
-        { class: "sc-chips" },
-        ...harnesses.map((x) =>
-          chip(AGENT_HARNESS[x] ?? (x || "Standard"), x === harness, () => {
-            const first = options.find((o) => o.harness === x);
-            if (first) cfg = withAgent(cfg, first.agent);
-          }),
+      cols,
+      section(
+        "Bau-Agenten",
+        "schreiben den Code – je Issue ein Agent in einem eigenen Arbeitsordner",
+        field(
+          "Werkzeug",
+          h(
+            "div",
+            { class: "sc-chips", role: "radiogroup", "aria-label": "Werkzeug" },
+            ...harnesses.map((x) =>
+              chip(
+                AGENT_HARNESS[x] ?? (x || "Standard"),
+                x === harness,
+                () => {
+                  const first = options.find((o) => o.harness === x);
+                  if (first) cfg = withAgent(cfg, first.agent);
+                },
+                { role: "radio" },
+              ),
+            ),
+          ),
         ),
-      ),
-      h("span", { class: "sc-set-label" }, "Modell"),
-      select,
-      level,
-      h("span", { class: "sc-set-label" }, "Kinder gleichzeitig"),
-      h(
-        "div",
-        { class: "sc-stepper" },
-        h("button", { class: "sc-step-btn", type: "button", "aria-label": "Weniger", disabled: cfg.parallel <= 1, onclick: () => setParallel(cfg.parallel - 1) }, "−"),
-        h("b", {}, cfg.parallel),
-        h("button", { class: "sc-step-btn", type: "button", "aria-label": "Mehr", disabled: cfg.parallel >= PARALLEL_MAX, onclick: () => setParallel(cfg.parallel + 1) }, "+"),
-        h("span", { class: "sc-squares", "aria-hidden": "true" }, ...Array.from({ length: PARALLEL_MAX }, (_, i) => h("span", { class: i < cfg.parallel ? "on" : "" }))),
-      ),
-      h("p", { class: "sc-dim small" }, `Bis zu ${cfg.parallel} ${cfg.parallel === 1 ? "Kind" : "Kinder"} einer Story werden zugleich gebaut (1–${PARALLEL_MAX}).`),
-      h("span", { class: "sc-set-label" }, "Nach dem PR"),
-      h(
-        "div",
-        { class: "sc-chips" },
-        ...TEST_STEPS.map((step) =>
-          chip(
-            AFTER_PR[step].label,
-            hasStep(cfg.test, step),
-            () => {
-              cfg.test = toggleStep(cfg.test, step);
-            },
-            locked ? `nicht wählbar – kein Testserver für ${p.name}` : AFTER_PR[step].title,
-            locked,
+        field("Modell der Bau-Agenten", select, level, h("span", { class: "sc-cap" }, `die Agenten, die ${p.name} in .lul-workr.json${tool ? ` für ${tool}` : ""} nennt`)),
+        field(
+          "Issues gleichzeitig bauen",
+          h(
+            "div",
+            { class: "sc-stepper" },
+            h(
+              "span",
+              { class: "sc-step-box" },
+              h("button", { class: "sc-step-btn", type: "button", "aria-label": "weniger", disabled: cfg.parallel <= 1, onclick: () => setParallel(cfg.parallel - 1) }, "−"),
+              h("b", {}, cfg.parallel),
+              h("button", { class: "sc-step-btn", type: "button", "aria-label": "mehr", disabled: cfg.parallel >= PARALLEL_MAX, onclick: () => setParallel(cfg.parallel + 1) }, "+"),
+            ),
+            h("span", { class: "sc-squares", "aria-hidden": "true" }, ...Array.from({ length: PARALLEL_MAX }, (_, i) => h("span", { class: i < cfg.parallel ? "on" : "" }))),
+          ),
+          h(
+            "span",
+            { class: "sc-cap" },
+            cfg.parallel === 1
+              ? `Die Issues einer Story entstehen nacheinander, jedes von einem eigenen Agenten (1–${PARALLEL_MAX}).`
+              : `Bis zu ${cfg.parallel} Issues einer Story entstehen zugleich, jedes von einem eigenen Agenten (1–${PARALLEL_MAX}).`,
           ),
         ),
       ),
-      h("p", { class: "sc-dim small" }, `${TEST_AFTER[cfg.test][0]?.toUpperCase()}${TEST_AFTER[cfg.test].slice(1)} – Video nimmt Testnotiz und Testserver mit.`),
-      ...(m
-        ? [
-            h("span", { class: "sc-set-label" }, "Lauf-Sitzung"),
-            modelPart(m, [{ role: "sandcastleSession" }], session, "run-session", "Gilt für den nächsten Start, den du hier auslöst. Ohne Angabe bleibt es bei der Vorgabe."),
-          ]
-        : []),
-      preview,
-      facts,
-      error,
       h(
-        "footer",
-        { class: "sc-set-foot" },
-        h("button", { class: "link", type: "button", onclick: showCommand }, "Befehl anzeigen ›"),
-        h("span", { class: "sc-grow" }),
-        h("button", { class: "btn", type: "button", onclick: () => close() }, "Abbrechen"),
-        h("button", { class: "btn primary", type: "button", onclick: apply }, "Übernehmen"),
+        "div",
+        { class: "sc-set-right" },
+        section(
+          "Nach dem PR",
+          "was der Lauf nach dem Pull Request noch erledigt",
+          h("div", { class: "sc-chips", role: "group", "aria-label": "Nach dem PR" }, ...steps),
+          h("span", { class: "sc-cap" }, `${locked ? `Kein Testserver für ${p.name} – abgenommen wird lokal am PR.` : AFTER_PR_TEXT[cfg.test]} Video nimmt Testnotiz und Testserver mit.`),
+        ),
+        m
+          ? section(
+              "Lauf-Sitzung",
+              "steuert den Lauf: Branch, Prüfungen, PR und Stand am JIRA-Ticket – schreibt selbst keinen Code. Läuft immer in omp.",
+              modelPart(m, [{ role: "sandcastleSession" }], session, "run-session", "Leer lassen: omps Standard, solange sein Kontingent reicht, sonst das beste verfügbare Modell. Ein Modell hier gilt nur für den nächsten Start."),
+            )
+          : null,
       ),
     );
   };
@@ -1387,10 +1434,32 @@ function settingsPopover(slug: string, server: string, track: string, anchor: El
     }
   }
   paint();
-  const title = ["Lauf einstellen", p.name, label, index ? `Spur ${index}` : null].filter(Boolean).join(" · ");
-  close = popover(anchor, body, {
-    title: h("header", { class: "sc-pop-title sc-set-title" }, h("b", {}, title), h("span", { class: "sc-dim" }, `ab dem nächsten Start · für jede Spur von ${p.name} auf ${label}`)),
-  });
+  overlay.append(
+    h(
+      "div",
+      { class: "modal sc-modal sc-set-modal", role: "dialog", "aria-modal": "true", "aria-label": `Lauf einstellen · ${p.name} auf ${label}` },
+      h(
+        "header",
+        { class: "sc-modal-head" },
+        h(
+          "div",
+          {},
+          h("h2", {}, "Lauf einstellen"),
+          h("span", { class: "sc-modal-sub" }, `${p.name} auf ${label} · gilt ab dem nächsten Start für jede Spur von ${p.name} auf diesem Rechner`),
+        ),
+        h("button", { class: "btn ghost sc-modal-x", type: "button", "aria-label": "Schließen", onclick: () => close() }, icon(ICON.x, "sc-ico")),
+      ),
+      h("div", { class: "sc-modal-body" }, cols, h("div", { class: "sc-set-out" }, preview, facts)),
+      h(
+        "footer",
+        { class: "sc-modal-foot" },
+        h("button", { class: "link", type: "button", onclick: showCommand }, "Befehl anzeigen ›"),
+        h("span", { class: "sc-grow" }),
+        h("button", { class: "btn", type: "button", onclick: () => close() }, "Abbrechen"),
+        h("button", { class: "btn primary", type: "button", onclick: apply }, `Für alle Spuren von ${p.name} auf ${label} speichern`),
+      ),
+    ),
+  );
   reloadMachineModels(server).then(() => {
     paint();
     // the track's config line follows the same answer

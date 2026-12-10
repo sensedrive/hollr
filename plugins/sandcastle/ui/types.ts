@@ -304,7 +304,49 @@ export interface Status {
   /** missing on machines with an older hollr */
   grills?: Grill[];
   /** active and recent track locks; missing with an older hollr */
-  tracks?: { slug: string; id: string; lock: RunRecord | null }[];
+  tracks?: StatusTrack[];
+}
+
+/** A track's lock in `status`; `cleanup` is missing with a hollr from before „Aufräumen“ (gate `track-cleanup`). */
+export interface StatusTrack {
+  slug: string;
+  id: string;
+  lock: RunRecord | null;
+  cleanup?: TrackCleanup | null;
+}
+
+/** What „Aufräumen“ removes of an ended track run, in this order (server `track-cleanup-check`). */
+export type CleanupStepId = "session" | "stack" | "pr" | "worktree" | "story";
+
+export interface CleanupStep {
+  id: CleanupStepId;
+  /** „Pull Request schließen“ */
+  title: string;
+  /** „#412 „<title>“ · Entwurf · ohne Merge“ */
+  detail: string;
+  /** what would be lost – the step runs only with „Trotzdem verwerfen“ (sent as `force`); null: nothing */
+  loss: string | null;
+}
+
+/** `track-cleanup-check`: only the steps with something to do, in order. */
+export interface CleanupCheck {
+  endReason: string | null;
+  steps: CleanupStep[];
+}
+
+/** A track's cleanup job (a server background job); gone once it finished. */
+export interface TrackCleanup {
+  phase: "queued" | "running" | "failed";
+  /** 1-based index of the current (or failed) step among the chosen ones */
+  step: number;
+  of: number;
+  /** the current step's title and detail: „Pull Request #412 schließen …“ */
+  label: string;
+  /** failed: the step's error, the end of its output */
+  error: string | null;
+  /** failed: the job's log (gate `log`) */
+  log: string | null;
+  at: string;
 }
 
 /** A run track („Spur“) of one repo on one machine: segments in order, `segments[0]` is running or next. */

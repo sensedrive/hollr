@@ -19,10 +19,11 @@ import { copyText, fill, fmtDate, h, icon, reconcile } from "../dom";
 import { grillFamilies, grillView, isLiveGrill, modeText } from "../grill";
 import { ICON } from "../icons";
 import { since } from "../model";
-import { interruptedOpen, storyKeyOf } from "../plan";
+import { cleanupNote, interruptedOpen, offersCleanup, storyKeyOf } from "../plan";
 import { errorText, hooks, projectOn, projects, queueOf, serverLabel, state, toast, visibleProjects } from "../state";
 import { blindRun, clearText, currentStation, finishedCount, loopPosition, type Station, tally, timeline } from "../timeline";
 import type { Family, Grill, LogFile, Run, Server } from "../types";
+import { cleanupConfirm } from "./cleanup";
 import { familyOf, grillBar, grillLog, grillPill, grillReason } from "./grilling";
 import { type StepRow, stepList, waitBanner } from "./runparts";
 import { projectTag } from "./sidebar";
@@ -519,6 +520,7 @@ function haltCard(s: Server, halt: Halt): HTMLElement {
   const shown = halt.open.slice(0, 3).map((n) => `#${n}`);
   const more = halt.open.length - shown.length;
   const busyKey = `${s.id}\u0001${halt.slug}\u0001${halt.track}`;
+  const entry = state.statuses.get(s.id)?.tracks?.find((x) => x.slug === halt.slug && x.id === halt.track);
   const redraw = () => {
     machineEls.delete(s.id);
     renderRuns();
@@ -545,26 +547,43 @@ function haltCard(s: Server, halt: Halt): HTMLElement {
       "span",
       { class: "sc-run-foot" },
       h("span", { class: "sc-dim sc-grow" }, total ? `${merged}/${total} gemergt` : ""),
-      h(
-        "button",
-        {
-          class: "btn small",
-          disabled: resuming.has(busyKey) || !s.online,
-          title: "Startet die offenen Issues der Spur neu",
-          onclick: async (e: Event) => {
-            e.stopPropagation();
-            resuming.add(busyKey);
-            redraw();
-            try {
-              await resume(halt.slug, s.id, halt.track);
-            } finally {
-              resuming.delete(busyKey);
-              redraw();
-            }
-          },
-        },
-        "▷ Fortsetzen",
-      ),
+      // while its cleanup job lives, the Laufplan's lane shows and steers it
+      entry?.cleanup
+        ? h("span", { class: "sc-dim", "data-tone": cleanupNote(entry.cleanup).tone }, cleanupNote(entry.cleanup).head)
+        : h(
+            "button",
+            {
+              class: "btn small",
+              disabled: resuming.has(busyKey) || !s.online,
+              title: "Startet die offenen Issues der Spur neu",
+              onclick: async (e: Event) => {
+                e.stopPropagation();
+                resuming.add(busyKey);
+                redraw();
+                try {
+                  await resume(halt.slug, s.id, halt.track);
+                } finally {
+                  resuming.delete(busyKey);
+                  redraw();
+                }
+              },
+            },
+            "▷ Fortsetzen",
+          ),
+      offersCleanup("halted", entry) && s.online
+        ? h(
+            "button",
+            {
+              class: "btn small",
+              title: "Entfernt, was der Lauf angelegt hat – im Hintergrund",
+              onclick: (e: Event) => {
+                e.stopPropagation();
+                cleanupConfirm(halt.slug, s.id, halt.track, "unterbrochen");
+              },
+            },
+            "Aufräumen",
+          )
+        : null,
     ),
   );
 }
