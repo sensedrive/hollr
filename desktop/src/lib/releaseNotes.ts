@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 139,
+    version: "0.74.3",
+    date: "10.12.2026",
+    items: [
+      { icon: "🧹", text: "„Erledigt“ räumt sich wieder auf: Gemergte Läufe, deren Arbeitsordner schon weg war, blieben bisher für immer stehen – jetzt schließt Hollr ihren Space. Auch die Sitzung eines abgebrochenen oder fehlgeschlagenen Laufs ohne Pull Request schließt nach einem Tag. Braucht Hollr 0.74.3 auf dem Rechner." },
+    ],
+  },
+  {
     build: 138,
     version: "0.74.2",
     date: "10.12.2026",
