@@ -195,6 +195,9 @@ export interface Run {
     scope: string | null;
     /** the board's test-server choice; null for runs not started from the board */
     test: RunTest | null;
+    /** the model and level the run's omp session started with; null: unknown (hand-started, an older lock), absent
+     *  with an older hollr */
+    session?: { model: string | null; level: string | null } | null;
   };
   issues: RunIssue[];
   progress: { total: number; merged: number; failed: number; active: number; queued: number; percent: number };

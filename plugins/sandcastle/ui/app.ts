@@ -37,6 +37,7 @@ import { applyTheme } from "./theme";
 import type { BoardData, JiraBoardData, Project, QueueState, Server, Status } from "./types";
 import { activeTokens, filterBar, setQuery, toggleToken } from "./views/filterbar";
 import { guardControl, loadGuard } from "./views/guard";
+import { openFromChip, renderOverview } from "./views/overview";
 import { layoutSwitch, planView, renderPlan } from "./views/plan";
 import { followLog, renderRuns, runsView } from "./views/runs";
 import { closeSidebar, openIssue, renderLive } from "./views/sidebar";
@@ -177,6 +178,7 @@ hooks.render = () => {
     else renderVersions();
     renderTicketLive();
     renderLive();
+    renderOverview();
     if (pendingOpen) tryOpen();
     if (peek) peekEmpty.textContent = pendingOpen ? "Ticket wird geladen …" : "Kein Ticket offen.";
   });
@@ -228,8 +230,22 @@ function renderHead(): void {
     ),
   );
   reconcile(pills, [
-    running ? h("span", { class: "mchip st-running", title: title(live.filter((x) => x.r.status !== "waiting")) }, `${running} ${running === 1 ? "läuft" : "laufen"}`) : null,
-    waiting.length ? h("span", { class: "mchip st-waiting", title: title(waiting) }, h("span", { class: "chip-long" }, `${waiting.length} wartet auf dich`), h("span", { class: "chip-short" }, `${waiting.length} wartet`)) : null,
+    // a click opens the run's Lauf-Übersicht, several runs a menu of them
+    running
+      ? h(
+          "button",
+          { class: "mchip st-running", title: title(live.filter((x) => x.r.status !== "waiting")), onclick: (e: Event) => openFromChip(e.currentTarget as Element, "running") },
+          `${running} ${running === 1 ? "läuft" : "laufen"}`,
+        )
+      : null,
+    waiting.length
+      ? h(
+          "button",
+          { class: "mchip st-waiting", title: title(waiting), onclick: (e: Event) => openFromChip(e.currentTarget as Element, "waiting") },
+          h("span", { class: "chip-long" }, `${waiting.length} wartet auf dich`),
+          h("span", { class: "chip-short" }, `${waiting.length} wartet`),
+        )
+      : null,
     cut.length ? h("span", { class: "mchip st-interrupted", title: cut.join("\n") }, `${cut.length} unterbrochen`) : null,
   ].filter((x): x is HTMLElement => !!x));
   // the drift counter: actionable drift items of the visible projects' tickets

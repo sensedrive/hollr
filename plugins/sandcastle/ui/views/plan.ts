@@ -7,8 +7,9 @@
  * once in its project's next free track there – or „Tabelle“ – a row per track, the machine's cell taking the same
  * drop. Stories are dragged from „Bereit“ onto a track of their own project or onto a machine, within a track and
  * between the project's tracks; while one hangs under the pointer the other projects' tracks fade. A story's menu
- * (⋯, right click, long press) links, moves, sets test wishes and takes it out. Story-Details open in the side panel
- * (a sheet on phones), the run settings of a project on a machine and the cleanup of an ended run in modals. Phones
+ * (⋯, right click, long press) links, moves, sets test wishes and takes it out. A running, waiting or halted track's
+ * story opens its run's Lauf-Übersicht (views/overview.ts), any other Story-Details in the side panel (a sheet on
+ * phones), the run settings of a project on a machine and the cleanup of an ended run in modals. Phones
  * (≤ 699 px): a strip of machines with their track cards and „Frei“, the selected track below, „+ Bereit“ as a
  * sheet; a drag turns the strip into the machine pick. Cards and rows are rebuilt only when what they show changes.
  */
@@ -39,6 +40,7 @@ import { dragging, enableDrag } from "../drag";
 import { fill, h, icon, isNarrow, narrowQuery, reconcile } from "../dom";
 import { ICON } from "../icons";
 import { normaliseFlags, since } from "../model";
+import { endedRunOf } from "../overview";
 import {
   type BlockTrack,
   cleanupNote,
@@ -92,6 +94,7 @@ import { machineSwitchModal } from "./machineswitch";
 import { menuRow, popover } from "./menu";
 import { layer } from "./modal";
 import { type ModelPick, modelPart } from "./modelpick";
+import { openOverview } from "./overview";
 import { claimPanel, closeSidebar, projectTag } from "./sidebar";
 
 // ---- module state
@@ -332,7 +335,20 @@ function onClick(e: Event): void {
   }
   const card = t.closest<HTMLElement>("[data-card]");
   const ref = card && cardRefs.get(card.dataset.card ?? "");
-  if (ref) openStory(ref.slug, ref.key);
+  if (!ref) return;
+  const run = ref.from ? runOfStory(ref.slug, ref.from, ref.key) : null;
+  if (run && ref.from) openOverview(ref.from.server, run.id);
+  else openStory(ref.slug, ref.key);
+}
+
+/** The run a click on a track's story shows in the Lauf-Übersicht: the live run of the track's started segment, or
+ *  the ended run a halted track's first story was left by; null – Story-Details (a story still to come). */
+function runOfStory(slug: string, from: TrackRef, key: string): Run | null {
+  const t = trackOf(slug, from);
+  const seg = t?.segments[0];
+  if (!t || !seg?.stories.some((s) => s.key === key)) return null;
+  if (seg.started) return t.run;
+  return t.state === "halted" ? endedRunOf(state.statuses.get(t.server.id)?.runs ?? [], slug, t.id, seg.stories.flatMap((s) => s.ns)) : null;
 }
 
 /** buttons inside cards and columns: `data-act` + the project and track (`data-slug`, `data-server`, `data-track`) */
@@ -524,7 +540,7 @@ function storyCard(slug: string, s: { key: string; title: string; total: number;
   );
 }
 
-function kidsOf(d: ProjectView, story: PlanStory, run: Run | null): ChildInfo[] {
+export function kidsOf(d: ProjectView, story: Pick<PlanStory, "children">, run: Run | null): ChildInfo[] {
   return story.children.map((n) =>
     childStatus(n, {
       phase: d.issues.get(n)?.state === "closed" ? "merged" : run?.issues.find((i) => i.n === n)?.phase,
@@ -543,7 +559,7 @@ const BAR_RANK: Readonly<Record<ChildStatus, number>> = { merged: 0, ready: 1, r
 const LIST_RANK: Readonly<Record<ChildStatus, number>> = { implementer: 0, review: 1, ready: 2, failed: 3, empty: 4, blocked: 5, waiting: 5, unknown: 5, merged: 6 };
 
 /** One segment per child; a mini bar of many children (a strip card is ~100 px wide) runs them together as one bar. */
-function kidBar(kids: readonly ChildInfo[], label: string, mini = false): HTMLElement {
+export function kidBar(kids: readonly ChildInfo[], label: string, mini = false): HTMLElement {
   return h(
     "span",
     { class: `sc-bar${mini ? " mini" : ""}${mini && kids.length > 16 ? " dense" : ""}`, role: "img", "aria-label": label },
@@ -739,7 +755,7 @@ interface TrackAct {
 }
 
 /** A track's action by state (an ended run: also „Aufräumen“) and a word before it („hält danach an“). */
-function trackActs(t: PlanTrack): { note: { text: string; ico: string | null } | null; acts: TrackAct[] } {
+export function trackActs(t: PlanTrack): { note: { text: string; ico: string | null } | null; acts: TrackAct[] } {
   if (t.state === "running" || t.state === "waiting")
     return t.auto
       ? { note: null, acts: [{ act: "pause", text: "Anhalten", ico: ICON.pause, look: "ghost" }] }
@@ -1650,7 +1666,7 @@ const field = (label: string, ...children: (HTMLElement | null)[]) => h("div", {
  * answers none, and the form is the one from before them. No agent is pinned unless the user picks one here (or one
  * is stored): parallelism or the test server alone never store the model.
  */
-function settingsModal(slug: string, server: string, track: string): void {
+export function settingsModal(slug: string, server: string, track: string): void {
   const p = projectOn(server, slug) ?? viewOf(slug)?.project;
   if (!p) return;
   const label = serverLabel(server);
@@ -1853,6 +1869,26 @@ function settingsModal(slug: string, server: string, track: string): void {
 
 // ---- Story-Details
 
+/** „Lauf stoppen“: a first click asks „Wirklich stoppen?“ for 4 s, a second stops the track's run (Ctrl-C). */
+export function stopButton(slug: string, t: Pick<PlanTrack, "server" | "id">): HTMLButtonElement {
+  const word = () => (isNarrow() ? "Stoppen" : "Lauf stoppen");
+  const stop = h("button", { class: "btn sc-danger" }, icon(ICON.x, "sc-ico"), word());
+  stop.addEventListener("click", () => {
+    if (stop.dataset.armed !== "1") {
+      stop.dataset.armed = "1";
+      if (stop.lastChild) stop.lastChild.textContent = "Wirklich stoppen?";
+      setTimeout(() => {
+        stop.dataset.armed = "";
+        if (stop.lastChild) stop.lastChild.textContent = word();
+      }, 4000);
+      return;
+    }
+    stop.disabled = true;
+    stopTrack(slug, t.server.id, t.id);
+  });
+  return stop;
+}
+
 let story: { slug: string; key: string } | null = null;
 let storyPanel: HTMLElement | null = null;
 let storySig = "";
@@ -1906,21 +1942,6 @@ function renderStory(): void {
   const merged = kids.filter((k) => k.status === "merged").length;
   const cfg = t ? runConfigOf(slug, t.server.id) : null;
   const roles = workGroups(kids);
-  const stop = h("button", { class: "btn sc-danger" }, icon(ICON.x, "sc-ico"), isNarrow() ? "Stoppen" : "Lauf stoppen");
-  stop.addEventListener("click", () => {
-    if (!t) return;
-    if (stop.dataset.armed !== "1") {
-      stop.dataset.armed = "1";
-      if (stop.lastChild) stop.lastChild.textContent = "Wirklich stoppen?";
-      setTimeout(() => {
-        stop.dataset.armed = "";
-        if (stop.lastChild) stop.lastChild.textContent = isNarrow() ? "Stoppen" : "Lauf stoppen";
-      }, 4000);
-      return;
-    }
-    stop.disabled = true;
-    stopTrack(slug, t.server.id, t.id);
-  });
   fill(
     storyPanel,
     isNarrow() ? h("span", { class: "sc-handle" }) : null,
@@ -1988,7 +2009,7 @@ function renderStory(): void {
             run.pane && hasHost() ? h("button", { class: "btn", onclick: () => run.pane && openSession(t.server.id, run.pane) }, icon(ICON.terminal, "sc-ico"), "Sitzung öffnen") : null,
             h("button", { class: "btn ghost", onclick: () => showLogs(t.server.id, run.id) }, icon(ICON.list, "sc-ico"), "Logs"),
             h("span", { class: "sc-grow" }),
-            stop,
+            stopButton(slug, t),
           ]
         : [
             ticket ? h("button", { class: "btn", onclick: () => hooks.openTicket(slug, key) }, "Ticket öffnen") : null,

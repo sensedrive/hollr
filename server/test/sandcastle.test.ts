@@ -550,6 +550,8 @@ describe("status from logs", () => {
       parallel: 2,
       scope: "7",
       test: null,
+      // started by hand: no lock says what its session runs on
+      session: null,
     });
     const phase = Object.fromEntries(run.issues.map((i) => [i.n, i.phase]));
     expect(phase).toEqual({ 11: "merged", 12: "merged", 13: "reviewing", 14: "building" });
@@ -1236,6 +1238,11 @@ describe("tracks (Spuren)", () => {
       status: "running",
     });
     expect(st.runs.find((r) => r.cwd === wtB)?.track).toEqual({ slug: SLUG, id: "2" });
+    // the session's model comes from the track's lock (no model listed here: omp's own default)
+    expect(st.runs.find((r) => r.cwd === wtA)?.config.session).toEqual({
+      model: null,
+      level: null,
+    });
     // the loop process starts minutes after the board's lock (the session sets up the worktree first): the run
     // still belongs to the track's session
     const loop: LoopProc = {
@@ -2077,7 +2084,10 @@ describe("grills", () => {
 
       // the start hands the session its model and the loop the build agents' level
       const started = (await sandcastle({ op: "start", slug: SLUG }, run)) as {
-        lock: { config: { agent: string; provider: string; model: string; parallel: number } };
+        lock: {
+          config: { agent: string; provider: string; model: string; parallel: number };
+          session: unknown;
+        };
       };
       await sandcastle({ op: "release" }, run);
       expect(started.lock.config).toMatchObject({
@@ -2086,6 +2096,8 @@ describe("grills", () => {
         model: opus,
         parallel: 2,
       });
+      // the lock keeps what the session started with: the Lauf-Übersicht names it
+      expect(started.lock.session).toEqual({ model: gpt, level: "low" });
       expect(sessions[5]).toMatchObject({
         prompt: preview.prompt,
         origin: "sandcastle",

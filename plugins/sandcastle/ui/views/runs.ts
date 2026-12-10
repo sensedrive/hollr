@@ -2,8 +2,9 @@
  * „Läufe und Logs“ (Recto `sandcastle-laeufe`, `sandcastle-laeufe-iphone`, `sandcastle-alle-tickets` „Alle Projekte ·
  * Läufe“), reached from the Laufplan's Story-Details „Logs“ with „‹ Laufplan“ back. Only the projects the chips show.
  * Left one box per machine: a track the machine cut off („Unterbrochen“, what it left open, „▷ Fortsetzen“), its live
- * runs as cards in the Laufplan's look (running / waiting with „Antworten“), each with its project tag, „frei“ with
- * „Einplanen“, a lock without a run with „Lauf freigeben“, and „Frühere Läufe“ folded; the grills of all machines in
+ * runs as cards in the Laufplan's look (running / waiting with „Antworten“, „Übersicht“ opens the run's
+ * Lauf-Übersicht), each with its project tag, „frei“ with „Einplanen“, a lock without a run with „Lauf freigeben“,
+ * and „Frühere Läufe“ folded; the grills of all machines in
  * their own folded box. Right the selected run: head (key, project tag, state,
  * title, meta, „Sitzung öffnen“), the waiting banner, and two tabs – „Ablauf“ („Was passiert gerade“, the 7 steps
  * with the loop's progress, the tickets) and „Log“ (a terminal pane over every log file of the run, following the
@@ -18,6 +19,7 @@ import { type ChildInfo, type ChildStatus, childLabel, childSegment, childStatus
 import { copyText, fill, fmtDate, h, icon, reconcile } from "../dom";
 import { grillFamilies, grillView, isLiveGrill, modeText } from "../grill";
 import { ICON } from "../icons";
+import { ERROR_LINE, isErrorLine, OK_MARK } from "../logtail";
 import { since } from "../model";
 import { cleanupNote, interruptedOpen, offersCleanup, storyKeyOf } from "../plan";
 import { errorText, hooks, projectOn, projects, queueOf, serverLabel, state, toast, visibleProjects } from "../state";
@@ -25,13 +27,11 @@ import { blindRun, clearText, currentStation, finishedCount, loopPosition, type 
 import type { Family, Grill, LogFile, Run, Server } from "../types";
 import { cleanupConfirm } from "./cleanup";
 import { familyOf, grillBar, grillLog, grillPill, grillReason } from "./grilling";
+import { openOverview } from "./overview";
 import { type StepRow, stepList, waitBanner } from "./runparts";
 import { projectTag } from "./sidebar";
 
-const ERROR_LINE = /\b(error|errors|fail(?:ed|ure|s)?|fehler|fehlgeschlagen|exception|panic|traceback|denied|fatal)\b|✗|✖|ERR!|exit code [1-9]|\b137\b/i;
 const CMD_LINE = /^\s*(?:\$|❯)\s/;
-/** a check mark up front wins over „Fehler“ later in the line („✓ keine Fehler“) */
-const OK_MARK = /^\s*[✓✔]/;
 const OK_LINE = /\b(?:PASS|passed|bestanden)\b/;
 const HEAD_LINE = /^\s*(?:▶|==>)/;
 const MAX_TEXT = 2_000_000;
@@ -63,6 +63,7 @@ let jumpBtn: HTMLButtonElement;
 let followEl: HTMLElement;
 let info: HTMLElement;
 let errorsOnly = false;
+let onlyErrorsBtn: HTMLElement | null = null;
 let search = "";
 let tab: Tab = "ablauf";
 /** the log follows its tail until the user scrolls up; `unseen` lines came in since */
@@ -116,7 +117,8 @@ export function runsView(): HTMLElement {
   jumpBtn = h("button", { class: "rn-jump", hidden: true, onclick: () => toEnd() }) as HTMLButtonElement;
   followEl = h("span", { class: "rn-follow" });
   info = h("span", { class: "rn-term-info" });
-  const onlyErrors = h("button", { class: "rn-tool", "aria-pressed": "false" }, "Nur Fehler");
+  const onlyErrors = h("button", { class: "rn-tool", "aria-pressed": String(errorsOnly) }, "Nur Fehler");
+  onlyErrorsBtn = onlyErrors;
   onlyErrors.addEventListener("click", () => {
     errorsOnly = !errorsOnly;
     onlyErrors.setAttribute("aria-pressed", String(errorsOnly));
@@ -336,6 +338,15 @@ function answer(server: string, r: Run): (() => void) | null {
   return pane && hasHost() ? () => openSession(server, pane) : null;
 }
 
+/** „Ganzes Log ›“ / „Nur Fehler (n) ›“ of the Lauf-Übersicht: the run's log file in this view, its error lines only. */
+export function showRunLog(server: string, run: string, path: string | null, errors: boolean): void {
+  state.selection = { server, run, n: null, path };
+  state.grillSel = null;
+  errorsOnly = errors;
+  onlyErrorsBtn?.setAttribute("aria-pressed", String(errors));
+  hooks.show("runs");
+}
+
 function select(server: string, run: string, n: number | null, path: string | null): void {
   state.selection = { server, run, n, path };
   state.grillSel = null;
@@ -478,6 +489,18 @@ function runCard(s: Server, r: Run): HTMLElement {
               h("span", { class: "sc-role", "data-role": g.role, title: `${ROLE_LABEL[g.role]} an #${n}` }, icon(g.role === "implementer" ? ICON.hammer : ICON.search, "sc-ico"), `#${n}`),
             ),
           )),
+      h(
+        "button",
+        {
+          class: "btn small",
+          title: "Alles über diesen Lauf in einem Fenster",
+          onclick: (e: Event) => {
+            e.stopPropagation();
+            openOverview(s.id, r.id);
+          },
+        },
+        "Übersicht",
+      ),
       reply
         ? h(
             "button",
@@ -1047,7 +1070,7 @@ function visibleLines(): string[] {
   const lines = (log?.text ?? "").split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
   const q = search.trim().toLocaleLowerCase("de");
-  return lines.filter((l) => (!errorsOnly || ERROR_LINE.test(l)) && (!q || l.toLocaleLowerCase("de").includes(q)));
+  return lines.filter((l) => (!errorsOnly || isErrorLine(l)) && (!q || l.toLocaleLowerCase("de").includes(q)));
 }
 
 /** One log line: a block, tinted by what it says, with search hits marked. */

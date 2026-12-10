@@ -178,7 +178,20 @@ export interface RunRecord {
   cwd: string | null;
   endedAt: string | null;
   endReason: string | null;
+  /** the model and thinking level the run's omp session started with; missing on locks from before */
+  session?: RunSession;
 }
+
+/** A run session's model and level as it started (`sessionAgent`); null: omp's own default. */
+export interface RunSession {
+  model: string | null;
+  level: string | null;
+}
+
+const runSessionOf = (s: SessionAgent): RunSession => ({
+  model: s.model ?? null,
+  level: s.level ?? null,
+});
 
 export type LogRole = "planner" | "merger" | "implementer" | "reviewer" | "other";
 
@@ -245,6 +258,8 @@ export interface Run {
     scope: string | null;
     /** the board's test-server choice; null for runs not started from the board */
     test: RunTest | null;
+    /** what the run's omp session started with; null: a hand-started run or a lock from before */
+    session: RunSession | null;
   };
   issues: RunIssue[];
   progress: RunProgress;
@@ -2024,6 +2039,7 @@ function buildRun(a: RunInput): Run {
             : null,
       // locks written before the test choice existed have none
       test: cfg?.test ?? null,
+      session: a.lock?.session ?? null,
     },
     issues: list,
     progress: progressOf(list),
@@ -2720,6 +2736,7 @@ async function startRun(req: SandcastleRequest, deps: Deps) {
       cwd: null,
       endedAt: null,
       endReason: null,
+      session: runSessionOf(session),
     };
     writeJson(lockFile(), lock);
     return { lock, pane };
@@ -2882,6 +2899,7 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
       cwd: null,
       endedAt: null,
       endReason: null,
+      session: runSessionOf(session),
       track: id,
       order: segment,
       scope,

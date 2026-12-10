@@ -286,8 +286,9 @@ export const sc = {
   projects: (server: string, refresh = false) =>
     gate<{ projects: Project[] }>(server, refresh ? { op: "projects", refresh: true } : { op: "projects" }).then((r) => r.projects),
   status: (server: string) => gate<Status>(server, { op: "status" }, 10_000),
-  log: (server: string, path: string, offset?: number) =>
-    gate<LogChunk>(server, offset === undefined ? { op: "log", path } : { op: "log", path, offset }),
+  /** without `offset` the log's tail (`max` bytes, the machine's default 64 KB), with it what follows from there */
+  log: (server: string, path: string, offset?: number, max?: number) =>
+    gate<LogChunk>(server, { op: "log", path, ...(offset === undefined ? {} : { offset }), ...(max === undefined ? {} : { max }) }),
   queue: (server: string, slug: string) => gate<QueueState>(server, { op: "queue", slug }),
   /** every project's queue file of the machine by slug; an older hollr answers „Unbekannte Operation“ */
   queues: (server: string) => gate<{ queues: Record<string, QueueState> }>(server, { op: "queues" }).then((r) => r.queues),
