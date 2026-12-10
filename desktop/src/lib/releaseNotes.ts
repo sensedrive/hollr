@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 136,
+    version: "0.73.0",
+    date: "10.12.2026",
+    items: [
+      { icon: "🧠", text: "Sitzungen starten nur noch mit einem Modell, dessen Kontingent reicht: Ohne festgelegtes Modell nimmt Hollr omps Standard, solange er nutzbar ist, sonst das beste verfügbare – nie mehr ein aufgebrauchtes (etwa Claude über Cursor). Läuft das Kontingent mitten im Lauf aus, wechselt omp zum nächsten verfügbaren Modell. Die Modell-Listen zeigen nur noch verfügbare Modelle, das Sandcastle-Board nennt das automatisch gewählte, und ein neu gestarteter Lauf schließt die hängengebliebene Sitzung seines Vorgängers. Braucht Hollr 0.73.0 auf dem Rechner." },
+    ],
+  },
+  {
     build: 135,
     version: "0.72.0",
     date: "10.12.2026",

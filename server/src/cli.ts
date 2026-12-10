@@ -159,7 +159,7 @@ import { type ProcsRequest, procs } from "./procs";
 import { type JobsRequest, serverJobs } from "./serverjobs";
 import { type WorktreesRequest, worktrees } from "./worktrees";
 
-export const VERSION = "0.72.0";
+export const VERSION = "0.73.0";
 
 /** The providers' limits now (omp usage, cached 2 min); none when omp can't say. */
 const usage = () => usageLimits().then((r) => r.limits, () => []);
