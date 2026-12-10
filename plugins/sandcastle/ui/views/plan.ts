@@ -747,7 +747,8 @@ function trackActs(t: PlanTrack): { note: { text: string; ico: string | null } |
     return { note: null, acts };
   }
   if (t.state === "offline" && t.segments.some((s) => !s.started)) return { note: null, acts: [{ act: "move-list", text: "Liste umziehen", ico: ICON.move, look: "plain" }] };
-  if (t.state === "free" && t.index > 1 && !t.run) return { note: { text: "leer", ico: null }, acts: [{ act: "drop-track", text: "Spur entfernen", ico: ICON.x, look: "ghost" }] };
+  // any empty, idle track can go – the first one too: a project then shows no track there until a story comes
+  if (t.state === "free" && !t.run && !t.segments.length) return { note: { text: "leer", ico: null }, acts: [{ act: "drop-track", text: "Spur entfernen", ico: ICON.x, look: "ghost" }] };
   return { note: null, acts: [] };
 }
 
@@ -1182,12 +1183,14 @@ function trackRow(d: ProjectView, r: TableRow, bt: BlockTrack, addable: boolean)
   const later = laterStories(t);
   const [settings, add] = trackTools(d, m, t, addable);
   const why = t.run?.status === "waiting" ? (t.run.agent?.say ?? undefined) : noteOf(t, m)?.textContent;
+  // the card's foot says it („hält danach an“ beside „Doch weiter“); the table has only the icon, so the state does
+  const after = t.state === "running" || t.state === "waiting" ? trackActs(t).note?.text : undefined;
   return h(
     "tr",
     { class: "sc-trow", "data-column": colKey("row", d.slug, refOf(t)), "data-slug": d.slug, "data-state": shownState(t), "aria-label": `${t.server.label} · ${bt.project} · Spur ${t.index}` },
     r.first ? machineCell(r.block, r.span) : null,
     h("td", { class: "sc-tspur" }, h("span", { class: "sc-lane-row" }, projectTag(d.slug), h("span", {}, `Spur ${t.index}`))),
-    h("td", { title: why || undefined }, h("span", { class: "sc-tstate" }, dotEl(t), h("span", { class: "sc-state", "data-state": stateTone(t) }, stateLine(t)))),
+    h("td", { title: why || undefined }, h("span", { class: "sc-tstate" }, dotEl(t), h("span", { class: "sc-state", "data-state": stateTone(t) }, stateLine(t), after ? h("span", { class: "sc-dim" }, ` · ${after}`) : null))),
     h("td", { class: "sc-tstory" }, ...storyCell(d, t)),
     h("td", { class: "sc-tlater" }, h("span", { class: "sc-dim" }, later ? `+ ${plural(later, "Story", "Stories")}` : isCompact(t) ? "" : "–")),
     h(
