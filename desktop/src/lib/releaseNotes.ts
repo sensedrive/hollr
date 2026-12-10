@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 143,
+    version: "0.75.3",
+    date: "10.12.2026",
+    items: [
+      { icon: "📏", text: "Laufplan-Tabelle: Fortschrittsbalken, Zähler und Agenten überlagern sich nicht mehr – der Balken passt sich der Spalte an, die Agenten rücken bei Platzmangel in die nächste Zeile." },
+    ],
+  },
+  {
     build: 142,
     version: "0.75.2",
     date: "10.12.2026",
