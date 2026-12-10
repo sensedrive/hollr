@@ -62,8 +62,10 @@ import {
   type ReadyLists,
   type ReadyStory,
   readyLists,
+  storyPlaces,
   type TableRow,
   tableRows,
+  takesStories,
   trackLabel,
 } from "../plan";
 import {
@@ -231,15 +233,16 @@ const blockOf = (server: string): MachineBlock | undefined => last?.machines.fin
 const slotOf = (slug: string, server: string): FreeSlot | undefined => blockOf(server)?.free.find((f) => f.slug === slug);
 const projectName = (slug: string) => projects().find((p) => p.slug === slug)?.name ?? slug;
 
-/** Where a card may go: its own project's tracks, a „Frei“ that can start it (an online machine with the project
- *  checked out and a hollr that knows tracks), „Bereit“ for a planned one. */
+/** Where a card may go: its own project's tracks on a machine that takes stories (`takesStories`), a „Frei“ that can
+ *  start it (an online machine with the project checked out and a hollr that knows tracks), „Bereit“ for a planned one. */
 function accepts(id: string, key: string): boolean {
   const ref = cardRefs.get(id);
   if (!ref) return false;
   if (key === "ready") return !!ref.from;
   const c = colRefs.get(key);
   if (!c) return false;
-  return c.track === null ? blockOf(c.server)?.state === "ok" && !!slotOf(ref.slug, c.server)?.target : c.slug === ref.slug;
+  if (c.track === null) return blockOf(c.server)?.state === "ok" && !!slotOf(ref.slug, c.server)?.target;
+  return c.slug === ref.slug && takesStories(machineOf(c.slug, c.server));
 }
 
 function onDrop(id: string, to: string, before: string | null): void {
@@ -329,7 +332,7 @@ function onClick(e: Event): void {
   }
   const card = t.closest<HTMLElement>("[data-card]");
   const ref = card && cardRefs.get(card.dataset.card ?? "");
-  if (ref) openStory(ref.slug, ref.key, ref.from);
+  if (ref) openStory(ref.slug, ref.key);
 }
 
 /** buttons inside cards and columns: `data-act` + the project and track (`data-slug`, `data-server`, `data-track`) */
@@ -816,7 +819,7 @@ function trackEl(d: ProjectView, m: PlanMachine, t: PlanTrack): HTMLElement {
     "section",
     {
       class: "sc-lane phone",
-      "aria-label": `${t.server.label} · ${d.project?.name ?? d.slug} · Spur ${t.index}`,
+      "aria-label": `${t.server.label} · ${d.project?.name ?? d.slug} · Spur ${t.id}`,
       "data-column": colKey("lane", d.slug, refOf(t)),
       "data-slug": d.slug,
       "data-state": shownState(t),
@@ -833,7 +836,7 @@ function trackEl(d: ProjectView, m: PlanMachine, t: PlanTrack): HTMLElement {
           h("span", { class: "sc-dot", "data-state": shownState(t) }),
           h("b", { class: "sc-lane-name" }, t.server.label),
           projectTag(d.slug),
-          h("b", { class: "sc-lane-spur" }, `Spur ${t.index}`),
+          h("b", { class: "sc-lane-spur" }, `Spur ${t.id}`),
           h("span", { class: "sc-dim" }, "Reihenfolge ↓"),
           h("span", { class: "sc-state", "data-state": stateTone(t) }, stateText(t)),
         ),
@@ -959,7 +962,7 @@ function trackCard(d: ProjectView, bt: BlockTrack, addable: boolean): HTMLElemen
     "section",
     {
       class: "sc-tcard",
-      "aria-label": `${t.server.label} · ${bt.project} · Spur ${t.index}`,
+      "aria-label": `${t.server.label} · ${bt.project} · Spur ${t.id}`,
       "data-column": colKey("lane", d.slug, refOf(t)),
       "data-slug": d.slug,
       "data-state": shownState(t),
@@ -969,7 +972,7 @@ function trackCard(d: ProjectView, bt: BlockTrack, addable: boolean): HTMLElemen
       { class: "sc-tcard-head" },
       dotEl(t),
       projectTag(d.slug),
-      h("b", {}, `Spur ${t.index}`),
+      h("b", {}, `Spur ${t.id}`),
       h("span", { class: "sc-config" }, configLine(d.slug, t.server.id)),
       h("span", { class: "sc-state", "data-state": stateTone(t) }, stateLine(t)),
       ...trackTools(d, m, t, addable),
@@ -991,15 +994,15 @@ function trackChip(d: ProjectView, bt: BlockTrack, addable: boolean): HTMLElemen
     {
       class: "sc-tchip",
       role: "group",
-      "aria-label": `${t.server.label} · ${bt.project} · Spur ${t.index}`,
+      "aria-label": `${t.server.label} · ${bt.project} · Spur ${t.id}`,
       "data-column": colKey("chip", d.slug, refOf(t)),
       "data-slug": d.slug,
       "data-state": shownState(t),
     },
     dotEl(t),
     projectTag(d.slug),
-    h("span", { class: "sc-tchip-spur" }, `Spur ${t.index}`),
-    h("span", { class: "sc-dim sc-tchip-text" }, t.state === "free" ? "frei – Story hierher ziehen" : stateText(t)),
+    h("span", { class: "sc-tchip-spur" }, `Spur ${t.id}`),
+    h("span", { class: "sc-dim sc-tchip-text" }, t.state === "free" && takesStories(m) ? "frei – Story hierher ziehen" : stateText(t)),
     settings,
     ...actButtons(d.slug, t),
     add,
@@ -1137,14 +1140,24 @@ function machineCell(b: MachineBlock, span: number): HTMLElement {
 function storyCell(d: ProjectView, t: PlanTrack): (HTMLElement | null)[] {
   if (t.cleanup) return [cleanupBox(t.cleanup)];
   const [seg] = t.segments;
-  if (!seg)
+  if (!seg) {
+    const takes = takesStories(machineOf(d.slug, t.server.id));
     return [
       h(
         "span",
         { class: "sc-tdrop" },
-        t.state === "free" ? "Story hierher ziehen – startet sofort" : t.state === "offline" ? `${t.server.label} ist offline – die Story wartet hier` : `Story hierher ziehen – ${trackLabel(t)}`,
+        t.state === "offline"
+          ? `${t.server.label} ist offline`
+          : !takes
+            ? t.state === "setup"
+              ? trackLabel(t)
+              : `hollr auf ${t.server.label} aktualisieren`
+            : t.state === "free"
+              ? "Story hierher ziehen – startet sofort"
+              : `Story hierher ziehen – ${trackLabel(t)}`,
       ),
     ];
+  }
   if (!seg.started) {
     const open = (isInterrupted(t) ? (interruptedOpen(t.halt) ?? []) : []).map((n) => `#${n}`);
     return [
@@ -1187,9 +1200,9 @@ function trackRow(d: ProjectView, r: TableRow, bt: BlockTrack, addable: boolean)
   const after = t.state === "running" || t.state === "waiting" ? trackActs(t).note?.text : undefined;
   return h(
     "tr",
-    { class: "sc-trow", "data-column": colKey("row", d.slug, refOf(t)), "data-slug": d.slug, "data-state": shownState(t), "aria-label": `${t.server.label} · ${bt.project} · Spur ${t.index}` },
+    { class: "sc-trow", "data-column": colKey("row", d.slug, refOf(t)), "data-slug": d.slug, "data-state": shownState(t), "aria-label": `${t.server.label} · ${bt.project} · Spur ${t.id}` },
     r.first ? machineCell(r.block, r.span) : null,
-    h("td", { class: "sc-tspur" }, h("span", { class: "sc-lane-row" }, projectTag(d.slug), h("span", {}, `Spur ${t.index}`))),
+    h("td", { class: "sc-tspur" }, h("span", { class: "sc-lane-row" }, projectTag(d.slug), h("span", {}, `Spur ${t.id}`))),
     h("td", { title: why || undefined }, h("span", { class: "sc-tstate" }, dotEl(t), h("span", { class: "sc-state", "data-state": stateTone(t) }, stateLine(t), after ? h("span", { class: "sc-dim" }, ` · ${after}`) : null))),
     h("td", { class: "sc-tstory" }, ...storyCell(d, t)),
     h("td", { class: "sc-tlater" }, h("span", { class: "sc-dim" }, later ? `+ ${plural(later, "Story", "Stories")}` : isCompact(t) ? "" : "–")),
@@ -1449,7 +1462,7 @@ function stripCard(d: ProjectView, t: PlanTrack, on: boolean): HTMLElement {
       "data-column": colKey("strip", d.slug, refOf(t)),
       "data-state": shownState(t),
     },
-    h("span", { class: "sc-lane-row" }, h("span", { class: "sc-dot", "data-state": shownState(t) }), projectTag(d.slug), h("b", {}, `Spur ${t.index}`)),
+    h("span", { class: "sc-lane-row" }, h("span", { class: "sc-dot", "data-state": shownState(t) }), projectTag(d.slug), h("b", {}, `Spur ${t.id}`)),
     h("span", { class: "sc-state", "data-state": stateTone(t) }, sub),
     kids.length ? kidBar(kids, `${count} gemergt`, true) : h("span", { class: "sc-bar mini" }, h("span", { class: "seg empty" })),
   );
@@ -1597,9 +1610,9 @@ function storyMenu(ref: CardRef, anchor: Element): void {
       h("hr"),
       ...plan.flatMap((m) => [
         ...m.tracks
-          .filter((x) => x !== t && m.state !== "setup" && !m.old)
-          .map((x) => menuRow(ICON.arrowRight, `${x.server.label} · Spur ${x.index}`, { right: stateText(x), run: () => done(moveStoryTo(slug, ref.key, from, refOf(x), null)) })),
-        ...(m.state === "ok" && !m.old ? [menuRow(ICON.plus, `Neue Spur auf ${m.server.label}`, { run: () => done(moveToNewTrack(slug, ref.key, from, m.server.id)) })] : []),
+          .filter((x) => x !== t && takesStories(m))
+          .map((x) => menuRow(ICON.arrowRight, `${x.server.label} · Spur ${x.id}`, { right: stateText(x), run: () => done(moveStoryTo(slug, ref.key, from, refOf(x), null)) })),
+        ...(takesStories(m) ? [menuRow(ICON.plus, `Neue Spur auf ${m.server.label}`, { run: () => done(moveToNewTrack(slug, ref.key, from, m.server.id)) })] : []),
       ]),
     );
   };
@@ -1840,18 +1853,18 @@ function settingsModal(slug: string, server: string, track: string): void {
 
 // ---- Story-Details
 
-let story: { slug: string; key: string; from: TrackRef | null } | null = null;
+let story: { slug: string; key: string } | null = null;
 let storyPanel: HTMLElement | null = null;
 let storySig = "";
 
-function openStory(slug: string, key: string, from: TrackRef | null): void {
+function openStory(slug: string, key: string): void {
   storyPanel = claimPanel(() => {
     storyPanel?.classList.remove("sc-detail");
     story = null;
     storyPanel = null;
   });
   storyPanel.classList.add("sc-detail");
-  story = { slug, key, from };
+  story = { slug, key };
   storySig = "";
   renderStory();
 }
@@ -1864,27 +1877,30 @@ const STEPS = [
 
 function renderStory(): void {
   if (!story || !storyPanel || !last) return;
-  const { slug, key, from } = story;
+  const { slug, key } = story;
   const d = viewOf(slug) ?? projectView(slug);
-  const t = trackOf(slug, from) ?? (from ? d.plan.find((m) => m.server.id === from.server)?.tracks.find((x) => x.id === from.track) : undefined);
-  const seg = t?.segments.find((s) => s.stories.some((x) => x.key === key));
+  // looked up on every render: the story may have moved, finished or left the plan since the panel opened
+  const place = storyPlaces(d.plan).get(key);
+  const t = place?.track;
+  const seg = place?.seg;
   const s = seg?.stories.find((x) => x.key === key);
   const ticket = state.jiras.get(slug)?.tickets.find((x) => x.key === key);
   const run = seg?.started ? (t?.run ?? null) : null;
   const children = s?.children ?? ticket?.family.children.map((c) => c.n) ?? [];
   const kids = s ? kidsOf(d, s, run) : children.map((n) => childStatus(n, { phase: d.issues.get(n)?.state === "closed" ? "merged" : undefined, flow: null, blind: false }));
   const titles = new Map(children.map((n) => [n, d.issues.get(n)?.title ?? run?.issues.find((i) => i.n === n)?.title ?? ""]));
-  const sig = JSON.stringify([slug, key, t?.state, t?.index, seg?.started, s, run, kids, [...titles], ticket?.summary, isNarrow(), Math.floor(Date.now() / 60_000)]);
+  const sig = JSON.stringify([slug, key, t?.state, t?.id, place?.pos, seg?.started, s, run, kids, [...titles], ticket?.summary, isNarrow(), Math.floor(Date.now() / 60_000)]);
   if (sig === storySig) return;
   storySig = sig;
   const title = s?.title ?? ticket?.summary ?? key;
-  const where = t ? `${t.server.label} · Spur ${t.index}` : "";
-  const pos = seg && t ? t.segments.indexOf(seg) + 1 : 0;
+  const where = t ? `${t.server.label} · Spur ${t.id}` : "";
   const badge = run
     ? h("span", { class: "sc-badge", "data-tone": run.status === "waiting" ? "waiting" : "running" }, run.status === "waiting" ? `wartet auf dich · ${where}` : `läuft auf ${where}`)
-    : t
-      ? h("span", { class: "sc-badge" }, `Nr. ${pos} auf ${where}`)
-      : h("span", { class: "sc-badge", "data-tone": "free" }, "bereit");
+    : place?.started
+      ? h("span", { class: "sc-badge", "data-tone": "running" }, `läuft auf ${where}`)
+      : place
+        ? h("span", { class: "sc-badge" }, `Nr. ${place.pos} auf ${where}`)
+        : h("span", { class: "sc-badge", "data-tone": "free" }, "bereit");
   const r = run ? roundLine(run.flow, false, kids) : null;
   const at = run && r ? STEPS.findIndex((x) => x.id === r.step) : -1;
   const merged = kids.filter((k) => k.status === "merged").length;
@@ -1977,7 +1993,7 @@ function renderStory(): void {
         : [
             ticket ? h("button", { class: "btn", onclick: () => hooks.openTicket(slug, key) }, "Ticket öffnen") : null,
             h("span", { class: "sc-grow" }),
-            t && from ? h("button", { class: "btn sc-danger", onclick: () => removeFromPlan(slug, from.server, from.track, key).then(() => closeSidebar()) }, "Aus dem Plan nehmen") : null,
+            t && place && !place.started ? h("button", { class: "btn sc-danger", onclick: () => removeFromPlan(slug, t.server.id, t.id, key).then(() => closeSidebar()) }, "Aus dem Plan nehmen") : null,
           ]),
     ),
   );

@@ -21,7 +21,7 @@ export function cleanupConfirm(slug: string, server: string, track: string, stat
     ?.tracks.find((x) => x.id === track);
   if (!t) return;
   const name = projects().find((p) => p.slug === slug)?.name ?? slug;
-  const where = `${name} · Spur ${t.index} auf ${serverLabel(server)}`;
+  const where = `${name} · Spur ${t.id} auf ${serverLabel(server)}`;
   const { el: overlay, close } = layer("");
   let check: CleanupCheck | null = null;
   let failed: string | null = null;
@@ -85,7 +85,7 @@ export function cleanupConfirm(slug: string, server: string, track: string, stat
       overlay,
       h(
         "div",
-        { class: "modal sc-modal sc-clean", role: "dialog", "aria-modal": "true", "aria-label": `Lauf aufräumen · ${name} · Spur ${t.index}` },
+        { class: "modal sc-modal sc-clean", role: "dialog", "aria-modal": "true", "aria-label": `Lauf aufräumen · ${name} · Spur ${t.id}` },
         h(
           "header",
           { class: "sc-modal-head" },
@@ -125,17 +125,17 @@ export function cleanupBox(c: TrackCleanup): HTMLElement {
 }
 
 /** The lane's foot while the job lives: it works in the background, or failed and can go again, show its log, go. */
-export function cleanupFoot(slug: string, t: Pick<PlanTrack, "server" | "id" | "index">, c: TrackCleanup): HTMLElement {
+export function cleanupFoot(slug: string, t: Pick<PlanTrack, "server" | "id">, c: TrackCleanup): HTMLElement {
   if (c.phase !== "failed") return h("footer", { class: "sc-foot" }, h("span", { class: "sc-dim" }, "läuft im Hintergrund"));
   const server = t.server.id;
   const showLog = async () => {
     if (!c.log) {
-      logModal(`Spur ${t.index}: Aufräumen fehlgeschlagen`, c.error ?? "", () => retryCleanup(slug, server, t.id));
+      logModal(`Spur ${t.id}: Aufräumen fehlgeschlagen`, c.error ?? "", () => retryCleanup(slug, server, t.id));
       return;
     }
     try {
       const chunk = await sc.log(server, c.log);
-      logModal(`Spur ${t.index}: Aufräumen fehlgeschlagen`, chunk.text, () => retryCleanup(slug, server, t.id));
+      logModal(`Spur ${t.id}: Aufräumen fehlgeschlagen`, chunk.text, () => retryCleanup(slug, server, t.id));
     } catch (err) {
       toast(`${serverLabel(server)}: ${errorText(err)}`);
     }

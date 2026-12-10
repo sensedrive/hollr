@@ -11,6 +11,7 @@ import { withoutKey } from "../dock";
 import { fill, fmtDate, h, html, icon, isNarrow } from "../dom";
 import { ICON } from "../icons";
 import { branchColour, PHASE_TEXT, since } from "../model";
+import { trackName } from "../plan";
 import { errorText, hooks, prefGet, prefSet, projects, serverLabel, state, toast } from "../state";
 import { CI_TEXT, PR_STATE_TEXT } from "../tickets";
 import type { Comment, IssueDetail, PullRequest } from "../types";
@@ -421,7 +422,8 @@ export function renderLive(): void {
   const story = !!d.project && !!issue?.labels.includes(d.project.labels.story);
   const tr = d.runs.get(n);
   const track = d.trackOf.get(n);
-  const where = track ? `${track.server.label}${track.index > 1 ? ` · Spur ${track.index}` : ""}` : null;
+  const lane = track && d.plan.find((m) => m.tracks.includes(track));
+  const where = track ? (lane ? trackName(lane, track) : track.server.label) : null;
   const gSig = grillBlockSig(d, n, false);
   if (grillHost && gSig !== grillSig) {
     grillSig = gSig;

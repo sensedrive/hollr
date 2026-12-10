@@ -9,6 +9,8 @@ import { api, sc } from "./api";
 import { projectView } from "./derive";
 import {
   applyPatch,
+  autoOff,
+  autoOn,
   cleanupKey,
   dropIndex,
   findStory,
@@ -26,6 +28,7 @@ import {
   settleCleanups,
   type TrackChange,
   tracksPatch,
+  tracksWrite,
   unlink,
 } from "./plan";
 import { runConfigOn, sessionFields } from "./startmodels";
@@ -123,12 +126,12 @@ function applyMove(slug: string, issue: Issue, to: Column): void {
 
 const unknownOp = (err: unknown) => errorText(err).includes("Unbekannte Operation");
 
-/** Runs a queue file write and keeps its answer; failures name the machine. */
-async function machineWrite(server: string, slug: string, write: () => Promise<QueueState>): Promise<void> {
+/** Runs a queue file write and keeps its answer (`keep`); failures name the machine. */
+async function machineWrite(server: string, slug: string, write: () => Promise<QueueState>, keep = true): Promise<void> {
   const q = await write().catch((err) => {
     throw new Error(`Laufplan auf ${serverLabel(server)}: ${errorText(err)}`);
   });
-  setQueue(slug, server, q);
+  if (keep) setQueue(slug, server, q);
 }
 
 let busy = 0;
@@ -231,11 +234,21 @@ export async function applyTicketDrift(slug: string, key: string): Promise<boole
 
 // ---- Laufplan
 
+/** A story this board starts on a free track: the track of `server` it goes to and the story for the toast. */
+interface StartHere {
+  server: string;
+  track: string;
+  key: string;
+}
+
 /**
  * Queue files of one or two machines (target first: a failure in between leaves a story on both, never on none) and
  * the queue label of the issues: into the plan the files come before the label, out of it the label first.
+ * `start`: the story goes onto a free track and this board starts it – written with the track's autopilot off, started,
+ * then the autopilot on again, all before the labels move: `hollr watch` (every 2 s) takes a track with autopilot and
+ * a segment and would start it itself, without „Rückgängig“ and without this board's model pick for the start.
  */
-function planWrite(slug: string, writes: MachineWrite[], labelIn: Issue[] = [], labelOut: Issue[] = []): Promise<boolean> {
+function planWrite(slug: string, writes: MachineWrite[], labelIn: Issue[] = [], labelOut: Issue[] = [], start?: StartHere): Promise<boolean> {
   const move = async (i: Issue, to: Column) => putIssue(slug, (await api<{ issue: Issue }>("/api/move", { slug, n: i.number, to })).issue);
   return optimistic(
     slug,
@@ -246,11 +259,23 @@ function planWrite(slug: string, writes: MachineWrite[], labelIn: Issue[] = [], 
     },
     async () => {
       for (const i of labelOut) await move(i, "backlog");
-      for (const w of writes) await machineWrite(w.server, slug, () => sc.queueSet(w.server, slug, w.patch));
+      for (const w of writes) {
+        // the held write's answer is not kept: the board shows the autopilot on until the last write says so
+        if (start?.server === w.server) await machineWrite(w.server, slug, () => sc.queueSet(w.server, slug, autoOff(w.patch, start.track)), false);
+        else await machineWrite(w.server, slug, () => sc.queueSet(w.server, slug, w.patch));
+      }
+      if (start) {
+        await startNow(slug, start.server, start.track, start.key);
+        await autopilotOn(slug, start.server, start.track);
+      }
       for (const i of labelIn) await move(i, "queue");
     },
   );
 }
+
+/** The track's autopilot on, written over the machine's file as it is now (what a start changed there stays). */
+const autopilotOn = (slug: string, server: string, track: string) =>
+  machineWrite(server, slug, async () => sc.queueSet(server, slug, autoOn(await sc.queue(server, slug), track)));
 
 const machineOf = (slug: string, server: string) => projectView(slug).plan.find((m) => m.server.id === server);
 
@@ -262,7 +287,7 @@ function find(slug: string, server: string, track: string): { machine: PlanMachi
 
 /** Writes one machine's tracks with some of them changed. */
 const writeTracks = (slug: string, m: PlanMachine, changes: Record<string, TrackChange>, opts?: { drop?: string; add?: string }) =>
-  planWrite(slug, [{ server: m.server.id, patch: { tracks: tracksPatch(m, changes, opts) } }]);
+  planWrite(slug, [{ server: m.server.id, patch: tracksWrite(m, tracksPatch(m, changes, opts)) }]);
 
 /** Why nothing of the project can be planned on the machine now, null when it can. */
 function blocked(slug: string, m: PlanMachine): string | null {
@@ -336,7 +361,7 @@ async function undoStart(slug: string, server: string, track: string, key: strin
 /**
  * The story's open children not planned yet as its own segment before `before` on a track of the machine – an
  * existing one (`segs`: its segments) or a new one written with it (`segs` null) – with the queue label; on a free
- * track it starts at once.
+ * track this board starts it at once.
  */
 async function placeStory(slug: string, key: string, m: PlanMachine, track: string, segs: readonly PlanSegment[] | null, before: string | null, free: boolean): Promise<boolean> {
   const why = blocked(slug, m);
@@ -356,10 +381,8 @@ async function placeStory(slug: string, key: string, m: PlanMachine, track: stri
   const next = insertStory(segs ?? [], story, dropIndex(segs ?? [], before));
   const queue = v.project.labels.queue;
   const relabel = ns.map((n) => v.issues.get(n)).filter((i): i is Issue => !!i && !i.labels.includes(queue));
-  const tracks = tracksPatch(m, { [track]: { segments: next } }, segs ? {} : { add: track });
-  if (!(await planWrite(slug, [{ server: m.server.id, patch: { tracks } }], relabel))) return false;
-  if (free) await startNow(slug, m.server.id, track, key);
-  return true;
+  const patch = tracksWrite(m, tracksPatch(m, { [track]: { segments: next } }, segs ? {} : { add: track }));
+  return planWrite(slug, [{ server: m.server.id, patch }], relabel, [], free ? { server: m.server.id, track, key } : undefined);
 }
 
 /**
@@ -412,21 +435,19 @@ export interface TrackRef {
 }
 
 /** A waiting story to another place on its track or onto any other track of the project (its test flags move along). */
-export async function moveStoryTo(slug: string, key: string, from: TrackRef, to: TrackRef, before: string | null): Promise<boolean> {
+export function moveStoryTo(slug: string, key: string, from: TrackRef, to: TrackRef, before: string | null): Promise<boolean> {
   const source = find(slug, from.server, from.track);
   const target = find(slug, to.server, to.track);
-  if (!source || !target) return false;
+  if (!source || !target) return Promise.resolve(false);
   const why = blocked(slug, target.machine);
   if (why) {
     toast(why, "info");
-    return false;
+    return Promise.resolve(false);
   }
   const writes = moveBetween({ machine: source.machine, track: from.track }, { machine: target.machine, track: to.track }, key, before);
-  if (!writes) return false;
+  if (!writes) return Promise.resolve(false);
   const free = (to.server !== from.server || to.track !== from.track) && target.track.state === "free";
-  const ok = await planWrite(slug, writes);
-  if (ok && free) await startNow(slug, to.server, to.track, key);
-  return ok;
+  return planWrite(slug, writes, [], [], free ? { server: to.server, track: to.track, key } : undefined);
 }
 
 /** „＋ Weitere Spur“: a new empty track of the project on the machine; its id. */
@@ -478,7 +499,7 @@ export function removeFromPlan(slug: string, server: string, track: string, key:
   if (!machine || !t || !story) return Promise.resolve(false);
   const issues = story.ns.map((n) => v.issues.get(n)).filter((i): i is Issue => !!i);
   const tickets = Object.fromEntries(story.ns.filter((n) => machine.queue?.tickets[String(n)]).map((n) => [String(n), null]));
-  const patch = { tracks: tracksPatch(machine, { [track]: { segments: removeStory(t.segments, key) } }), ...(Object.keys(tickets).length ? { tickets } : {}) };
+  const patch = { ...tracksWrite(machine, tracksPatch(machine, { [track]: { segments: removeStory(t.segments, key) } })), ...(Object.keys(tickets).length ? { tickets } : {}) };
   return planWrite(slug, [{ server, patch }], [], issues);
 }
 
@@ -493,10 +514,26 @@ export function setAuto(slug: string, server: string, track: string, auto: boole
   return hit ? writeTracks(slug, hit.machine, { [track]: { auto } }) : Promise.resolve(false);
 }
 
-/** „▷ Fortsetzen“: on again, the halt cleared, and the next segment started now (also after a failed run). */
+/**
+ * „▷ Fortsetzen“: the next segment started now (forced: also after a failed run), then the autopilot on – in this
+ * order: `hollr watch` takes a track with autopilot, and its unforced start halts one whose last segment did not
+ * finish while holding the start lock this one needs. The server clears the halt when it starts.
+ */
 export async function resume(slug: string, server: string, track: string): Promise<void> {
   const hit = find(slug, server, track);
-  if (hit && (await writeTracks(slug, hit.machine, { [track]: { auto: true, halt: null } }))) await advanceTrack(slug, server, track, true);
+  if (!hit) return;
+  // `advance` starts only a stored track: an implicit one (a legacy order) is stored first, autopilot still off
+  if (!hit.track.stored && !(await writeTracks(slug, hit.machine, { [track]: { auto: false } }))) return;
+  const r = await advanceTrack(slug, server, track, true);
+  if (!r?.started) return;
+  const now = queueOf(slug, server);
+  await optimistic(
+    slug,
+    () => {
+      if (now) setQueue(slug, server, applyPatch(now, autoOn(now, track)));
+    },
+    () => autopilotOn(slug, server, track),
+  );
 }
 
 /** „Lauf stoppen“: Ctrl-C into the track's run. */
@@ -594,11 +631,10 @@ export function statusAnswered(server: string, asked: number, next: Status): Sta
   for (const key of finished) {
     const slug = key.slice(0, key.lastIndexOf("#"));
     const track = key.slice(key.lastIndexOf("#") + 1);
-    const index = projectView(slug).plan.find((m) => m.server.id === server)?.tracks.find((t) => t.id === track)?.index ?? track;
     const stories = cleanupStories.get(`${server}\u0001${key}`) ?? [];
     cleanupStories.delete(`${server}\u0001${key}`);
     const back = stories.length ? ` – ${stories.join(", ")} ${stories.length === 1 ? "steht" : "stehen"} wieder in „Bereit“.` : ".";
-    toast(`${projectOf(slug)?.name ?? slug} · Spur ${index} aufgeräumt${back}`, "info");
+    toast(`${projectOf(slug)?.name ?? slug} · Spur ${track} aufgeräumt${back}`, "info");
     hooks.reloadQueues(slug);
   }
   return status;
