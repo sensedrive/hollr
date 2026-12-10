@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 141,
+    version: "0.75.1",
+    date: "10.12.2026",
+    items: [
+      { icon: "🐞", text: "Sandcastle zuverlässiger: „Fortsetzen“ und das Ablegen auf eine freie Spur starten den Lauf selbst, statt sich mit dem Autopiloten in die Quere zu kommen; eine gerade gestartete Story lässt sich nicht mehr verschieben oder doppelt starten; Spuren heißen überall gleich, auch nachdem eine entfernt wurde; eine leere erste Spur lässt sich entfernen; offline-Rechner nehmen keine Story mehr an, die dann scheitert. „Aufräumen“ und Neustarts fassen nur noch den eigenen Lauf an. Braucht Hollr 0.75.1 auf dem Rechner." },
+    ],
+  },
+  {
     build: 140,
     version: "0.75.0",
     date: "10.12.2026",
