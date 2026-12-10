@@ -1123,8 +1123,10 @@ describe("tracks (Spuren)", () => {
         ["2", [11], null],
       ],
     );
-    // track 2's session sits idle once its turn ended (an interrupt, a cancelled question): after its first
-    // minute the run waits for you instead of running
+    // a track's session sits idle once its turn ended (an interrupt, a cancelled question): after its first
+    // minute the run waits for you instead of running. Both tracks run in the main checkout, which shows one of
+    // them (whichever lock the folder lists first): both sessions are in the same state here.
+    const sessions = new Set(["w8:p1", "w8:p2"]);
     const runOf = async (state: string, after: number) =>
       (
         (await sandcastle(
@@ -1132,10 +1134,10 @@ describe("tracks (Spuren)", () => {
           {
             ...deps,
             now: Date.now() + after,
-            agents: panes.map((p) => agent(p, shop, p === "w8:p2" ? state : "working")),
+            agents: panes.map((p) => agent(p, shop, sessions.has(p) ? state : "working")),
           },
         )) as { runs: { pane: string | null; status: string }[] }
-      ).runs.find((r) => r.pane === "w8:p2")?.status;
+      ).runs.find((r) => !!r.pane && sessions.has(r.pane))?.status;
     expect(await runOf("done", 120_000)).toBe("waiting");
     expect(await runOf("idle", 120_000)).toBe("waiting");
     expect(await runOf("done", 10_000)).toBe("running");
