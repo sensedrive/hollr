@@ -1912,9 +1912,7 @@ function buildRun(a: RunInput): Run {
   if (alive) status = blocked ? "waiting" : "running";
   else if (a.lockActive)
     status =
-      blocked || stuck
-        ? "waiting"
-        : (flowStatus ?? (progress?.loop ? "loop-ended" : "running"));
+      blocked || stuck ? "waiting" : (flowStatus ?? (progress?.loop ? "loop-ended" : "running"));
   else if (flowStatus) status = blocked ? "waiting" : flowStatus;
   else if (busy && !through) status = blocked ? "waiting" : "loop-ended";
   else status = "ended";
@@ -2845,7 +2843,10 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
     const old = last?.lock.pane;
     if (old && old !== pane && agents?.some((a) => a.pane === old && a.status !== "working"))
       await (deps.closeSession ?? ((p: string) => closePane(execHerdr, p)))(old).catch((err) =>
-        log("sandcastle", `alte Sitzung ${old} nicht geschlossen: ${err instanceof Error ? err.message : err}`),
+        log(
+          "sandcastle",
+          `alte Sitzung ${old} nicht geschlossen: ${err instanceof Error ? err.message : err}`,
+        ),
       );
     return { started: true, pane };
   } finally {
@@ -3181,6 +3182,15 @@ async function untouchedSincePr(root: string, head: string): Promise<boolean> {
   return at.out.trim() === head || (await git("merge-base", "--is-ancestor", "HEAD", head)).ok;
 }
 
+/** What is left of a run's worktree: nothing, a folder git no longer knows as a worktree, or the worktree. */
+async function worktreeLeft(root: string): Promise<"none" | "folder" | "worktree"> {
+  if (!existsSync(root)) return "none";
+  const r = await run(["git", "-C", root, "rev-parse", "--is-inside-work-tree"], {
+    timeoutMs: 30_000,
+  });
+  return r.ok && r.out.trim() === "true" ? "worktree" : "folder";
+}
+
 /** Tidies Hollr's run and grill spaces (spacetidy.ts): closes finished grills, files run worktrees under
  *  „Sandcastle & Grills“ and links them to their session, names run spaces after their tickets and PR, removes a
  *  run's worktree and closes its session a day after the PR was merged. Started by `scheduleTidy`. */
@@ -3231,6 +3241,24 @@ async function tidy(deps: Deps): Promise<TidyPlan> {
   });
   const gone: string[] = [];
   for (const r of plan.remove) {
+    // the worktree went another way (removed by hand, pruned in Aufräumen): only its space is left – it goes too. A
+    // folder git no longer knows stays on disk: what is in it is no longer git's to judge.
+    const left = await worktreeLeft(r.root);
+    if (left !== "worktree") {
+      if (
+        await execHerdr(["workspace", "close", r.ws]).then(
+          () => true,
+          () => false,
+        )
+      ) {
+        log(
+          "tidy",
+          `PR gemergt, Worktree war schon weg – Space geschlossen${left === "folder" ? ` (Ordner ohne Git bleibt: ${r.root})` : ""}: ${r.label}`,
+        );
+        gone.push(r.ws);
+      }
+      continue;
+    }
     if (!(await untouchedSincePr(r.root, r.head))) {
       log("tidy", `PR gemergt, Worktree bleibt (Änderungen oder Commits nach dem PR): ${r.label}`);
       continue;

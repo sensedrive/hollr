@@ -267,6 +267,39 @@ describe("run spaces", () => {
       { ws: "w4", run: ended("worktree") },
     ]);
   });
+
+  test("a session whose run ended without a PR closes a day later; a busy one, an ok run or one with a PR stays", () => {
+    const session = space({
+      id: "w3",
+      label: "Sandcastle tendr",
+      root: "/p/tendr",
+      origin: "sandcastle",
+    });
+    const failed = batch({
+      worktree: "/wt/x",
+      outcome: "aborted",
+      updatedAt: ago(MERGED_GRACE_MS + 60_000),
+    });
+    const flowsOf = (flow: Flow) => [{ project: "tendr", slug: "o/r", flow }];
+    const runs = (flow: Flow) => [{ project: "tendr", slug: "o/r", pane: "w3:p1", pr: null, flow }];
+    const closes = (flow: Flow, sp = session) =>
+      planTidy(input({ spaces: [sp], flows: flowsOf(flow), runs: runs(flow) })).close;
+    expect(closes(failed)).toEqual([{ ws: "w3", label: "Sandcastle tendr" }]);
+    expect(closes({ ...failed, updatedAt: ago(60_000) })).toEqual([]);
+    expect(closes({ ...failed, outcome: "ok" })).toEqual([]);
+    expect(closes(failed, { ...session, status: "blocked" })).toEqual([]);
+    expect(closes({ ...failed, stages: batch({ pr: 9 }).stages })).toEqual([]);
+    // its flow is gone (older than the flows kept): the stored link's outcome is enough
+    const link = {
+      id: failed.id,
+      project: "tendr",
+      kind: "session" as const,
+      outcome: "failed" as const,
+    };
+    expect(planTidy(input({ spaces: [session], links: new Map([["w3", link]]) })).close).toEqual([
+      { ws: "w3", label: "Sandcastle tendr" },
+    ]);
+  });
 });
 
 describe("pull requests on GitHub", () => {

@@ -254,7 +254,12 @@ export function planTidy(a: TidyInput): TidyPlan {
   }
 
   // run sessions: while their agent lives the run knows its pane; afterwards the link from an earlier pass
-  const sessions = new Map<string, { run: SpaceRun; pr: SpacePr | null; fresh: boolean }>();
+  // `ended`: when the run's flow ended (absent: still going, or its flow is older than the flows kept)
+  const sessions = new Map<
+    string,
+    { run: SpaceRun; pr: SpacePr | null; fresh: boolean; ended?: number }
+  >();
+  const endOf = (f: Flow | null | undefined) => (f?.outcome ? Date.parse(f.updatedAt) : undefined);
   for (const r of a.runs) {
     const sp = r.pane ? byId.get(r.pane.split(":")[0] ?? "") : undefined;
     if (!sp || sp.origin !== "sandcastle" || handled.has(sp.id) || sessions.has(sp.id)) continue;
