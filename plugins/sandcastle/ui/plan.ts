@@ -493,6 +493,62 @@ export function interruptedOpen(halt: Track["halt"] | null | undefined): number[
   return [...(halt.reason.split("offen:")[1] ?? "").matchAll(/#(\d+)/g)].map((m) => Number(m[1]));
 }
 
+/** The server stopped the track's run when it ended without a word („unterbrochen“, its own state on the board). */
+export const isInterrupted = (t: Pick<PlanTrack, "state" | "halt">) => t.state === "halted" && interruptedOpen(t.halt) !== null;
+
+// ---- the two desktop layouts (Recto `sandcastle-alle-3` „Laufplan · Karten“ and „· Tabelle“)
+
+export type PlanLayout = "cards" | "table";
+
+/** The stored layout; anything else is the cards. */
+export const planLayout = (stored: unknown): PlanLayout => (stored === "table" ? "table" : "cards");
+
+/** A track with nothing on it and nothing going on: a chip in „Karten“, a row with a drop field in „Tabelle“. */
+export const isCompact = (t: Pick<PlanTrack, "state" | "run" | "segments" | "cleanup">): boolean =>
+  !t.run && !t.cleanup && !t.segments.length && t.state !== "running" && t.state !== "waiting";
+
+/** Stories after the track's first segment („Danach“ in the table). */
+export const laterStories = (t: Pick<PlanTrack, "segments">): number => t.segments.slice(1).reduce((n, s) => n + s.stories.length, 0);
+
+/** „dieser Mac · 2 laufen · 1 frei“: the machine's tracks by state, „keine Spur“ without any. */
+export function machineSummary(b: Pick<MachineBlock, "server" | "state" | "tracks">): string {
+  if (b.state === "offline") return `${b.server.self ? "dieser Mac · " : ""}offline`;
+  const words: [number, string, string][] = [];
+  const add = (one: string, many: string) => {
+    const w = words.find((x) => x[1] === one);
+    if (w) w[0]++;
+    else words.push([1, one, many]);
+  };
+  for (const { track: t } of b.tracks) {
+    if (isInterrupted(t)) add("unterbrochen", "unterbrochen");
+    else if (t.state === "running") add("läuft", "laufen");
+    else if (t.state === "waiting") add("wartet auf dich", "warten auf dich");
+    else if (t.state === "halted") add("gestoppt", "gestoppt");
+    else if (t.state === "paused") add(t.auto ? "startet gleich" : "angehalten", t.auto ? "starten gleich" : "angehalten");
+    else if (t.state === "free") add("frei", "frei");
+  }
+  const parts = words.map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  return [b.server.self ? "dieser Mac" : null, ...(parts.length ? parts : ["keine Spur"])].filter(Boolean).join(" · ");
+}
+
+/** One row of the table: a track of the machine (`first`: the row that names the machine, `span` rows long), or the
+ *  machine alone when it has no track (`track` null). */
+export interface TableRow {
+  block: MachineBlock;
+  track: BlockTrack | null;
+  first: boolean;
+  span: number;
+}
+
+/** The table's rows: per machine (in the blocks' order) one per track, or one for the machine without any. */
+export function tableRows(blocks: readonly MachineBlock[]): TableRow[] {
+  return blocks.flatMap((block): TableRow[] =>
+    block.tracks.length
+      ? block.tracks.map((track, i) => ({ block, track, first: i === 0, span: block.tracks.length }))
+      : [{ block, track: null, first: true, span: 1 }],
+  );
+}
+
 /** The same test flags on every issue of a story. */
 export const flagsPatch = (ns: readonly number[], flags: TicketFlags): QueuePatch["tickets"] => Object.fromEntries(ns.map((n) => [String(n), flags]));
 

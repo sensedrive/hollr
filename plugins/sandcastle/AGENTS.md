@@ -19,6 +19,10 @@
     confirm and the lane while the machine's background job cleans up (gate `sandcastle` ops `track-cleanup-check`,
     `track-cleanup`, `-retry`, `-dismiss`; the job's state comes with `status.tracks[].cleanup`, whose presence is how
     the board tells a hollr that cleans up from an older one)
+  - `sandcastle-alle-3`: the desktop Laufplan without empty columns (#17) – „Karten“ (a band per machine as tall as
+    its content: busy tracks as wide cards, free tracks as chips, one drop chip per machine) and „Tabelle“ (a row per
+    track), switched by „Karten | Tabelle“ next to the view tabs and kept in the board's prefs; it supersedes the
+    desktop columns of `sandcastle-neu*` and `sandcastle-alle` (the iPhone pages stay as they are)
   Every visible change goes into these pages first, then into `ui/` to match the frames. Logic without a visual
   effect may be built in parallel.
   Keep each page under 450 KB (Recto stops editing a page above 527 KB); start a `-N` page instead.
@@ -63,13 +67,13 @@ start the machine makes by itself (the next segment of a track) does not get it.
 | Page | Frame | Status |
 | --- | --- | --- |
 | sandcastle-neu | Konzept | – (explanation, not a screen) |
-| sandcastle-neu | Laufplan | gebaut |
-| sandcastle-neu | Reihenfolge ändern | gebaut (Abweichung: the drop position is a line „wird Nr. N“; the locked running card says why in its tooltip instead of a bubble) |
-| sandcastle-neu | Auf Maschine ziehen | gebaut (Abweichung: no extra „hier als Nr. N“ placeholder; the free track's drop zone lights up) |
+| sandcastle-neu | Laufplan | ersetzt durch sandcastle-alle-3 (desktop; the phone keeps `sandcastle-neu-iphone`) |
+| sandcastle-neu | Reihenfolge ändern | gebaut (Abweichung: the drop position is a line „wird Nr. N“; the locked running card says why in its tooltip instead of a bubble; on desktop now inside a track card of sandcastle-alle-3) |
+| sandcastle-neu | Auf Maschine ziehen | ersetzt durch sandcastle-alle-3 (the machine's drop chip or table cell, a free track's chip or row) |
 | sandcastle-neu | Sofort gestartet | gebaut („Rückgängig“ in the toast for 8 s: stops the track's run and takes the story back to „Bereit“) |
 | sandcastle-neu | Lauf einstellen | gebaut (Abweichungen above; agent chips = the project's agent harnesses, „Modell“ = its agents of that harness; „Befehl anzeigen“ shows the gate's `preview`) |
-| sandcastle-neu-3 | Zwei Spuren | gebaut |
-| sandcastle-neu-3 | Neue Spur | gebaut |
+| sandcastle-neu-3 | Zwei Spuren | ersetzt durch sandcastle-alle-3 (desktop) |
+| sandcastle-neu-3 | Neue Spur | ersetzt durch sandcastle-alle-3 (desktop: ＋ on the project's last track card, chip or row) |
 | sandcastle-neu-2 | Story-Details | gebaut (Abweichung: a waiting or planned story shows its children and „Ticket öffnen“ / „Aus dem Plan nehmen“ instead of the run box) |
 | sandcastle-neu-2 | Maschinen-Zustände | gebaut (Abweichungen: „belegt“ is gone – tracks run at the same time, another project's run blocks none; offline without „seit …“ (unknown); an older hollr shows „hollr auf … aktualisieren“ and starts nothing) |
 | sandcastle-neu-2 | Erster Start | gebaut (Abweichung: step 3 „Anhalten, wann du willst“ instead of „„weiter“ anlassen“) |
@@ -138,9 +142,9 @@ start the machine makes by itself (the next segment of a track) does not get it.
 | sandcastle-versionen-3 | Versionen · PRs offen · Hell | gebaut |
 | sandcastle-versionen-iphone | iPhone · Einrichten & Aktualisieren | gebaut (Abweichung: the project name has its own line, pill and button below it) |
 | sandcastle-versionen-iphone | iPhone · Plan läuft | gebaut |
-| sandcastle-alle | Alle Projekte · Laufplan | gebaut (Abweichung: this machine's block comes first, as everywhere on the board; the interrupted note says „hörte ohne Meldung auf – meist ein Neustart“ – the server ends a killed session the same way; no fade at the lanes' right edge; the chip row ends with „↻“, which scans the machines for projects again (the old select's last entry); a machine whose project list has not answered says „Projekte auf <Rechner> werden geladen …“ in „Frei“) |
-| sandcastle-alle | Alle Projekte · Gefiltert | gebaut |
-| sandcastle-alle | Alle Projekte · Ziehen | gebaut |
+| sandcastle-alle | Alle Projekte · Laufplan | ersetzt durch sandcastle-alle-3 on desktop (kept from it: this machine's block comes first, as everywhere on the board; the interrupted note says „hörte ohne Meldung auf – meist ein Neustart“ – the server ends a killed session the same way; the chip row ends with „↻“, which scans the machines for projects again; a machine whose project list has not answered says „Projekte auf <Rechner> werden geladen …“ on its drop chip) |
+| sandcastle-alle | Alle Projekte · Gefiltert | gebaut (desktop in the layouts of sandcastle-alle-3) |
+| sandcastle-alle | Alle Projekte · Ziehen | ersetzt durch sandcastle-alle-3 (desktop: other projects' cards, chips and rows fade, what takes the story lights up; the machine's drop chip says „Hier ablegen – startet sofort als <projekt> · Spur N“) |
 | sandcastle-alle | Alle Projekte · Lauf einstellen | gebaut (Abweichung: the subtitle says „für jede Spur von <projekt> auf <rechner>“ – the settings are stored per project and machine; a paused track keeps „angehalten“ and „▷ Fortsetzen“, no „▷ Starten“; „Lauf-Sitzung“ without a model of the machine reads „automatisch: <Modell>“ – the model the server starts it on, never a used-up one – instead of „omp-Standard“, and the model lists offer only models whose quota lasts; the popover became the modal of `sandcastle-alle-2`) |
 | sandcastle-alle-tickets | Alle Projekte · Tickets | gebaut (Abweichung: a column the card's project has no status for is no drop target and says „<projekt> hat dafür keinen Status“; the JIRA link covers every visible project – one link per JIRA site, the toast says „N Links, einer je JIRA“ when there are several) |
 | sandcastle-alle-tickets | Alle Projekte · Tickets · Hell | gebaut |
@@ -153,3 +157,5 @@ start the machine makes by itself (the next segment of a track) does not get it.
 | sandcastle-alle-2 | Lauf einstellen · Fenster | gebaut (Abweichungen: the Lauf-Sitzung pick keeps the shared model part – its field says „Modell suchen …“ and „Zurück zur Vorgabe“ empties it; the tool chips are the project's agent harnesses and the model select lists their agents as `.lul-workr.json` names them; the text under „Nach dem PR“ follows the ladder („Kein Testserver – abgenommen wird lokal am PR.“ when it is off); one column below 720 px; no „Kontingent reicht“ chip – „automatisch: <Modell>“ already names only a model whose quota lasts) |
 | sandcastle-alle-2 | Lauf aufräumen · Nachfrage | gebaut (Abweichungen: „Trotzdem verwerfen“ starts unticked, as decided – the drawing shows it ticked; native checkboxes in the drawn colours; the story step names the run's issues („#451, #452 verlassen Spur 1 samt Queue-Label“) – the machine knows no JIRA key; while the machine checks, the list says „Prüft, was der Lauf angelegt hat …“, a refusal stands in the modal; the confirm also opens from the Läufe view's „Unterbrochen“ card, whose foot shows „Räumt auf · N von M“ while the job lives) |
 | sandcastle-alle-2 | Lauf aufräumen · Zustände | gebaut (Abweichungen: „Log“ opens the job's log in the log modal of Versionen, with „Erneut versuchen“; a queued job shows „Räumt auf · 1 von N“ with its first step; the toast names the story only when this board queued the job with „Story zurück nach „Bereit““ – otherwise „<projekt> · Spur N aufgeräumt.“) |
+| sandcastle-alle-3 | Laufplan · Karten | gebaut (Abweichungen: the stories after the running one are one line each – the drop line needs rows – the first three, then „+ N weitere Stories“, which opens the rest; busy cards come first, the chips start a line of their own; a free chip also carries ✕ „Spur entfernen“ (from Spur 2 on) and ＋ „Weitere Spur“ (the project's last track) next to ⚙; what is at work shows as the role pills („🔨 #3871“), else the round or „Vorbereitung“; a waiting card shows the question and „Antworten“; an interrupted track shows its note, its story with the children's bar and „Fortsetzen“/„Aufräumen“; a machine without tracks is one line – head and drop chip –, the drawing has two; the own machine's summary starts „dieser Mac“) |
+| sandcastle-alle-3 | Laufplan · Tabelle | gebaut (Abweichungen: the Rechner cell spans its machine's rows and takes a drop like the drop chip – while a story hangs it names the track („＋ Spur 2“); a machine without tracks is a row of the table, not a line below it; the actions are icons – ⚙, ⏸ Anhalten / ▷ Doch weiter, ▷ Fortsetzen (accent), 🗑 Aufräumen, 💬 Antworten, ✕ Spur entfernen, ＋ Weitere Spur –, a cleanup job shows its own foot; Story shows the running story with its bar, „gemergt/alle“ and the role pills, else the next waiting one (draggable) and an interrupted run's „offen: #…“; the Zustand cell's tooltip carries the track's note (halt reason, the agent's question); „Danach“ reads „–“ on a busy track with nothing after it, nothing on a free one; the switch is kept in the board's prefs – on the plugin's machine, like the folded „Bereit“ groups – and hidden on phones) |

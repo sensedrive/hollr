@@ -1,14 +1,16 @@
 /**
  * The Laufplan of every visible project (Recto `sandcastle-alle*`, built on `sandcastle-neu*`): „Bereit“ on the left,
- * grouped by project, then one block per machine with the visible projects' real tracks („<projekt> · Spur N“) and a
- * „Frei“ column that starts a story at once in its project's next free track there. Each track is a numbered spine of
- * segments (running / waiting card, queued stories, linked groups „Zusammen · ein PR“) with its state, note and one
- * action. Stories are dragged from „Bereit“ onto a track of their own project or onto „Frei“, within a track and
+ * grouped by project, then the machines with the visible projects' real tracks („<projekt> · Spur N“) in one of two
+ * layouts (`sandcastle-alle-3`, switch „Karten | Tabelle“ by the view tabs, kept in the prefs): „Karten“ – a band
+ * per machine as tall as its content, a busy track as a wide card (its running or waiting story, the stories after
+ * it, its note and action), a free one as a chip, one „＋ Story hierher ziehen“ per machine that starts a story at
+ * once in its project's next free track there – or „Tabelle“ – a row per track, the machine's cell taking the same
+ * drop. Stories are dragged from „Bereit“ onto a track of their own project or onto a machine, within a track and
  * between the project's tracks; while one hangs under the pointer the other projects' tracks fade. A story's menu
  * (⋯, right click, long press) links, moves, sets test wishes and takes it out. Story-Details open in the side panel
- * (a sheet on phones), the run settings of a project on a machine and the cleanup of an ended run in modals. Phones (≤ 699 px): a strip of
- * machines with their track cards and „Frei“, the selected track below, „+ Bereit“ as a sheet; a drag turns the strip
- * into the machine pick. Columns are rebuilt only when what they show changes, so polls never reset a scrolled list.
+ * (a sheet on phones), the run settings of a project on a machine and the cleanup of an ended run in modals. Phones
+ * (≤ 699 px): a strip of machines with their track cards and „Frei“, the selected track below, „+ Bereit“ as a
+ * sheet; a drag turns the strip into the machine pick. Cards and rows are rebuilt only when what they show changes.
  */
 import {
   addTrack,
@@ -44,16 +46,24 @@ import {
   type FreeSlot,
   findStory,
   interruptedOpen,
+  isCompact,
+  isInterrupted,
+  laterStories,
   type MachineBlock,
+  machineSummary,
   nextKey,
+  type PlanLayout,
   type PlanMachine,
   type PlanSegment,
   type PlanStory,
   type PlanTrack,
+  planLayout,
   plannedIssues,
   type ReadyLists,
   type ReadyStory,
   readyLists,
+  type TableRow,
+  tableRows,
   trackLabel,
 } from "../plan";
 import {
@@ -96,6 +106,9 @@ let stripEl: HTMLElement;
 let laneHostEl: HTMLElement;
 let footEl: HTMLElement;
 let sheetEl: HTMLElement;
+let layoutEl: HTMLElement | null = null;
+let tableEl: HTMLElement | null = null;
+let tbodyEl: HTMLElement;
 /** every visible project's board and the machine blocks, as last rendered */
 let last: Derived | null = null;
 let sheetOpen = false;
@@ -105,6 +118,10 @@ const folds = { grill: false, noStory: false };
 const moreShown = new Set<string>();
 /** how many stories a „Bereit“ group shows before „+ N weitere“ */
 const READY_FIRST = 4;
+/** tracks whose card lists every waiting segment („+ N weitere Stories“), until the page reloads */
+const queueShown = new Set<string>();
+/** how many waiting segments a track card lists before „+ N weitere Stories“ */
+const QUEUE_FIRST = 3;
 
 /** what a dragged card is: a story in „Bereit“ or on a track, of one project */
 interface CardRef {
@@ -114,23 +131,25 @@ interface CardRef {
   locked: boolean;
 }
 const cardRefs = new Map<string, CardRef>();
-/** a drop target: a project's track (`track` set) or a machine's „Frei“ (`slug` and `track` null) */
+/** a drop target: a project's track (`track` set) or a machine („Frei“: `slug` and `track` null) */
 interface ColRef {
   slug: string | null;
   server: string;
   track: string | null;
 }
-/** drop targets: `lane|…` (ordered list of a track), `strip|…` (a phone track card), `free|…`/`sfree|…` (a machine's
- *  „Frei“ column / phone card), `ready` */
+/** drop targets: `lane|…` (ordered stories of a track card or the phone's track), `chip|…`/`row|…` (a free track's
+ *  chip, a table row: the story goes to the end), `strip|…` (a phone track card), `free|…`/`sfree|…` (a machine: its
+ *  drop chip or table cell / the phone's „Frei“ card), `ready` */
 const colRefs = new Map<string, ColRef>();
+/** track cards and chips, the machines' drop chips, table rows: rebuilt when their signature changes */
 const columnEls = new Map<string, { sig: string; el: HTMLElement }>();
-const machineEls = new Map<string, { sig: string; el: HTMLElement; head: HTMLElement; body: HTMLElement }>();
+const machineEls = new Map<string, { sig: string; el: HTMLElement; head: HTMLElement; body: HTMLElement; brk: HTMLElement }>();
 let readySig = "";
 let narrowSig = "";
 
 const refKey = (slug: string, r: TrackRef) => `${slug}\u0001${r.server}\u0001${r.track}`;
 const cardId = (slug: string, from: TrackRef | null, key: string) => (from ? `s\u0001${refKey(slug, from)}\u0001${key}` : `r\u0001${slug}\u0001${key}`);
-const colKey = (kind: "lane" | "strip", slug: string, r: TrackRef) => {
+const colKey = (kind: "lane" | "strip" | "chip" | "row", slug: string, r: TrackRef) => {
   const k = `${kind}|${refKey(slug, r)}`;
   colRefs.set(k, { slug, server: r.server, track: r.track });
   return k;
@@ -264,8 +283,9 @@ function dragStart(id: string): void {
     const key = el.dataset.column ?? "";
     el.classList.toggle("sc-takes", key !== "ready" && accepts(id, key));
   }
-  // a track card of the project on the phone: the story goes to its end
+  // a track card of the project on the phone: the story goes to its end; a free chip or row: it starts there
   for (const el of root.querySelectorAll<HTMLElement>(".sc-strip-card.sc-takes .sc-state")) swap(el, "hinten anstellen");
+  for (const el of root.querySelectorAll<HTMLElement>(':is(.sc-tchip, .sc-trow).sc-takes[data-state="free"] :is(.sc-tchip-text, .sc-tdrop)')) swap(el, "Hier ablegen – startet sofort");
   const missing: string[] = [];
   for (const el of root.querySelectorAll<HTMLElement>("[data-free]")) {
     const server = el.dataset.free ?? "";
@@ -275,13 +295,14 @@ function dragStart(id: string): void {
     const phone = el.classList.contains("sc-strip-free");
     if (slot.missing && !phone) missing.push(b.server.label);
     if (phone) swap(el, ...freeCardBody(b, slot, true));
-    else swap(el, freeBody(b, [slot], true));
+    else if (el.classList.contains("sc-tfree")) swap(el, freeShort(slot));
+    else swap(el, freeChipBody(b, [slot], true));
   }
   const story = ref.key;
   swap(
     hintEl,
     icon(ICON.arrowRight, "sc-ico"),
-    `Nur Spuren von ${name} und „Frei“ nehmen die Story · andere Projekte blassen aus${missing.length ? ` · ${listText(missing)} ${missing.length === 1 ? "hat" : "haben"} ${name} nicht` : ""}`,
+    `Nur Spuren von ${name} und ${isNarrow() ? "„Frei“" : "die Rechner"} nehmen die Story · andere Projekte blassen aus${missing.length ? ` · ${listText(missing)} ${missing.length === 1 ? "hat" : "haben"} ${name} nicht` : ""}`,
   );
   swap(stripCapEl, icon(ICON.move, "sc-ico"), `Ziehen: nur ${name}-Spuren und „Frei“ nehmen ${story}`);
 }
@@ -385,6 +406,12 @@ function actOn(el: HTMLElement): void {
       narrowSig = "";
       renderPlan();
       break;
+    case "queue-more": {
+      const k = refKey(slug, { server, track });
+      if (!queueShown.delete(k)) queueShown.add(k);
+      renderPlan();
+      break;
+    }
     case "ticket":
       hooks.openTicket(slug, el.dataset.key ?? "");
       break;
@@ -442,13 +469,20 @@ const TEST_AFTER: Readonly<Record<RunTest, string>> = {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** The server stopped a run that ended without a word (restart, killed session): „Unterbrochen – offen: #12 #13“. */
-const interrupted = (t: Pick<PlanTrack, "state" | "halt">) => t.state === "halted" && interruptedOpen(t.halt) !== null;
 /** the state a track shows: an interrupted halt is its own („unterbrochen“, yellow) */
-const shownState = (t: PlanTrack) => (interrupted(t) ? "interrupted" : t.state);
-const stateText = (t: PlanTrack) => (t.cleanup ? cleanupNote(t.cleanup).state : interrupted(t) ? "unterbrochen" : trackLabel(t));
+const shownState = (t: PlanTrack) => (isInterrupted(t) ? "interrupted" : t.state);
+const stateText = (t: PlanTrack) => (t.cleanup ? cleanupNote(t.cleanup).state : isInterrupted(t) ? "unterbrochen" : trackLabel(t));
 /** the colour of the state word: a cleanup job's own (working / failed), else the track's */
 const stateTone = (t: PlanTrack) => (t.cleanup ? (t.cleanup.phase === "failed" ? "halted" : "running") : shownState(t));
+/** how long the state lasts: „seit 5 Min.“ waiting, „2 Std. 22 Min.“ or „jetzt“ running, „vor 3 Std.“ interrupted */
+function stateTime(t: PlanTrack): string {
+  const run = t.run;
+  if (run?.status === "waiting" && run.startedAt) return `seit ${since(run.agent?.at ?? run.startedAt)}`;
+  if (run) return run.startedAt && Date.now() - Date.parse(run.startedAt) >= 60_000 ? since(run.startedAt) : "jetzt";
+  return isInterrupted(t) && t.halt?.at ? `vor ${since(t.halt.at)}` : "";
+}
+/** „läuft · jetzt“ */
+const stateLine = (t: PlanTrack) => [stateText(t), t.cleanup ? "" : stateTime(t)].filter(Boolean).join(" · ");
 
 // ---- pieces
 
@@ -527,12 +561,22 @@ function rolePills(kids: readonly ChildInfo[]): HTMLElement[] {
   );
 }
 
+/** „Runde 3“, „Planer“, or nothing yet */
+const roundWord = (run: Run | null, kids: readonly ChildInfo[]) =>
+  run?.flow?.iteration ? `Runde ${run.flow.iteration.n}` : roundLine(run?.flow, false, kids).step === "planner" ? "Planer" : "";
+
+/** „Antworten“: the waiting run's session in Hollr. */
+const answerBtn = (t: PlanTrack) =>
+  t.run?.status === "waiting" && t.run.pane && hasHost()
+    ? h("button", { class: "btn small primary", "data-act": "answer", "data-server": t.server.id, "data-pane": t.run.pane }, "Antworten")
+    : null;
+
 /** The card of a started segment: „Läuft · Runde 3“ or „Wartet auf dich“, each story with its children, roles. */
 function runningCard(d: ProjectView, t: PlanTrack, seg: PlanSegment): HTMLElement {
   const run = t.run;
   const waiting = run?.status === "waiting";
   const all = seg.stories.flatMap((s) => kidsOf(d, s, run));
-  const round = run?.flow?.iteration ? `Runde ${run.flow.iteration.n}` : roundLine(run?.flow, false, all).step === "planner" ? "Planer" : "";
+  const round = roundWord(run, all);
   const key = seg.stories[0]?.key ?? "";
   const id = cardId(d.slug, refOf(t), key);
   cardRefs.set(id, { slug: d.slug, key, from: refOf(t), locked: true });
@@ -545,15 +589,7 @@ function runningCard(d: ProjectView, t: PlanTrack, seg: PlanSegment): HTMLElemen
       h("span", { title: "Läuft schon – bleibt an seinem Platz" }, icon(ICON.lock, "sc-ico")),
       h("b", {}, waiting ? "Wartet auf dich" : "Läuft"),
       round && !waiting ? h("span", { class: "sc-dim" }, `· ${round}`) : null,
-      h(
-        "span",
-        { class: "sc-run-time" },
-        waiting && run?.startedAt
-          ? `seit ${since(run.agent?.at ?? run.startedAt)}`
-          : run?.startedAt && Date.now() - Date.parse(run.startedAt) >= 60_000
-            ? since(run.startedAt)
-            : "jetzt",
-      ),
+      h("span", { class: "sc-run-time" }, stateTime(t) || "jetzt"),
     ),
     ...seg.stories.map((s) => {
       const kids = kidsOf(d, s, run);
@@ -576,9 +612,7 @@ function runningCard(d: ProjectView, t: PlanTrack, seg: PlanSegment): HTMLElemen
         ? `${run.progress.merged}/${run.progress.total} gemergt`
         : `${all.filter((k) => k.status === "merged").length}/${all.length} gemergt`),
       ...(waiting ? [] : rolePills(all)),
-      waiting && run?.pane && hasHost()
-        ? h("button", { class: "btn small primary", "data-act": "answer", "data-server": t.server.id, "data-pane": run.pane }, "Antworten")
-        : null,
+      answerBtn(t),
     ),
   );
 }
@@ -620,25 +654,34 @@ function interruptedCard(d: ProjectView, t: PlanTrack, s: PlanStory): HTMLElemen
   );
 }
 
-/** One segment on the spine: running card, a single story, or a linked group „Zusammen · ein PR“. */
+/** Linked stories „Zusammen · ein PR“ with „Trennen“ (segment `i` of the track). */
+function groupEl(slug: string, t: PlanTrack, i: number, cards: HTMLElement[]): HTMLElement {
+  return h(
+    "div",
+    { class: "sc-group" },
+    h(
+      "span",
+      { class: "sc-group-head" },
+      icon(ICON.link, "sc-ico"),
+      h("span", { class: "sc-grow" }, "Zusammen · ein PR"),
+      h("button", { class: "link sc-unlink", "data-act": "unlink", "data-slug": slug, "data-server": t.server.id, "data-track": t.id, "data-seg": i }, "Trennen"),
+    ),
+    ...cards,
+  );
+}
+
+/** One segment on the phone's spine: running card, a single story, or a linked group „Zusammen · ein PR“. */
 function segmentEl(d: ProjectView, t: PlanTrack, seg: PlanSegment, i: number): HTMLElement {
-  const halted = i === 0 && !seg.started && interrupted(t);
+  const halted = i === 0 && !seg.started && isInterrupted(t);
   const tone = seg.started ? (t.run?.status === "waiting" ? "waiting" : "running") : halted ? "interrupted" : "";
-  const at = { "data-slug": d.slug, "data-server": t.server.id, "data-track": t.id };
   const body = seg.started
     ? runningCard(d, t, seg)
     : seg.stories.length > 1
-      ? h(
-          "div",
-          { class: "sc-group" },
-          h(
-            "span",
-            { class: "sc-group-head" },
-            icon(ICON.link, "sc-ico"),
-            h("span", { class: "sc-grow" }, "Zusammen · ein PR"),
-            h("button", { class: "link sc-unlink", "data-act": "unlink", ...at, "data-seg": i }, "Trennen"),
-          ),
-          ...seg.stories.map((s) => storyCard(d.slug, { key: s.key, title: s.title, total: s.children.length, flags: s.flags }, refOf(t))),
+      ? groupEl(
+          d.slug,
+          t,
+          i,
+          seg.stories.map((s) => storyCard(d.slug, { key: s.key, title: s.title, total: s.children.length, flags: s.flags }, refOf(t))),
         )
       : halted && seg.stories[0]
         ? interruptedCard(d, t, seg.stories[0])
@@ -665,7 +708,7 @@ function interruptedNote(t: PlanTrack): HTMLElement {
 /** What a track says about itself under its head (special states). */
 function noteOf(t: PlanTrack, m: PlanMachine): HTMLElement | null {
   if (t.cleanup) return cleanupBox(t.cleanup);
-  if (interrupted(t)) return interruptedNote(t);
+  if (isInterrupted(t)) return interruptedNote(t);
   const label = t.server.label;
   const text =
     t.state === "offline"
@@ -683,29 +726,75 @@ function noteOf(t: PlanTrack, m: PlanMachine): HTMLElement | null {
   return text ? h("p", { class: "sc-note", "data-state": t.state }, text) : null;
 }
 
-/** The track's one action at the bottom (an ended run: also „Aufräumen“; its cleanup job: the job's). */
-function footOf(slug: string, t: PlanTrack): HTMLElement | null {
-  if (t.cleanup) return cleanupFoot(slug, t, t.cleanup);
-  const at = { "data-slug": slug, "data-server": t.server.id, "data-track": t.id };
-  const btn = (act: string, ico: string, text: string, primary = false) =>
-    h("button", { class: `btn small${primary ? " primary" : " ghost"}`, "data-act": act, ...at }, icon(ico, "sc-ico"), text);
-  const waiting = t.segments.some((s) => !s.started);
+interface TrackAct {
+  act: string;
+  text: string;
+  ico: string | null;
+  /** primary: the track's next step; plain: an outlined button; ghost: a quiet one (an icon in the table) */
+  look: "primary" | "plain" | "ghost";
+  title?: string;
+}
+
+/** A track's action by state (an ended run: also „Aufräumen“) and a word before it („hält danach an“). */
+function trackActs(t: PlanTrack): { note: { text: string; ico: string | null } | null; acts: TrackAct[] } {
   if (t.state === "running" || t.state === "waiting")
     return t.auto
-      ? h("footer", { class: "sc-foot" }, btn("pause", ICON.pause, "Anhalten"))
-      : h("footer", { class: "sc-foot" }, h("span", { class: "sc-dim sc-grow" }, icon(ICON.pause, "sc-ico"), " hält danach an"), btn("go-on", ICON.play, "Doch weiter"));
-  if (t.state === "paused" || t.state === "halted")
-    return h(
-      "footer",
-      { class: "sc-foot" },
-      btn("resume", ICON.play, "Fortsetzen", true),
-      t.cleanable ? h("button", { class: "btn small", "data-act": "cleanup", ...at, title: "Entfernt, was der Lauf angelegt hat – im Hintergrund" }, "Aufräumen") : null,
-    );
-  if (t.state === "offline")
-    return waiting ? h("footer", { class: "sc-foot" }, h("button", { class: "btn small", "data-act": "move-list", ...at }, icon(ICON.move, "sc-ico"), "Liste umziehen")) : null;
-  if (t.state === "free" && t.index > 1 && !t.run)
-    return h("footer", { class: "sc-foot" }, h("span", { class: "sc-dim sc-grow" }, "leer"), btn("drop-track", ICON.x, "Spur entfernen"));
-  return null;
+      ? { note: null, acts: [{ act: "pause", text: "Anhalten", ico: ICON.pause, look: "ghost" }] }
+      : { note: { text: "hält danach an", ico: ICON.pause }, acts: [{ act: "go-on", text: "Doch weiter", ico: ICON.play, look: "ghost" }] };
+  if (t.state === "paused" || t.state === "halted") {
+    const acts: TrackAct[] = [{ act: "resume", text: "Fortsetzen", ico: ICON.play, look: "primary" }];
+    if (t.cleanable) acts.push({ act: "cleanup", text: "Aufräumen", ico: null, look: "plain", title: "Entfernt, was der Lauf angelegt hat – im Hintergrund" });
+    return { note: null, acts };
+  }
+  if (t.state === "offline" && t.segments.some((s) => !s.started)) return { note: null, acts: [{ act: "move-list", text: "Liste umziehen", ico: ICON.move, look: "plain" }] };
+  if (t.state === "free" && t.index > 1 && !t.run) return { note: { text: "leer", ico: null }, acts: [{ act: "drop-track", text: "Spur entfernen", ico: ICON.x, look: "ghost" }] };
+  return { note: null, acts: [] };
+}
+
+const trackAt = (slug: string, t: PlanTrack) => ({ "data-slug": slug, "data-server": t.server.id, "data-track": t.id });
+
+/** The track's foot (phone, track card): its actions as buttons; its cleanup job's own while one lives. */
+function footOf(slug: string, t: PlanTrack): HTMLElement | null {
+  if (t.cleanup) return cleanupFoot(slug, t, t.cleanup);
+  const { note, acts } = trackActs(t);
+  if (!acts.length) return null;
+  return h(
+    "footer",
+    { class: "sc-foot" },
+    note ? h("span", { class: "sc-dim sc-grow" }, note.ico ? icon(note.ico, "sc-ico") : null, note.ico ? ` ${note.text}` : note.text) : null,
+    ...acts.map((a) =>
+      h("button", { class: `btn small${a.look === "plain" ? "" : ` ${a.look}`}`, "data-act": a.act, ...trackAt(slug, t), title: a.title }, a.ico ? icon(a.ico, "sc-ico") : null, a.text),
+    ),
+  );
+}
+
+/** The same actions in a row or chip, as icons (the track's next step in the accent colour; „Aufräumen“ a bin). */
+function actButtons(slug: string, t: PlanTrack): HTMLElement[] {
+  const { note, acts } = trackActs(t);
+  return acts.map((a) =>
+    h(
+      "button",
+      { class: `sc-icon-btn${a.look === "primary" ? " primary" : ""}`, "data-act": a.act, ...trackAt(slug, t), "aria-label": a.text, title: note?.ico ? `${note.text} · ${a.text}` : (a.title ?? a.text) },
+      icon(a.ico ?? ICON.trash, "sc-ico"),
+    ),
+  );
+}
+
+/** ⚙ „Lauf einstellen“ and – on the project's last track there, `addable` – ＋ „Weitere Spur“. */
+function trackTools(d: ProjectView, m: PlanMachine, t: PlanTrack, addable: boolean): [HTMLElement | null, HTMLElement | null] {
+  const name = d.project?.name ?? d.slug;
+  return [
+    m.state === "ok"
+      ? h("button", { class: "sc-icon-btn", "data-act": "settings", ...trackAt(d.slug, t), "aria-label": "Lauf einstellen", title: `Lauf einstellen · ${name} · ${t.server.label}` }, icon(ICON.sliders, "sc-ico"))
+      : null,
+    addable && m.state === "ok" && !m.old
+      ? h(
+          "button",
+          { class: "sc-icon-btn", "data-act": "add-track", ...trackAt(d.slug, t), "aria-label": `Weitere Spur für ${name} auf ${t.server.label}`, title: `＋ Weitere Spur für ${name} auf ${t.server.label} – läuft gleichzeitig` },
+          icon(ICON.plus, "sc-ico"),
+        )
+      : null,
+  ];
 }
 
 /** An empty real track (stored, nothing on it). */
@@ -719,87 +808,200 @@ function emptyEl(t: PlanTrack): HTMLElement {
   );
 }
 
-/** A track's column (desktop) or the selected track (phone): „<projekt> · Spur N“, state, config, ⚙ and ＋. */
-function trackEl(d: ProjectView, m: PlanMachine, t: PlanTrack, phone: boolean, addable: boolean): HTMLElement {
-  const at = { "data-slug": d.slug, "data-server": t.server.id };
-  const settings =
-    m.state === "ok"
-      ? h("button", { class: "sc-icon-btn", "data-act": "settings", ...at, "data-track": t.id, "aria-label": "Lauf einstellen", title: `Lauf einstellen · ${d.project?.name ?? d.slug} · ${t.server.label}` }, icon(ICON.sliders, "sc-ico"))
-      : null;
-  const add =
-    addable && !phone && m.state === "ok" && !m.old
-      ? h("button", { class: "sc-icon-btn", "data-act": "add-track", ...at, "aria-label": `Weitere Spur für ${d.project?.name ?? d.slug} auf ${t.server.label}`, title: `＋ Weitere Spur für ${d.project?.name ?? d.slug} auf ${t.server.label} – läuft gleichzeitig` }, icon(ICON.plus, "sc-ico"))
-      : null;
-  const stateEl = h("span", { class: "sc-state", "data-state": stateTone(t) }, stateText(t));
-  const head = phone
-    ? h(
-        "header",
-        { class: "sc-lane-head" },
-        h(
-          "span",
-          { class: "sc-lane-main" },
-          h(
-            "span",
-            { class: "sc-lane-row" },
-            h("span", { class: "sc-dot", "data-state": shownState(t) }),
-            h("b", { class: "sc-lane-name" }, t.server.label),
-            projectTag(d.slug),
-            h("b", { class: "sc-lane-spur" }, `Spur ${t.index}`),
-            h("span", { class: "sc-dim" }, "Reihenfolge ↓"),
-            stateEl,
-          ),
-          h("span", { class: "sc-config" }, configLine(d.slug, t.server.id)),
-        ),
-        settings,
-      )
-    : h(
-        "header",
-        { class: "sc-lane-head" },
-        h("span", { class: "sc-lane-row" }, h("span", { class: "sc-dot", "data-state": shownState(t) }), projectTag(d.slug), h("b", { class: "sc-lane-spur" }, `Spur ${t.index}`), stateEl),
-        h("span", { class: "sc-lane-row sc-lane-tools" }, h("span", { class: "sc-config" }, configLine(d.slug, t.server.id)), settings, add),
-      );
-  const list = h(
-    "ol",
-    { class: "sc-queue", "data-list": true },
-    ...(t.segments.length ? t.segments.map((s, i) => segmentEl(d, t, s, i)) : [h("li", { class: "sc-empty" }, emptyEl(t))]),
-  );
+/** The phone's selected track: „<Rechner> <projekt> Spur N“, state, config, ⚙ and its numbered stories. */
+function trackEl(d: ProjectView, m: PlanMachine, t: PlanTrack): HTMLElement {
+  const [settings] = trackTools(d, m, t, false);
   return h(
     "section",
     {
-      class: `sc-lane${phone ? " phone" : ""}`,
+      class: "sc-lane phone",
       "aria-label": `${t.server.label} · ${d.project?.name ?? d.slug} · Spur ${t.index}`,
       "data-column": colKey("lane", d.slug, refOf(t)),
       "data-slug": d.slug,
       "data-state": shownState(t),
     },
-    head,
+    h(
+      "header",
+      { class: "sc-lane-head" },
+      h(
+        "span",
+        { class: "sc-lane-main" },
+        h(
+          "span",
+          { class: "sc-lane-row" },
+          h("span", { class: "sc-dot", "data-state": shownState(t) }),
+          h("b", { class: "sc-lane-name" }, t.server.label),
+          projectTag(d.slug),
+          h("b", { class: "sc-lane-spur" }, `Spur ${t.index}`),
+          h("span", { class: "sc-dim" }, "Reihenfolge ↓"),
+          h("span", { class: "sc-state", "data-state": stateTone(t) }, stateText(t)),
+        ),
+        h("span", { class: "sc-config" }, configLine(d.slug, t.server.id)),
+      ),
+      settings,
+    ),
     noteOf(t, m),
-    list,
-    phone ? null : footOf(d.slug, t),
+    h("ol", { class: "sc-queue", "data-list": true }, ...(t.segments.length ? t.segments.map((s, i) => segmentEl(d, t, s, i)) : [h("li", { class: "sc-empty" }, emptyEl(t))])),
   );
 }
 
-// ---- machine blocks (desktop)
+// ---- the machines (desktop): „Karten“ or „Tabelle“ (Recto sandcastle-alle-3)
 
-/** „dieser Mac · 1 läuft · 1 unterbrochen“: the machine's tracks by state, „keine Spur“ without any. */
-function machineLine(b: MachineBlock): string {
-  if (b.state === "offline") return `${b.server.self ? "dieser Mac · " : ""}offline`;
-  const words: [string, string, string][] = [];
-  const add = (one: string, many: string) => {
-    const w = words.find((x) => x[1] === one);
-    if (w) w[0] = String(Number(w[0]) + 1);
-    else words.push(["1", one, many]);
-  };
-  for (const { track: t } of b.tracks) {
-    if (interrupted(t)) add("unterbrochen", "unterbrochen");
-    else if (t.state === "running") add("läuft", "laufen");
-    else if (t.state === "waiting") add("wartet auf dich", "warten auf dich");
-    else if (t.state === "halted") add("gestoppt", "gestoppt");
-    else if (t.state === "paused") add(t.auto ? "startet gleich" : "angehalten", t.auto ? "starten gleich" : "angehalten");
-    else if (t.state === "free") add("frei", "frei");
-  }
-  const parts = words.map(([n, one, many]) => `${n} ${n === "1" ? one : many}`);
-  return [b.server.self ? "dieser Mac" : null, ...(parts.length ? parts : ["keine Spur"])].filter(Boolean).join(" · ");
+/** A waiting story in a track card or a table row: key and title on one line, test wishes, ⋯. */
+function storyRow(slug: string, s: PlanStory, from: TrackRef): HTMLElement {
+  const id = cardId(slug, from, s.key);
+  cardRefs.set(id, { slug, key: s.key, from, locked: false });
+  const title = withoutKey(s.title, s.key);
+  return h(
+    "article",
+    { class: "sc-qrow", "data-card": id, tabindex: 0, title },
+    h("span", { class: "sc-key" }, s.key),
+    h("span", { class: "sc-qrow-title" }, title),
+    flagIcons(s.flags),
+    h("button", { class: "sc-more", "data-act": "menu", "aria-label": `${s.key}: Menü` }, icon(ICON.more, "sc-ico")),
+  );
+}
+
+/** A track card's waiting segments from `first` on (an ordered drop list): a story per line, a linked group boxed,
+ *  the interrupted one as its card; the first few, then „+ N weitere Stories“. */
+function queueEl(d: ProjectView, t: PlanTrack, first: number): HTMLElement {
+  const segs = t.segments.slice(first);
+  const all = queueShown.has(refKey(d.slug, refOf(t)));
+  const shown = all ? segs : segs.slice(0, QUEUE_FIRST);
+  const rest = segs.slice(shown.length).reduce((n, s) => n + s.stories.length, 0);
+  return h(
+    "div",
+    { class: "sc-tqueue" },
+    h(
+      "ol",
+      { class: "sc-tlist", "data-list": true },
+      ...shown.map((seg, j) => {
+        const i = first + j;
+        const [one] = seg.stories;
+        return h(
+          "li",
+          {},
+          seg.stories.length > 1
+            ? groupEl(
+                d.slug,
+                t,
+                i,
+                seg.stories.map((s) => storyRow(d.slug, s, refOf(t))),
+              )
+            : one && i === 0 && isInterrupted(t)
+              ? nowEl(d, t, seg, false)
+              : one
+                ? storyRow(d.slug, one, refOf(t))
+                : null,
+        );
+      }),
+    ),
+    rest || (all && segs.length > QUEUE_FIRST)
+      ? h("button", { class: "link sc-tmore", "data-act": "queue-more", ...trackAt(d.slug, t) }, rest ? `+ ${plural(rest, "weitere Story", "weitere Stories")}` : "weniger zeigen")
+      : null,
+  );
+}
+
+/** What the run does now: the roles at work („🔨 #3871“), else its round, else „Vorbereitung“; nothing while it waits. */
+function nowWork(d: ProjectView, t: PlanTrack, seg: PlanSegment): HTMLElement[] {
+  if (t.run?.status === "waiting") return [];
+  const kids = seg.stories.flatMap((s) => kidsOf(d, s, t.run));
+  const pills = rolePills(kids);
+  return pills.length ? pills : [h("span", { class: "sc-role" }, icon(ICON.hammer, "sc-ico"), roundWord(t.run, kids) || "Vorbereitung")];
+}
+
+/** The running or waiting segment on top of a track card – or, not `locked`, the story an interrupted run left –: each
+ *  story with its children's bar, the agent's question. */
+function nowEl(d: ProjectView, t: PlanTrack, seg: PlanSegment, locked = true): HTMLElement {
+  const key = seg.stories[0]?.key ?? "";
+  const id = cardId(d.slug, refOf(t), key);
+  cardRefs.set(id, { slug: d.slug, key, from: refOf(t), locked });
+  return h(
+    "article",
+    { class: "sc-tnow", "data-card": id, tabindex: 0, title: locked ? "Läuft schon – bleibt an seinem Platz" : undefined },
+    ...seg.stories.map((s) => {
+      const kids = kidsOf(d, s, t.run);
+      const merged = `${kids.filter((k) => k.status === "merged").length}/${kids.length} gemergt`;
+      return h(
+        "span",
+        { class: "sc-tnow-story" },
+        h(
+          "span",
+          { class: "sc-tnow-line" },
+          h("span", { class: "sc-key" }, s.key),
+          h("span", { class: "sc-tnow-title" }, withoutKey(s.title, s.key)),
+          flagIcons(s.flags),
+          kids.length ? h("span", { class: "sc-dim" }, merged) : null,
+          locked ? null : h("button", { class: "sc-more", "data-act": "menu", "aria-label": `${s.key}: Menü` }, icon(ICON.more, "sc-ico")),
+        ),
+        kids.length ? kidBar(kids, `${s.key}: ${merged}`) : null,
+      );
+    }),
+    t.run?.status === "waiting" ? h("span", { class: "sc-question" }, icon(ICON.message, "sc-ico"), h("span", {}, t.run.agent?.say || "Der Agent wartet auf deine Antwort.")) : null,
+  );
+}
+
+const dotEl = (t: PlanTrack) => h("span", { class: "sc-dot", "data-state": shownState(t) });
+
+/**
+ * A busy track as a card (Recto `sandcastle-alle-3` „Laufplan · Karten“): project, track, config, state with its
+ * time, ⚙ ＋; its note; the running story with what is at work and the track's action; the stories after it.
+ */
+function trackCard(d: ProjectView, bt: BlockTrack, addable: boolean): HTMLElement {
+  const { machine: m, track: t } = bt;
+  const now = t.segments[0]?.started ? t.segments[0] : undefined;
+  const foot = footOf(d.slug, t);
+  const answer = answerBtn(t);
+  const work = now ? nowWork(d, t, now) : [];
+  const footRow = foot || answer || work.length ? h("div", { class: "sc-tfoot" }, ...work, h("span", { class: "sc-grow" }), answer, foot) : null;
+  return h(
+    "section",
+    {
+      class: "sc-tcard",
+      "aria-label": `${t.server.label} · ${bt.project} · Spur ${t.index}`,
+      "data-column": colKey("lane", d.slug, refOf(t)),
+      "data-slug": d.slug,
+      "data-state": shownState(t),
+    },
+    h(
+      "header",
+      { class: "sc-tcard-head" },
+      dotEl(t),
+      projectTag(d.slug),
+      h("b", {}, `Spur ${t.index}`),
+      h("span", { class: "sc-config" }, configLine(d.slug, t.server.id)),
+      h("span", { class: "sc-state", "data-state": stateTone(t) }, stateLine(t)),
+      ...trackTools(d, m, t, addable),
+    ),
+    noteOf(t, m),
+    now ? nowEl(d, t, now) : null,
+    now ? footRow : null,
+    queueEl(d, t, now ? 1 : 0),
+    now ? null : footRow,
+  );
+}
+
+/** A free track as a chip: „<projekt> Spur 2 frei – Story hierher ziehen“, ⚙ (＋; ✕ on an empty later track). */
+function trackChip(d: ProjectView, bt: BlockTrack, addable: boolean): HTMLElement {
+  const { machine: m, track: t } = bt;
+  const [settings, add] = trackTools(d, m, t, addable);
+  return h(
+    "div",
+    {
+      class: "sc-tchip",
+      "aria-label": `${t.server.label} · ${bt.project} · Spur ${t.index}`,
+      "data-column": colKey("chip", d.slug, refOf(t)),
+      "data-slug": d.slug,
+      "data-state": shownState(t),
+    },
+    dotEl(t),
+    projectTag(d.slug),
+    h("span", { class: "sc-tchip-spur" }, `Spur ${t.index}`),
+    h("span", { class: "sc-dim sc-tchip-text" }, t.state === "free" ? "frei – Story hierher ziehen" : stateText(t)),
+    settings,
+    ...actButtons(d.slug, t),
+    add,
+  );
 }
 
 /** A missing checkout: „<projekt> fehlt auf <Rechner> – einrichten“ (the existing setup flow). `card`: inside the
@@ -821,90 +1023,230 @@ function missingEl(slot: FreeSlot, b: MachineBlock, card = false): HTMLElement {
 }
 
 /**
- * What the machine's „Frei“ says: at rest „Story hierher ziehen · startet sofort“ (or why it takes none – offline,
- * no visible project checked out, an old hollr); while a story of a project hangs (`slots` = its one slot) „Hier
- * ablegen · startet sofort als <projekt> · Spur N“ or the missing checkout.
+ * What a machine's drop chip says: at rest „＋ Story hierher ziehen – startet in der nächsten freien Spur“ (or why it
+ * takes none – offline, no visible project checked out, an old hollr); while a story of a project hangs (`slots` = its
+ * one slot) „Hier ablegen – startet sofort als <projekt> · Spur N“ or the missing checkout.
  */
-function freeBody(b: MachineBlock, slots: readonly FreeSlot[], dragged = false): HTMLElement {
-  const zone = (cls: string, ico: string, title: string | null, sub: string) =>
-    h("div", { class: `sc-dropzone ${cls}` }, icon(ico, "sc-ico"), title ? h("b", {}, title) : null, h("span", { class: "sc-dim" }, sub));
-  if (b.state === "offline") return zone("off", ICON.wifiOff, null, `${b.server.label} ist offline`);
+function freeChipBody(b: MachineBlock, slots: readonly FreeSlot[], dragged = false): HTMLElement {
+  const label = b.server.label;
+  const say = (tone: string, ico: string, text: string) => h("span", { class: `sc-free-in${tone}` }, icon(ico, "sc-ico"), text);
+  if (b.state === "offline") return say(" off", ICON.wifiOff, `${label} ist offline`);
   const ok = slots.filter((s) => !s.missing && !s.pending);
   if (!ok.length) {
-    if (slots.some((s) => s.pending)) return zone("off", ICON.loader, null, `Projekte auf ${b.server.label} werden geladen …`);
+    if (slots.some((s) => s.pending)) return say(" off", ICON.loader, `Projekte auf ${label} werden geladen …`);
     const [only] = slots;
-    return only && slots.length === 1 ? missingEl(only, b) : zone("off", ICON.alert, null, `Kein sichtbares Projekt ist auf ${b.server.label} ausgecheckt`);
+    return only && slots.length === 1 ? missingEl(only, b) : say(" off", ICON.alert, `Kein sichtbares Projekt ist auf ${label} ausgecheckt`);
   }
   const target = ok.find((s) => s.target)?.target;
-  if (!target) return zone("off", ICON.alert, null, `hollr auf ${b.server.label} aktualisieren – erst dann startet „Frei“`);
+  if (!target) return say(" off", ICON.alert, `hollr auf ${label} aktualisieren – erst dann startet hier eine Story`);
   const [one] = ok;
-  return dragged && one
-    ? zone("on", ICON.plus, "Hier ablegen", `startet sofort als ${one.project} · Spur ${target.track}`)
-    : zone("", ICON.plus, "Story hierher ziehen", "startet sofort");
+  if (dragged && one) return say(" on", ICON.plus, `Hier ablegen – startet sofort als ${one.project} · Spur ${target.track}`);
+  return say("", ICON.plus, b.tracks.length ? "Story hierher ziehen – startet in der nächsten freien Spur" : "Story hierher ziehen – legt die erste Spur an und startet sofort");
 }
 
-function freeEl(b: MachineBlock): HTMLElement {
+/** A machine as a drop target („Frei“): the story starts at once in its project's next free track there. */
+function freeChip(b: MachineBlock): HTMLElement {
   return h(
-    "section",
-    { class: "sc-lane sc-free", "aria-label": `${b.server.label} · Frei`, "data-column": freeKey("free", b.server.id), "data-state": b.state },
-    h(
-      "header",
-      { class: "sc-lane-head" },
-      h("span", { class: "sc-lane-row" }, h("span", { class: "sc-ring" }), h("b", { class: "sc-lane-spur" }, "Frei")),
-      h("span", { class: "sc-config" }, "nächste Spur"),
-    ),
-    h("div", { class: "sc-free-body", "data-free": b.server.id }, freeBody(b, b.free)),
+    "div",
+    { class: "sc-free-chip", "data-column": freeKey("free", b.server.id), "data-free": b.server.id, "data-state": b.state, "aria-label": `${b.server.label}: Story hierher ziehen` },
+    freeChipBody(b, b.free),
   );
+}
+
+/** The table's machine cell while a story hangs: where a drop there goes, in a few words. */
+function freeShort(slot: FreeSlot): string {
+  if (slot.missing) return `${slot.project} fehlt hier`;
+  if (slot.pending) return "lädt …";
+  return slot.target ? `＋ Spur ${slot.target.track}` : "hollr aktualisieren";
 }
 
 /** Each project's last track on the machine carries „＋ Weitere Spur“. */
 const lastOfProject = (b: MachineBlock, bt: BlockTrack) => b.tracks.filter((x) => x.slug === bt.slug).at(-1) === bt;
 
-function machineEl(b: MachineBlock, rebuilt: [HTMLElement, number][]): HTMLElement {
-  const sig = JSON.stringify([b.server, b.state, machineLine(b)]);
+/** The element under `key`, rebuilt only when its signature changed (a poll keeps what it did not touch). */
+function cached(key: string, sig: unknown, make: () => HTMLElement): HTMLElement {
+  const s = JSON.stringify(sig);
+  let c = columnEls.get(key);
+  if (c?.sig !== s) {
+    c = { sig: s, el: make() };
+    columnEls.set(key, c);
+  }
+  return c.el;
+}
+
+/** What a track's card, chip or row shows: the track, its machine and config, the project, the clock. */
+const trackSig = (bt: BlockTrack, addable: boolean) => [
+  bt.track,
+  addable,
+  bt.machine.old,
+  bt.machine.state,
+  configLine(bt.slug, bt.track.server.id),
+  bt.project,
+  queueShown.has(refKey(bt.slug, refOf(bt.track))),
+  hasHost(),
+  Math.floor(Date.now() / 60_000),
+];
+
+/** A band per machine („Karten“): its summary, busy tracks as cards, free ones as chips, its drop chip. */
+function machineEl(b: MachineBlock): HTMLElement {
+  const sig = JSON.stringify([b.server, b.state, machineSummary(b)]);
   let m = machineEls.get(b.server.id);
   if (!m) {
     const head = h("header", { class: "sc-machine-head" });
-    const body = h("div", { class: "sc-machine-lanes" });
-    m = { sig: "", el: h("section", { class: "sc-machine", "data-server": b.server.id }, head, body), head, body };
+    const body = h("div", { class: "sc-machine-body" });
+    m = { sig: "", el: h("section", { class: "sc-machine", "data-server": b.server.id }, head, body), head, body, brk: h("span", { class: "sc-break", "aria-hidden": "true" }) };
     machineEls.set(b.server.id, m);
   }
   if (m.sig !== sig) {
     m.sig = sig;
     m.el.setAttribute("aria-label", b.server.label);
-    fill(
-      m.head,
-      h("span", { class: "sc-lane-row" }, h("span", { class: "sc-dot", "data-state": b.state === "ok" ? "online" : "offline" }), h("b", {}, b.server.label)),
-      h("span", { class: "sc-dim" }, machineLine(b)),
+    fill(m.head, h("span", { class: "sc-dot", "data-state": b.state === "ok" ? "online" : "offline" }), h("b", {}, b.server.label), h("span", { class: "sc-dim" }, machineSummary(b)));
+  }
+  // busy tracks first, then – on a line of their own – the free ones and the machine's drop chip
+  const tracks = b.tracks.filter((bt) => viewOf(bt.slug));
+  const item = (bt: BlockTrack) => {
+    const addable = lastOfProject(b, bt);
+    const compact = isCompact(bt.track);
+    const d = viewOf(bt.slug) as ProjectView;
+    return cached(`${compact ? "chip" : "card"}\u0001${refKey(bt.slug, refOf(bt.track))}`, trackSig(bt, addable), () => (compact ? trackChip(d, bt, addable) : trackCard(d, bt, addable)));
+  };
+  const cards = tracks.filter((bt) => !isCompact(bt.track)).map(item);
+  reconcile(m.body, [
+    ...cards,
+    ...(cards.length ? [m.brk] : []),
+    ...tracks.filter((bt) => isCompact(bt.track)).map(item),
+    cached(`free\u0001${b.server.id}`, [b.state, b.free, b.server.label, b.tracks.length > 0], () => freeChip(b)),
+  ]);
+  return m.el;
+}
+
+/** The machine's cell over its rows („Tabelle“): its name; a drop there goes to the machine, as on its drop chip. */
+function machineCell(b: MachineBlock, span: number): HTMLElement {
+  return h(
+    "td",
+    { class: "sc-tmachine", rowspan: span, "data-column": freeKey("free", b.server.id), title: `${b.server.label}: Story hierher ziehen – startet in der nächsten freien Spur` },
+    h("span", { class: "sc-tmachine-name" }, b.server.label),
+    b.state === "offline" ? h("span", { class: "sc-dim" }, " · offline") : null,
+    h("span", { class: "sc-tfree", "data-free": b.server.id }),
+  );
+}
+
+/** The Story cell: the running story with its bar and what is at work, the next waiting one, a free track's drop field. */
+function storyCell(d: ProjectView, t: PlanTrack): (HTMLElement | null)[] {
+  if (t.cleanup) return [cleanupBox(t.cleanup)];
+  const [seg] = t.segments;
+  if (!seg)
+    return [
+      h(
+        "span",
+        { class: "sc-tdrop" },
+        t.state === "free" ? "Story hierher ziehen – startet sofort" : t.state === "offline" ? `${t.server.label} ist offline – die Story wartet hier` : `Story hierher ziehen – ${trackLabel(t)}`,
+      ),
+    ];
+  if (!seg.started) {
+    const open = (isInterrupted(t) ? (interruptedOpen(t.halt) ?? []) : []).map((n) => `#${n}`);
+    return [
+      ...seg.stories.map((s) => storyRow(d.slug, s, refOf(t))),
+      open.length ? h("span", { class: "sc-dim sc-topen" }, `offen: ${open.slice(0, 3).join(" ")}${open.length > 3 ? ` + ${open.length - 3}` : ""}`) : null,
+    ];
+  }
+  const [s] = seg.stories;
+  const key = s?.key ?? "";
+  const id = cardId(d.slug, refOf(t), key);
+  cardRefs.set(id, { slug: d.slug, key, from: refOf(t), locked: true });
+  const kids = seg.stories.flatMap((x) => kidsOf(d, x, t.run));
+  const merged = `${kids.filter((k) => k.status === "merged").length}/${kids.length}`;
+  return [
+    h(
+      "article",
+      { class: "sc-tnow", "data-card": id, tabindex: 0, title: "Läuft schon – bleibt an seinem Platz" },
+      h(
+        "span",
+        { class: "sc-tnow-line" },
+        h("span", { class: "sc-key" }, key),
+        h("span", { class: "sc-tnow-title" }, s ? withoutKey(s.title, s.key) : ""),
+        seg.stories.length > 1 ? h("span", { class: "sc-dim" }, `+ ${seg.stories.length - 1} verbunden`) : null,
+      ),
+      h("span", { class: "sc-tprog" }, kids.length ? kidBar(kids, `${merged} gemergt`) : null, h("span", { class: "sc-dim" }, merged), ...nowWork(d, t, seg)),
+    ),
+  ];
+}
+
+/**
+ * A track's row (Recto `sandcastle-alle-3` „Laufplan · Tabelle“): Spur, Zustand (its note as the tooltip), Story,
+ * Danach, ⚙ and the track's action; the row takes a story of its project – at the end, a free track starts it.
+ */
+function trackRow(d: ProjectView, r: TableRow, bt: BlockTrack, addable: boolean): HTMLElement {
+  const { machine: m, track: t } = bt;
+  const later = laterStories(t);
+  const [settings, add] = trackTools(d, m, t, addable);
+  const why = t.run?.status === "waiting" ? (t.run.agent?.say ?? undefined) : noteOf(t, m)?.textContent;
+  return h(
+    "tr",
+    { class: "sc-trow", "data-column": colKey("row", d.slug, refOf(t)), "data-slug": d.slug, "data-state": shownState(t), "aria-label": `${t.server.label} · ${bt.project} · Spur ${t.index}` },
+    r.first ? machineCell(r.block, r.span) : null,
+    h("td", { class: "sc-tspur" }, h("span", { class: "sc-lane-row" }, projectTag(d.slug), h("span", {}, `Spur ${t.index}`))),
+    h("td", { title: why || undefined }, h("span", { class: "sc-tstate" }, dotEl(t), h("span", { class: "sc-state", "data-state": stateTone(t) }, stateLine(t)))),
+    h("td", { class: "sc-tstory" }, ...storyCell(d, t)),
+    h("td", { class: "sc-tlater" }, h("span", { class: "sc-dim" }, later ? `+ ${plural(later, "Story", "Stories")}` : isCompact(t) ? "" : "–")),
+    h(
+      "td",
+      { class: "sc-tact" },
+      h(
+        "span",
+        { class: "sc-tact-in" },
+        settings,
+        ...(t.cleanup ? [cleanupFoot(d.slug, t, t.cleanup)] : actButtons(d.slug, t)),
+        t.run?.status === "waiting" && t.run.pane && hasHost()
+          ? h("button", { class: "sc-icon-btn primary", "data-act": "answer", "data-server": t.server.id, "data-pane": t.run.pane, "aria-label": "Antworten", title: "Antworten" }, icon(ICON.message, "sc-ico"))
+          : null,
+        add,
+      ),
+    ),
+  );
+}
+
+/** A machine without a track: one row, its summary and its drop chip. */
+function machineRow(b: MachineBlock): HTMLElement {
+  return h(
+    "tr",
+    { class: "sc-trow sc-tnone" },
+    h(
+      "td",
+      { colspan: 6 },
+      h(
+        "div",
+        { class: "sc-tnone-in" },
+        h("span", { class: "sc-dot", "data-state": b.state === "ok" ? "online" : "offline" }),
+        h("span", {}, h("b", {}, b.server.label), ` · ${machineSummary(b)}`),
+        h("span", { class: "sc-grow" }),
+        freeChip(b),
+      ),
+    ),
+  );
+}
+
+/** „Tabelle“: a row per track, the machine's cell over its rows, a machine without tracks as one row. */
+function tableView(d: Derived): HTMLElement {
+  if (!tableEl) {
+    tbodyEl = h("tbody");
+    const th = (text: string) => h("th", { scope: "col" }, text);
+    tableEl = h(
+      "div",
+      { class: "sc-tbox" },
+      h("table", { class: "sc-table" }, h("thead", {}, h("tr", {}, th("Rechner"), th("Spur"), th("Zustand"), th("Story"), th("Danach"), h("th", { scope: "col", "aria-label": "Aktionen" }))), tbodyEl),
     );
   }
-  const cols: HTMLElement[] = [];
-  for (const bt of b.tracks) {
-    const d = viewOf(bt.slug);
-    if (!d) continue;
-    const t = bt.track;
-    const addable = lastOfProject(b, bt);
-    const k = refKey(bt.slug, refOf(t));
-    const colSig = JSON.stringify([t, addable, bt.machine.old, bt.machine.state, configLine(bt.slug, t.server.id), d.project?.name, Math.floor(Date.now() / 60_000)]);
-    let c = columnEls.get(k);
-    if (c?.sig !== colSig) {
-      const top = c?.el.querySelector(".sc-queue")?.scrollTop ?? 0;
-      c = { sig: colSig, el: trackEl(d, bt.machine, t, false, addable) };
-      columnEls.set(k, c);
-      rebuilt.push([c.el, top]);
-    }
-    cols.push(c.el);
-  }
-  const fk = `free\u0001${b.server.id}`;
-  const freeSig = JSON.stringify([b.state, b.free, b.server.label]);
-  let f = columnEls.get(fk);
-  if (f?.sig !== freeSig) {
-    f = { sig: freeSig, el: freeEl(b) };
-    columnEls.set(fk, f);
-  }
-  cols.push(f.el);
-  reconcile(m.body, cols);
-  return m.el;
+  const rows = tableRows(d.machines).flatMap((r) => {
+    const bt = r.track;
+    if (!bt) return [cached(`m\u0001${r.block.server.id}`, [r.block.server, r.block.state, r.block.free, machineSummary(r.block)], () => machineRow(r.block))];
+    const v = viewOf(bt.slug);
+    if (!v) return [];
+    const addable = lastOfProject(r.block, bt);
+    return [cached(`row\u0001${refKey(bt.slug, refOf(bt.track))}`, [...trackSig(bt, addable), r.first, r.span, r.block.server, r.block.state], () => trackRow(v, r, bt, addable))];
+  });
+  reconcile(tbodyEl, rows);
+  return tableEl;
 }
 
 // ---- Bereit (grouped by project)
@@ -1002,6 +1344,34 @@ function renderReady(groups: readonly ReadyGroup[]): void {
 
 // ---- render
 
+const layout = (): PlanLayout => planLayout(prefGet("planLayout"));
+
+function paintLayout(): void {
+  for (const b of layoutEl?.querySelectorAll<HTMLElement>("[data-layout]") ?? []) {
+    const on = b.dataset.layout === layout();
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-checked", String(on));
+  }
+}
+
+/** „Karten | Tabelle“ by the view tabs (Recto `sandcastle-alle-3`): the Laufplan's desktop layout, kept in the prefs. */
+export function layoutSwitch(): HTMLElement {
+  if (layoutEl) return layoutEl;
+  const pickLayout = (value: PlanLayout) => {
+    prefSet("planLayout", value);
+    paintLayout();
+    renderPlan();
+  };
+  layoutEl = h(
+    "div",
+    { class: "tabs sc-layout", role: "radiogroup", "aria-label": "Ansicht des Laufplans", title: "Ansicht des Laufplans" },
+    h("button", { class: "tab", role: "radio", "data-layout": "cards", onclick: () => pickLayout("cards") }, "Karten"),
+    h("button", { class: "tab", role: "radio", "data-layout": "table", onclick: () => pickLayout("table") }, "Tabelle"),
+  );
+  paintLayout();
+  return layoutEl;
+}
+
 export function renderPlan(): void {
   if (!root || dragging()) return;
   const d = derive();
@@ -1010,21 +1380,26 @@ export function renderPlan(): void {
   const nothing = d.machines.every((b) => !b.tracks.length);
   const all = projects();
   const picked = visibleProjects();
-  hintEl.hidden = nothing && !isNarrow();
+  const narrow = isNarrow();
+  hintEl.hidden = nothing && !narrow;
   hintEl.replaceChildren(
     icon(ICON.arrowRight, "sc-ico"),
     picked.length < all.length
       ? `Gefiltert auf ${listText(picked.map((p) => p.name))} · die Auswahl bleibt gespeichert`
-      : "Alle Projekte nebeneinander · je Maschine ihre Spuren · „Frei“ startet eine Story in der nächsten freien Spur ihres Projekts",
+      : narrow
+        ? "Alle Projekte nebeneinander · je Maschine ihre Spuren · „Frei“ startet eine Story in der nächsten freien Spur ihres Projekts"
+        : "Alle Projekte · je Rechner seine Spuren, nur so groß wie nötig · eine Story auf eine freie Spur oder einen Rechner ziehen startet sie",
   );
-  renderIntro(nothing && !isNarrow() && d.machines.length > 0);
-  const narrow = isNarrow();
+  renderIntro(nothing && !narrow && d.machines.length > 0);
   wideEl.hidden = narrow;
   narrowEl.hidden = !narrow;
   if (narrow) renderPhone(d, groups);
   else {
     renderReady(groups);
-    renderLanes(d);
+    reconcile(
+      lanesEl,
+      !d.machines.length ? [h("p", { class: "sc-dim sc-pad" }, "Rechner werden gesucht …")] : layout() === "table" ? [tableView(d)] : d.machines.map(machineEl),
+    );
   }
   renderStory();
 }
@@ -1035,31 +1410,23 @@ function renderIntro(show: boolean): void {
   const step = (n: number, title: string, text: string) => h("div", { class: "sc-intro-step" }, h("span", { class: "sc-num" }, n), h("span", {}, h("b", {}, title), h("span", { class: "sc-dim" }, text)));
   fill(
     introEl,
-    step(1, "Story auf „Frei“ einer Maschine ziehen", "Sie startet sofort in einer Spur ihres Projekts. Spuren nebeneinander bauen gleichzeitig."),
+    step(1, "Story auf einen Rechner ziehen", "Sie startet sofort in einer Spur ihres Projekts. Mehrere Spuren bauen gleichzeitig."),
     step(2, "Weitere darunter ziehen", "Oben zuerst. Zwei verbinden = ein PR."),
     step(3, "Anhalten, wann du willst", "Die laufende Story wird fertig, danach ▷ Fortsetzen."),
   );
 }
 
-/** A rebuilt lane keeps where its list was scrolled to: every poll that changes its run rebuilds it, and a fresh list
- *  starts at the top. The old list's offset is read before it leaves the page, set here once the new lane is in it. */
+/** The phone's lane keeps where its list was scrolled to when the same track is drawn again (a poll changed it). */
 function restoreTop(lane: Element, top: number): void {
   const q = top ? lane.querySelector(".sc-queue") : null;
   if (q) q.scrollTop = top;
-}
-
-function renderLanes(d: Derived): void {
-  const rebuilt: [HTMLElement, number][] = [];
-  const els = d.machines.map((b) => machineEl(b, rebuilt));
-  reconcile(lanesEl, els.length ? els : [h("p", { class: "sc-dim sc-pad" }, "Rechner werden gesucht …")]);
-  for (const [el, top] of rebuilt) restoreTop(el, top);
 }
 
 // ---- phone
 
 function stripCard(d: ProjectView, t: PlanTrack, on: boolean): HTMLElement {
   const run = t.segments.find((s) => s.started);
-  const halted = interrupted(t) ? t.segments[0] : undefined;
+  const halted = isInterrupted(t) ? t.segments[0] : undefined;
   const kids = run ? run.stories.flatMap((s) => kidsOf(d, s, t.run)) : halted ? halted.stories.flatMap((s) => kidsOf(d, s, null)) : [];
   // the run's own issues, as the run card's foot and Läufe & Grills count them; the bar shows all children
   const p = t.run?.progress;
@@ -1107,7 +1474,7 @@ function phoneMachine(b: MachineBlock, sel: BlockTrack | undefined): HTMLElement
       { class: "sc-lane-row sc-pm-head" },
       h("span", { class: "sc-dot", "data-state": b.state === "ok" ? (b.tracks.some((x) => x.track.state === "running") ? "running" : "online") : "offline" }),
       h("b", {}, b.server.label),
-      h("span", { class: "sc-dim" }, machineLine(b).replace(/^dieser Mac · /, "")),
+      h("span", { class: "sc-dim" }, machineSummary(b).replace(/^dieser Mac · /, "")),
     ),
     h(
       "div",
@@ -1146,7 +1513,7 @@ function renderPhone(d: Derived, groups: readonly ReadyGroup[]): void {
   reconcile(stripEl, d.machines.map((b) => phoneMachine(b, sel)));
   if (sel && selView) {
     const top = laneHostEl.querySelector(".sc-queue")?.scrollTop ?? 0;
-    const lane = trackEl(selView, sel.machine, sel.track, true, false);
+    const lane = trackEl(selView, sel.machine, sel.track);
     fill(laneHostEl, lane);
     // the same track again: where its list was scrolled to (another track starts at the top)
     const key = refKey(sel.slug, refOf(sel.track));

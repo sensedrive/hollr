@@ -8,20 +8,25 @@ import {
   freeSlot,
   insertStory,
   interruptedOpen,
+  isCompact,
+  laterStories,
   linkNext,
   machineBlocks,
+  machineSummary,
   moveBetween,
   moveStory,
   nextKey,
   nextTrackId,
   type PlanInput,
   type PlanMachine,
+  planLayout,
   planMachines,
   plannedIssues,
   readyLists,
   removeStory,
   settleCleanups,
   storyPlaces,
+  tableRows,
   trackName,
   tracksPatch,
   unlink,
@@ -356,6 +361,53 @@ describe("machine blocks (every project at once)", () => {
       ["2", []],
       ["3", [[451]]],
     ]);
+  });
+
+  test("Karten: only a track with nothing on it and nothing going on is a chip", () => {
+    expect(block("workr")?.tracks.map((t) => [t.project, t.track.id, isCompact(t.track)])).toEqual([
+      ["alpha", "1", false],
+      ["tendr", "1", false],
+      ["tendr", "2", true],
+    ]);
+    // a run's lock without a run in the status keeps the track busy even with nothing on it
+    const [w] = planMachines(input({ servers: [server("workr")], statuses: new Map([["workr", { ...statusOf([]), tracks: [{ slug: "o/r", id: "1", lock: { id: "x" } }] }]]), queues: new Map([["workr", q([track("1", [])])]]) }));
+    expect(w?.tracks[0]?.state).toBe("running");
+    expect(isCompact(w?.tracks[0] as PlanMachine["tracks"][number])).toBe(false);
+  });
+
+  test("the machine's summary counts its tracks by state; none is „keine Spur“", () => {
+    expect(machineSummary(block("workr") as (typeof blocks)[number])).toBe("dieser Mac · 1 angehalten · 1 läuft · 1 frei");
+    expect(machineSummary(block("mac") as (typeof blocks)[number])).toBe("keine Spur");
+    expect(machineSummary(block("build") as (typeof blocks)[number])).toBe("offline");
+    // an interrupted halt is its own word, not „gestoppt“; two of a kind count as one plural
+    const halt = { reason: "Unterbrochen – offen: #421", at: "2026-12-02T10:00:00Z" };
+    const cut = planMachines(input({ servers: [server("mac")], queues: new Map([["mac", q([track("1", [[421]], { halt }), track("2", [[431]], { halt: { reason: "#431 fehlgeschlagen", at: "" } }), track("3", [[441]], { halt: { reason: "#441 fehlgeschlagen", at: "" } })])]]) }));
+    const [b] = machineBlocks([server("mac")], [{ slug: "o/r", name: "tendr", plan: cut }]);
+    expect(machineSummary(b as (typeof blocks)[number])).toBe("1 unterbrochen · 2 gestoppt");
+  });
+
+  test("Tabelle: a row per track, the first names the machine for all of them; a machine without tracks is one row", () => {
+    expect(tableRows(blocks).map((r) => [r.block.server.id, r.track ? `${r.track.project} ${r.track.track.id}` : null, r.first, r.span])).toEqual([
+      ["workr", "alpha 1", true, 3],
+      ["workr", "tendr 1", false, 3],
+      ["workr", "tendr 2", false, 3],
+      ["mac", null, true, 1],
+      ["build", null, true, 1],
+      ["new", null, true, 1],
+    ]);
+  });
+
+  test("„Danach“ counts the stories after the first segment, a linked group by its stories", () => {
+    const [w] = planMachines(input({ servers: [server("workr")], queues: new Map([["workr", q([track("1", [[421], [431, 441], [451]])])]]) }));
+    expect(laterStories(w?.tracks[0] as PlanMachine["tracks"][number])).toBe(3);
+    expect(laterStories({ segments: [] })).toBe(0);
+  });
+
+  test("the stored layout: „table“ is the table, anything else (nothing stored, an old value) the cards", () => {
+    expect(planLayout("table")).toBe("table");
+    expect(planLayout("cards")).toBe("cards");
+    expect(planLayout(null)).toBe("cards");
+    expect(planLayout("columns")).toBe("cards");
   });
 });
 

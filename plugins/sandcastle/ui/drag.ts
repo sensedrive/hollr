@@ -14,7 +14,7 @@ export interface DragOptions {
   onDrop(id: string, to: string, before: string | null): void;
   /** targets whose order matters (a drop shows a position line there) */
   ordered(key: string): boolean;
-  /** what scrolls sideways near the screen edges (default: root) */
+  /** what scrolls near the screen edges (sideways) and near its own top and bottom (default: root) */
   scroller?: HTMLElement;
   /** text on the position line („wird Nr. 2“) */
   lineLabel?(key: string, before: string | null): string;
@@ -120,6 +120,9 @@ export function enableDrag(root: HTMLElement, opts: DragOptions): () => void {
     const side = opts.scroller ?? root;
     if (x < EDGE) side.scrollLeft -= 12;
     else if (x > window.innerWidth - EDGE) side.scrollLeft += 12;
+    const box = side.getBoundingClientRect();
+    if (box.height && y < box.top + EDGE) side.scrollTop -= 10;
+    else if (box.height && y > box.bottom - EDGE) side.scrollTop += 10;
     if (y < EDGE) window.scrollBy(0, -10);
     else if (y > window.innerHeight - EDGE) window.scrollBy(0, 10);
     active.frame = requestAnimationFrame(autoscroll);

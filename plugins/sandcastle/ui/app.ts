@@ -37,7 +37,7 @@ import { applyTheme } from "./theme";
 import type { BoardData, JiraBoardData, Project, QueueState, Server, Status } from "./types";
 import { activeTokens, filterBar, setQuery, toggleToken } from "./views/filterbar";
 import { guardControl, loadGuard } from "./views/guard";
-import { planView, renderPlan } from "./views/plan";
+import { layoutSwitch, planView, renderPlan } from "./views/plan";
 import { followLog, renderRuns, runsView } from "./views/runs";
 import { closeSidebar, openIssue, renderLive } from "./views/sidebar";
 import { clearTicketCards } from "./views/ticketcard";
@@ -99,6 +99,7 @@ document.body.append(
     "header",
     { class: "head" },
     h("div", { class: "tabs", role: "radiogroup", "aria-label": "Ansicht" }, planTab, ticketsTab, versionsTab),
+    layoutSwitch(),
     h("span", { class: "grow" }),
     pills,
     driftChip,
@@ -264,6 +265,7 @@ function show(view: View): void {
   versionsHost.hidden = view !== "versions";
   // the Versionen matrix spans all projects: no project chips or Wächter there (design v36)
   for (const el of [chipRow, guardEl]) el.hidden = view === "versions";
+  layoutSwitch().hidden = view !== "plan";
   if (view === "versions" || view === "runs") closeSidebar();
   hooks.render();
   tick(true);
