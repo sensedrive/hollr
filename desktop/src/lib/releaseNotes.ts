@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 144,
+    version: "0.76.0",
+    date: "11.12.2026",
+    items: [
+      { icon: "🔎", text: "Lauf-Übersicht: Ein Klick auf eine laufende Spur, auf „N laufen“ oder „N wartet auf dich“ öffnet alles zum Lauf in einem Fenster – Rechner, Spur, Runde, Bau-Agenten und Modell der Lauf-Sitzung, Branch und Pull Request, den Ablauf mit Dauer je Stufe, alle Stories mit ihren Kindern, wer gerade woran arbeitet, die offene Frage mit „Antworten“, die letzten Log-Zeilen und alle Aktionen. Braucht Hollr 0.76.0 auf dem Rechner." },
+    ],
+  },
+  {
     build: 143,
     version: "0.75.3",
     date: "10.12.2026",
