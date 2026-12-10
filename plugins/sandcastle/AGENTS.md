@@ -134,15 +134,15 @@ start the machine makes by itself (the next segment of a track) does not get it.
 | sandcastle-versionen-3 | Versionen · PRs offen · Hell | gebaut |
 | sandcastle-versionen-iphone | iPhone · Einrichten & Aktualisieren | gebaut (Abweichung: the project name has its own line, pill and button below it) |
 | sandcastle-versionen-iphone | iPhone · Plan läuft | gebaut |
-| sandcastle-alle | Alle Projekte · Laufplan | offen |
-| sandcastle-alle | Alle Projekte · Gefiltert | offen |
-| sandcastle-alle | Alle Projekte · Ziehen | offen |
-| sandcastle-alle | Alle Projekte · Lauf einstellen | offen |
-| sandcastle-alle-tickets | Alle Projekte · Tickets | offen |
-| sandcastle-alle-tickets | Alle Projekte · Tickets · Hell | offen |
-| sandcastle-alle-tickets | Alle Projekte · Ticket-Details | offen |
-| sandcastle-alle-tickets | Alle Projekte · Läufe | offen |
-| sandcastle-alle-iphone | iPhone · Alle Projekte · Laufplan | offen |
-| sandcastle-alle-iphone | iPhone · Alle Projekte · Bereit | offen |
-| sandcastle-alle-iphone | iPhone · Alle Projekte · Auf Maschine ziehen | offen |
-| sandcastle-alle-iphone | iPhone · Alle Projekte · Tickets | offen |
+| sandcastle-alle | Alle Projekte · Laufplan | gebaut (Abweichung: this machine's block comes first, as everywhere on the board; the interrupted note says „hörte ohne Meldung auf – meist ein Neustart“ – the server ends a killed session the same way; no fade at the lanes' right edge) |
+| sandcastle-alle | Alle Projekte · Gefiltert | gebaut |
+| sandcastle-alle | Alle Projekte · Ziehen | gebaut |
+| sandcastle-alle | Alle Projekte · Lauf einstellen | gebaut (Abweichung: the subtitle says „für jede Spur von <projekt> auf <rechner>“ – the settings are stored per project and machine; a paused track keeps „angehalten“ and „▷ Fortsetzen“, no „▷ Starten“) |
+| sandcastle-alle-tickets | Alle Projekte · Tickets | gebaut (Abweichung: a column the card's project has no status for is no drop target and says „<projekt> hat dafür keinen Status“) |
+| sandcastle-alle-tickets | Alle Projekte · Tickets · Hell | gebaut |
+| sandcastle-alle-tickets | Alle Projekte · Ticket-Details | gebaut |
+| sandcastle-alle-tickets | Alle Projekte · Läufe | gebaut (Abweichung: an interrupted track comes from its halt in the queue file, so its card shows no reason in the head and no in-work segment once the machine no longer lists the run) |
+| sandcastle-alle-iphone | iPhone · Alle Projekte · Laufplan | gebaut (Abweichung: no „＋ Spur“ in the strip – „Frei“ does it; the head keeps pills, then tabs) |
+| sandcastle-alle-iphone | iPhone · Alle Projekte · Bereit | gebaut |
+| sandcastle-alle-iphone | iPhone · Alle Projekte · Auf Maschine ziehen | gebaut (Abweichung: no „Loslassen …“ banner, as decided before) |
+| sandcastle-alle-iphone | iPhone · Alle Projekte · Tickets | gebaut |

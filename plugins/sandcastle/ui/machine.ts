@@ -14,12 +14,13 @@ export interface SwitchTarget {
   reason: string | null;
 }
 
-/** Why a machine is busy: the board's run lock or any live run, null when it is free. */
+/**
+ * Why a machine can't take a queue: only the machine-wide run lock of an older board (run.json, while it is open).
+ * Runs on tracks block nothing – the moved stories become tracks of their own, running beside the others.
+ */
 export function runningOn(status: Status | undefined): string | null {
-  const live = status?.runs.find((r) => r.status !== "ended");
-  if (live) return `Lauf läuft (${live.project})`;
-  if (status?.lock) return `Lauf läuft (${String(status.lock.project ?? "?")})`;
-  return null;
+  const lock = status?.lock;
+  return lock && !lock.endedAt ? `Lauf läuft (${String(lock.project ?? "?")})` : null;
 }
 
 const RANK: Record<TargetKind, number> = { ready: 0, setup: 1, busy: 2, offline: 3 };

@@ -5,14 +5,19 @@ import type { CheckItem, Run, Server, SetupCheck, SetupFileInfo, Status } from "
 const server = (id: string, online = true): Server => ({ id, label: id, self: id === "mac", online });
 const idle: Status = { machine: { host: "x" }, runs: [], lock: null };
 const running: Status = { ...idle, runs: [{ status: "running", project: "ilims" } as Run] };
+const locked: Status = { ...idle, lock: { project: "ilims" } };
 
 describe("switch targets", () => {
-  test("other machines: with the project first, then to set up, busy, offline", () => {
+  test("other machines: with the project first, then to set up, busy (the old machine lock), offline", () => {
     const targets = switchTargets(
       [server("mac"), server("zeta"), server("workr"), server("box"), server("old", false)],
       "mac",
       (id) => id === "workr",
-      new Map([["box", running]]),
+      // a run on a track of workr blocks nothing; the old machine-wide lock on box does
+      new Map([
+        ["workr", running],
+        ["box", locked],
+      ]),
     );
     expect(targets.map((t) => [t.server.id, t.kind, t.reason])).toEqual([
       ["workr", "ready", null],
