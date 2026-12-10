@@ -532,9 +532,9 @@ function rememberCleanup(server: string, slug: string, track: string, job: Track
 }
 
 /**
- * The confirm's choice, queued on the machine (the confirm has closed already – errors come as a toast). With the
- * story step its issues lose the queue label the way „Aus dem Plan nehmen“ does; the job itself takes them off the
- * track.
+ * The confirm's choice, queued on the machine (the confirm has closed already – errors come as a toast). The job's
+ * story step takes the issues off the track and their queue labels off GitHub; the stories named here are only for
+ * the toast when it is done.
  */
 export async function cleanUpTrack(slug: string, server: string, track: string, steps: CleanupStepId[], force: CleanupStepId[]): Promise<void> {
   const t = find(slug, server, track)?.track;
@@ -555,9 +555,6 @@ export async function cleanUpTrack(slug: string, server: string, track: string, 
   const queued = queuedCleanups.get(server);
   if (st && queued) state.statuses.set(server, settleCleanups(st, st, -1, queued).status);
   hooks.render();
-  const v = projectView(slug);
-  const issues = stories.flatMap((s) => s.ns.filter((n) => ran.includes(n)).map((n) => v.issues.get(n))).filter((i): i is Issue => !!i);
-  if (issues.length) await planWrite(slug, [], [], issues);
   await hooks.reloadStatus();
 }
 

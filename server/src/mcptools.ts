@@ -1613,7 +1613,7 @@ export const TOOLS: ToolDef[] = [
     group: "sandcastle",
     title: "Clean up Sandcastle track",
     description:
-      "Queues removing what an ended track run left behind as a background job and returns at once; sandcastle_status shows its progress as the track's `cleanup`. `steps` from sandcastle_cleanup_check; a step with a `loss` goes only when it is also in `force` – set that only after showing the user the loss. A failed job: retry_job / dismiss_job with kind trackclean and id `<slug>#<track>`. The issues' queue labels on GitHub stay as they are.",
+      "Queues removing what an ended track run left behind as a background job and returns at once; sandcastle_status shows its progress as the track's `cleanup`. `steps` from sandcastle_cleanup_check; a step with a `loss` goes only when it is also in `force` – set that only after showing the user the loss. A failed job: retry_job / dismiss_job with kind trackclean and id `<slug>#<track>`. Its story step also takes the queue and grill labels off the issues.",
     input: z.object({
       slug,
       track: z.string().min(1).max(200),

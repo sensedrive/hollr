@@ -102,6 +102,8 @@ interface CleanupTarget {
   branch: string | null;
   /** the story's issues on the track */
   order: number[];
+  /** the queue and grill labels the story step takes off those issues */
+  labels: string[];
 }
 
 interface TrackCleanJob extends CleanJob {
@@ -266,12 +268,12 @@ async function inspect(
   const [spaces, panes] = await Promise.all([herdrSpaces(fx.herdr), paneIds(fx.herdr)]);
   const ws = lock.pane.split(":")[0] ?? "";
   const sessionWs = ws && loadSpaceState().origins.get(ws) === "sandcastle" ? ws : null;
-  const ownSpace = !!sessionWs && spaces.some((s) => s.id === sessionWs);
-  if (ownSpace || panes.has(lock.pane)) {
+  const own = sessionWs ? spaces.find((s) => s.id === sessionWs) : undefined;
+  if (own || panes.has(lock.pane)) {
     const working = agents?.find((a) => a.pane === lock.pane)?.status === "working";
     step(
       "session",
-      `Sitzung ${lock.pane}${ownSpace ? " mit ihrem Space" : ""}${working ? " · arbeitet noch" : ""}`,
+      `${own ? `die omp-Sitzung „${own.label}“ samt ihrem Space` : `die omp-Sitzung ${lock.pane}`}${working ? " · arbeitet noch" : ""}`,
     );
   }
 
@@ -322,14 +324,16 @@ async function inspect(
   const remote = !!branch && (await hasRef(sh, project.root, `refs/remotes/origin/${branch}`));
   if (here || local || remote) {
     const where = [here || local ? "lokal" : "", remote ? "auf GitHub" : ""].filter(Boolean);
+    const built = flow?.assignments.filter((a) => a.result === "merged").length ?? 0;
     step(
       "worktree",
-      `${branch ?? worktree} · ${where.join(" und ")}`,
+      `${branch ?? worktree} · ${where.join(" und ")}${built ? ` · mit ihm ${built === 1 ? "das schon gebaute Kind" : `die ${built} schon gebauten Kinder`}` : ""}`,
       await lossOf(sh, project.root, here ? worktree : null, local ? branch : null),
     );
   }
 
-  step("story", `${lock.order.map((n) => `#${n}`).join(", ")} · Spur ${track}`);
+  const issues = lock.order.map((n) => `#${n}`).join(", ");
+  step("story", `${issues} verlassen Spur ${track} samt Queue-Label – zurück nach „Bereit“`);
 
   return {
     check: { endReason: lock.endReason, steps },
@@ -346,6 +350,7 @@ async function inspect(
       worktree,
       branch,
       order: lock.order,
+      labels: [project.labels.queue, project.labels.grill].filter((l): l is string => !!l),
     },
     label: `Lauf aufräumen: ${project.name} · Spur ${track}`,
   };
@@ -417,13 +422,14 @@ const STEPS: Record<CleanupStepId, (t: CleanupTarget, c: StepCtx) => Promise<voi
       const space = (await herdrSpaces(fx.herdr)).find((s) => s.root === worktree);
       // herdr removes a worktree only through its worktree space; a missing folder or a plain folder space just closes
       if (space?.isWorktree && existsSync(worktree)) {
-        out(`Space ${space.id} mit Worktree und Branch schließen`);
+        out(`Space ${space.id} mit Worktree schließen`);
+        // the branches go below, with this step's guards (no default or target branch, lease on origin)
         await fx.closeSpace({
           op: "close",
           ws: space.id,
           removeWorktree: true,
-          deleteBranch: true,
-          deleteRemote: true,
+          deleteBranch: false,
+          deleteRemote: false,
           force,
         });
       } else if (space) {
@@ -482,7 +488,14 @@ const STEPS: Record<CleanupStepId, (t: CleanupTarget, c: StepCtx) => Promise<voi
     throw failure(`git push origin --delete ${branch}`, r);
   },
 
-  async story(t) {
+  async story(t, { sh }) {
+    // the queue and grill labels go here, not in an app: board, MCP and CLI end the same way
+    const labels = t.labels.flatMap((l) => ["--remove-label", l]);
+    if (labels.length)
+      for (const n of t.order) {
+        const r = await sh(["gh", "issue", "edit", String(n), "--repo", t.slug, ...labels]);
+        if (!r.ok) throw failure(`gh issue edit ${n}`, r);
+      }
     releaseTrackStory(t.gitCommonDir, t.slug, t.track, t.lockId, t.order);
   },
 };
@@ -516,13 +529,16 @@ async function runJob(job: TrackCleanJob, q: JobQueue, fx: Effects): Promise<voi
         out,
       });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = (err instanceof Error ? err.message : String(err)).trim();
       out(`Fehler: ${msg}`);
-      // the lane shows the error as is: it names its step, as drawn („Testserver abbauen: …“)
-      throw new Error(`${s.title}: ${msg}`);
+      // the lane shows the error as is: it names its step, as drawn („Testserver abbauen: …“), and keeps the
+      // output's end
+      throw new Error(`${s.title}: ${msg.length > 600 ? `…${msg.slice(-600)}` : msg}`);
     }
   }
   out("── fertig");
+  // a finished job leaves nothing behind: its record went with it (cleanupjobs.ts), its log goes too
+  rmSync(file, { force: true });
 }
 
 function view(q: JobQueue, job: TrackCleanJob): TrackCleanup {
@@ -535,7 +551,7 @@ function view(q: JobQueue, job: TrackCleanJob): TrackCleanup {
     step: at + 1,
     of: job.steps.length,
     label: s ? `${s.title} – ${s.detail}${failed ? "" : " …"}` : job.label,
-    error: failed ? (job.error ?? "").trim().slice(-600) : null,
+    error: failed ? (job.error ?? "").trim() : null,
     log: failed && existsSync(file) ? file : null,
     at: new Date(job.at).toISOString(),
   };

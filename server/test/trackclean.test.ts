@@ -106,6 +106,10 @@ const runCmd: typeof run = async (cmd, opts) => {
       out: JSON.stringify({ state: prOpen ? "OPEN" : "CLOSED", isDraft: draft, title: "Story 30" }),
       err: "",
     };
+  if (cmd[0] === "gh" && cmd[1] === "issue" && cmd[2] === "edit") {
+    calls.push(`gh issue edit ${cmd[3]} ${cmd.slice(6).join(" ")}`);
+    return ok;
+  }
   if (cmd[0] === "gh" && cmd[2] === "close") {
     calls.push(`gh pr close ${cmd[3]}`);
     prOpen = false;
@@ -283,7 +287,7 @@ describe("track-cleanup", () => {
         {
           id: "session",
           title: "Lauf-Sitzung schließen",
-          detail: "Sitzung w9:p1 mit ihrem Space",
+          detail: "die omp-Sitzung „Sandcastle shop · #30“ samt ihrem Space",
           loss: null,
         },
         { id: "stack", title: "Testserver abbauen", detail: "Stack pr-412 auf workr", loss: null },
@@ -299,7 +303,12 @@ describe("track-cleanup", () => {
           detail: `${BRANCH} · lokal und auf GitHub`,
           loss: null,
         },
-        { id: "story", title: "Story zurück nach „Bereit“", detail: "#3, #5 · Spur 1", loss: null },
+        {
+          id: "story",
+          title: "Story zurück nach „Bereit“",
+          detail: "#3, #5 verlassen Spur 1 samt Queue-Label – zurück nach „Bereit“",
+          loss: null,
+        },
       ],
     });
     // a changed file, a commit only here, a PR out of draft; the session is gone already
@@ -338,7 +347,7 @@ describe("track-cleanup", () => {
       phase: "queued",
       step: 1,
       of: 5,
-      label: "Lauf-Sitzung schließen – Sitzung w9:p1 mit ihrem Space …",
+      label: "Lauf-Sitzung schließen – die omp-Sitzung „Sandcastle shop · #30“ samt ihrem Space …",
       error: null,
       log: null,
     });
@@ -352,6 +361,8 @@ describe("track-cleanup", () => {
       "git worktree",
       "git branch",
       "git push",
+      "gh issue edit 3 --remove-label Warteschlange",
+      "gh issue edit 5 --remove-label Warteschlange",
     ]);
     expect(existsSync(wt)).toBe(false);
     expect(git(shop, "branch", "--list", BRANCH)).toBe("");
@@ -375,7 +386,7 @@ describe("track-cleanup", () => {
       phase: "failed",
       step: 1,
       of: 2,
-      label: "Lauf-Sitzung schließen – Sitzung w9:p2",
+      label: "Lauf-Sitzung schließen – die omp-Sitzung w9:p2",
     });
     expect(failed?.error).toContain("pane busy: still answering");
     const log = (await sandcastle(
@@ -393,7 +404,10 @@ describe("track-cleanup", () => {
     )) as { cleanup: TrackCleanup };
     expect(retried.cleanup).toMatchObject({ phase: "queued", step: 1, error: null });
     await work();
-    expect(calls.at(-1)).toBe("close pane w9:p2");
+    expect(calls.slice(-2)).toEqual([
+      "close pane w9:p2",
+      "gh issue edit 8 --remove-label Warteschlange",
+    ]);
     expect(readQueue(join(shop, ".git")).tracks[1]?.segments).toEqual([]);
     expect((await tracks()).some((t) => t.id === "2")).toBe(false);
   });
