@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 137,
+    version: "0.74.0",
+    date: "10.12.2026",
+    items: [
+      { icon: "🧹", text: "Sandcastle: „Lauf einstellen“ ist ein großes Fenster mit klaren Abschnitten – Bau-Agenten, Nach dem PR, Lauf-Sitzung – und sagt beim Speichern, wofür es gilt. Ein gestoppter, fehlgeschlagener oder unterbrochener Lauf hat „Aufräumen“: Es schließt Sitzung und Pull Request, baut den Testserver ab, entfernt Arbeitsordner und Branch und stellt die Story zurück nach „Bereit“ – im Hintergrund, mit Fortschritt an der Spur. Braucht Hollr 0.74.0 auf dem Rechner." },
+    ],
+  },
+  {
     build: 136,
     version: "0.73.0",
     date: "10.12.2026",
