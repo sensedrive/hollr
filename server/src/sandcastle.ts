@@ -33,6 +33,7 @@ import {
   recordGrill,
   validateGrillRequest,
 } from "./grills";
+import { alive, JobQueue } from "./cleanupjobs";
 import { type Flow, flowLive, flowPr, readFlows } from "./flows";
 import { parseEntry } from "./sessionlog";
 import { closePane } from "./close";
@@ -50,7 +51,13 @@ import {
 import { which } from "./tools";
 import { satisfies } from "./semver";
 import { loadSettings, type ModelRole } from "./settings";
-import { labelOrigin, loadSpaceState, recordTidy, type SpaceOrigin } from "./spaceorigins";
+import {
+  inRunSpace,
+  labelOrigin,
+  loadSpaceState,
+  recordTidy,
+  type SpaceOrigin,
+} from "./spaceorigins";
 import { groupOf, herdrSpaces, manageSpace, type SpaceRequest, usageLimits } from "./spaces";
 import { planTidy, type PrState, prKey, runStartLabel, type TidyPlan } from "./spacetidy";
 import type { TrackCleanup } from "./trackclean";
@@ -1693,6 +1700,23 @@ export async function lastTrackRun(
   return { last, agents, procs };
 }
 
+/** The id of a track's current lock; null: none. */
+export const trackLockId = (slug: string, track: string): string | null =>
+  readJson<TrackLock>(trackLockFile(slug, track))?.id ?? null;
+
+/** The background jobs of a track's „Aufräumen“ (trackclean.ts): their kind and key. */
+export const TRACK_CLEAN_KIND = "trackclean";
+export const trackCleanKey = (slug: string, track: string) => `${slug}#${track}`;
+
+/** What `advance` answers while the track's cleanup works: not a halt, the autopilot tries again later. */
+export const CLEANING = "Diese Spur räumt gerade ihren letzten Lauf auf.";
+
+/** Whether a cleanup of the track waits or works: a failed one acts no more (its retry checks the lock first). */
+function cleaning(slug: string, track: string): boolean {
+  const job = new JobQueue(TRACK_CLEAN_KIND, async () => {}).get(trackCleanKey(slug, track));
+  return job?.phase === "queued" || (job?.phase === "running" && alive(job.pid));
+}
+
 /**
  * A cleaned-up run's story goes back to „Bereit“: its issues leave the track's segments, the track forgets the run
  * (halt, ran) and stops (auto off), the issues' test flags go, and the run's lock – only while it is still this
@@ -2500,18 +2524,20 @@ export interface SessionAgent {
   config?: string;
 }
 
-async function heardSession(
+/** The omp session of a start; `exec`: herdr's CLI (tests inject it). */
+export async function heardSession(
   cwd: string,
   label: string,
   prompt: string,
   origin: SpaceOrigin,
   agent: SessionAgent = {},
+  exec: Exec = execHerdr,
 ): Promise<string> {
-  const herdr = new Herdr();
+  const herdr = new Herdr(exec);
   // in the background: a start from the phone must not pull the Mac's herdr to that tab
   const pane = await newChat(
     herdr,
-    execHerdr,
+    exec,
     {
       kind: "omp",
       cwd,
@@ -2523,7 +2549,13 @@ async function heardSession(
     },
     { env: agent.env, ...(agent.config ? { args: [`--config=${agent.config}`] } : {}) },
   );
-  await promptWhenReady(herdr, pane, prompt);
+  try {
+    await promptWhenReady(herdr, pane, prompt);
+  } catch (err) {
+    // a session without its prompt does nothing, and every retry would leave another one behind
+    await exec(["pane", "close", pane]).catch(() => {});
+    throw err;
+  }
   return pane;
 }
 
@@ -2705,7 +2737,8 @@ async function stopRun(deps: Deps) {
 export interface AdvanceResult {
   started: boolean;
   pane?: string;
-  /** not started: "busy" (the track's run goes on), "leer" (nothing left) or why the track halted */
+  /** not started: "busy" (the track's run goes on), CLEANING (its cleanup works), "leer" (nothing left) or why the
+   *  track halted */
   reason?: string;
 }
 
@@ -2751,6 +2784,8 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
     const now = Date.now();
     const { last, agents } = await lastTrackRun(cache, project, id, deps, now);
     if (last?.active) return { started: false, reason: "busy" };
+    // „Aufräumen“ of the track's last run still at work: a run started now would lose its story to the cleanup
+    if (cleaning(project.slug, id)) return { started: false, reason: CLEANING };
     const queue = readQueue(gitCommonDir);
     const track = queue.tracks.find((t) => t.id === id);
     // the implicit empty track "1" of a project without stored tracks
@@ -2841,7 +2876,12 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
     // the run before, still sitting in its session (blocked on an error, idle after a stop): it is over – its pane
     // goes, so old sessions do not pile up on the machine. A session still working is left alone.
     const old = last?.lock.pane;
-    if (old && old !== pane && agents?.some((a) => a.pane === old && a.status !== "working"))
+    if (
+      old &&
+      old !== pane &&
+      inRunSpace(old) &&
+      agents?.some((a) => a.pane === old && a.status !== "working")
+    )
       await (deps.closeSession ?? ((p: string) => closePane(execHerdr, p)))(old).catch((err) =>
         log(
           "sandcastle",
@@ -2862,7 +2902,8 @@ async function stopTrack(req: SandcastleRequest, deps: Deps) {
   if (!lock || lock.endedAt) throw new Error("Auf dieser Spur läuft kein Lauf.");
   const send =
     deps.sendKeys ?? ((pane: string, keys: string[]) => new Herdr().sendKeys(pane, keys));
-  await send(lock.pane, ["ctrl+c"]);
+  // a pane in no run space is someone else's session by now (herdr reuses ids): the lock just ends
+  if (inRunSpace(lock.pane)) await send(lock.pane, ["ctrl+c"]);
   lock.endedAt = new Date().toISOString();
   lock.endReason = "gestoppt";
   writeJson(file, lock);

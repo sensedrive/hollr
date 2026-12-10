@@ -14,8 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BATCH_STAGES, type Flow, flowPr, foldFlow } from "../src/flows";
 import type { Grill } from "../src/grills";
-import type { Agent } from "../src/herdr";
-import { autopilotTracks, testChoice } from "../src/laufplan";
+import { type Agent, type Exec, HerdrError } from "../src/herdr";
+import { autopilotTracks, testChoice, trackFlow } from "../src/laufplan";
 import { OMP_LEVELS } from "../src/models";
 import {
   autopilot,
@@ -42,12 +42,14 @@ import {
   sectionsSince,
   skillPrompt,
   fastForward,
+  heardSession,
   fixedScope,
   parentOf,
   validateConfig,
   type Project,
 } from "../src/sandcastle";
 import { settings } from "../src/settings";
+import { recordOrigin } from "../src/spaceorigins";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "hollr-sandcastle-")));
 const saved = { HOME: Bun.env.HOME, HOLLR_STATE_DIR: Bun.env.HOLLR_STATE_DIR };
@@ -1076,6 +1078,8 @@ describe("tracks (Spuren)", () => {
   beforeAll(() => {
     mkdirSync(dir, { recursive: true });
     mkdirSync(flowDir, { recursive: true });
+    // the runs' sessions sit in spaces Hollr opened for them (herdr.ts newChat records it)
+    recordOrigin("w8", "sandcastle");
     prior = existsSync(q) ? readFileSync(q, "utf8") : "";
     git(shop, "worktree", "add", "-q", "-b", "spur-a", wtA);
     git(shop, "worktree", "add", "-q", "-b", "spur-b", wtB);
@@ -1335,6 +1339,35 @@ describe("tracks (Spuren)", () => {
         { ...idle, startSession: async () => "w8:p8" },
       ),
     ).toEqual({ started: true, pane: "w8:p8" });
+  });
+
+  test("a pane herdr gave to another space is not the run's any more: stop and restart leave it alone", async () => {
+    writeFileSync(
+      q,
+      JSON.stringify({ version: 1, tracks: [{ id: "9", segments: [[50]], auto: false }] }),
+    );
+    // w7 carries no sandcastle mark: the run's space went and herdr gave its id to someone's own space
+    const reused: Deps = {
+      ...deps,
+      agents: [agent("w7:p1", shop, "idle")],
+      startSession: async () => "w7:p1",
+    };
+    const before = { sent: sent.length, closed: closed.length };
+    expect(await sandcastle({ op: "advance", slug: SLUG, track: "9" }, reused)).toEqual({
+      started: true,
+      pane: "w7:p1",
+    });
+    expect(await sandcastle({ op: "track-stop", slug: SLUG, track: "9" }, reused)).toMatchObject({
+      lock: { endReason: "gestoppt" },
+    });
+    expect(sent.length).toBe(before.sent);
+    expect(
+      await sandcastle(
+        { op: "advance", slug: SLUG, track: "9", force: true },
+        { ...reused, startSession: async () => "w8:p9" },
+      ),
+    ).toEqual({ started: true, pane: "w8:p9" });
+    expect(closed.length).toBe(before.closed);
   });
 });
 
@@ -2003,6 +2036,53 @@ describe("pure parts", () => {
       "fatal: no merge base",
     );
     expect(sectionsSince("no markers", now)).toBe("no markers");
+  });
+
+  test("trackFlow: an ended lock keeps its own run's flow, never a later run's on the same issues", () => {
+    const flowAt = (id: string, minAgo: number) =>
+      foldFlow(
+        [
+          { type: "flow.started", data: { kind: "batch", branch: id, worktree: `/wt/${id}` } },
+          { type: "plan.ready", data: { assignments: [{ id: 3, title: "Drei" }] } },
+        ]
+          .map((e, i) =>
+            JSON.stringify({
+              v: 1,
+              seq: i + 1,
+              ts: at(minAgo),
+              project: "shop",
+              flow: { kind: "batch", id },
+              ...e,
+            }),
+          )
+          .join("\n"),
+      );
+    // newest first, as readFlows lists them
+    const flows = [flowAt("later", 10), flowAt("own", 100)];
+    const lock = { startedAt: at(110), endedAt: at(60), order: [3], cwd: null };
+    expect(trackFlow(lock, flows, null)?.id).toBe("own");
+    // still running: the newest flow on its issues
+    expect(trackFlow({ ...lock, endedAt: null }, flows, null)?.id).toBe("later");
+    // ended before either started
+    expect(trackFlow({ ...lock, startedAt: at(50), endedAt: at(40) }, flows, null)).toBeUndefined();
+  });
+
+  test("heardSession: a fresh session whose prompt fails is closed, the error goes on", async () => {
+    const calls: string[][] = [];
+    const exec: Exec = async (args) => {
+      calls.push(args);
+      if (args[0] === "workspace")
+        return { root_pane: { pane_id: "w5:p1" }, workspace: { workspace_id: "w5" } };
+      if (args[0] === "agent" && args[1] === "list")
+        return { agents: [{ pane_id: "w5:p1", agent: "omp", agent_status: "idle" }] };
+      if (args[0] === "agent" && args[1] === "prompt")
+        throw new HerdrError("pane_gone", "pane w5:p1 is gone");
+      return {};
+    };
+    await expect(
+      heardSession(shop, "Sandcastle shop · #30", "/skill:x", "sandcastle", {}, exec),
+    ).rejects.toThrow("pane w5:p1 is gone");
+    expect(calls.at(-1)).toEqual(["pane", "close", "w5:p1"]);
   });
 
   test("ps lines and environments", () => {

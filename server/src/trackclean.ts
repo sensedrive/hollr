@@ -27,10 +27,13 @@ import {
   run,
   type SandcastleRequest,
   spawnDetached,
+  TRACK_CLEAN_KIND,
+  trackCleanKey,
   trackIdOf,
+  trackLockId,
 } from "./sandcastle";
 import { jobEnv } from "./sandcastlesetup";
-import { loadSpaceState } from "./spaceorigins";
+import { inRunSpace } from "./spaceorigins";
 import { herdrSpaces, manageSpace } from "./spaces";
 
 // ── wire format (plugins/sandcastle) ───────────────────────────────────────────────────────────────
@@ -91,7 +94,8 @@ interface CleanupTarget {
   gitCommonDir: string;
   lockId: string;
   pane: string;
-  /** the run's own session space (origin sandcastle): it closes whole; null: only the pane goes */
+  /** the run's own session space (origin sandcastle): it closes whole; null: the pane is not the run's (any more) –
+   *  herdr reuses ids – and nothing closes */
   sessionWs: string | null;
   /** the workr teardown of the run's test stack */
   stack: DockerStack["teardown"];
@@ -231,9 +235,9 @@ async function lossOf(
 
 // ── the check ──────────────────────────────────────────────────────────────────────────────────────
 
-/** A branch a cleanup never deletes: the default ones, origin's HEAD, the run's target. */
-async function protectedBranch(sh: Sh, root: string, branch: string, target: string | null) {
-  if (["main", "master", "develop", target].includes(branch)) return true;
+/** A branch a cleanup never deletes: the default ones, origin's HEAD, the project's own default and the run's target. */
+async function protectedBranch(sh: Sh, root: string, branch: string, keep: (string | null)[]) {
+  if (["main", "master", "develop", ...keep].includes(branch)) return true;
   const head = await sh(["git", "-C", root, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]);
   return head.out.trim() === `origin/${branch}`;
 }
@@ -267,9 +271,10 @@ async function inspect(
 
   const [spaces, panes] = await Promise.all([herdrSpaces(fx.herdr), paneIds(fx.herdr)]);
   const ws = lock.pane.split(":")[0] ?? "";
-  const sessionWs = ws && loadSpaceState().origins.get(ws) === "sandcastle" ? ws : null;
+  // only a pane still in the run's own space: herdr reuses ids, another one is someone else's session by now
+  const sessionWs = ws && inRunSpace(lock.pane) ? ws : null;
   const own = sessionWs ? spaces.find((s) => s.id === sessionWs) : undefined;
-  if (own || panes.has(lock.pane)) {
+  if (own || (sessionWs && panes.has(lock.pane))) {
     const working = agents?.find((a) => a.pane === lock.pane)?.status === "working";
     step(
       "session",
@@ -284,7 +289,10 @@ async function inspect(
     const r = await sh(["git", "-C", worktree, "rev-parse", "--abbrev-ref", "HEAD"]);
     branch = r.ok && r.out.trim() && r.out.trim() !== "HEAD" ? r.out.trim() : null;
   }
-  if (branch && (await protectedBranch(sh, project.root, branch, lock.config.branch)))
+  if (
+    branch &&
+    (await protectedBranch(sh, project.root, branch, [project.defaultBranch, lock.config.branch]))
+  )
     branch = null;
 
   const pr =
@@ -367,6 +375,9 @@ interface StepCtx {
 
 const STEPS: Record<CleanupStepId, (t: CleanupTarget, c: StepCtx) => Promise<void>> = {
   async session(t, { fx, out }) {
+    // looked at again: the space may have gone and its id gone to someone else's session since the check
+    if (!t.sessionWs || !inRunSpace(t.pane))
+      return out(`${t.pane} gehört nicht mehr zum Lauf – bleibt offen.`);
     const agents = await fx.agents();
     if (agents?.find((a) => a.pane === t.pane)?.status === "working") {
       out(`Ctrl-C in ${t.pane}`);
@@ -502,13 +513,13 @@ const STEPS: Record<CleanupStepId, (t: CleanupTarget, c: StepCtx) => Promise<voi
 
 // ── the job ────────────────────────────────────────────────────────────────────────────────────────
 
-const KIND = "trackclean";
-const keyOf = (slug: string, track: string) => `${slug}#${track}`;
 const logOf = (q: JobQueue, key: string) =>
   join(q.dir(), `${createHash("sha1").update(key).digest("hex").slice(0, 16)}.log`);
 
 function queueOf(deps: Deps): JobQueue {
-  const q: JobQueue = new JobQueue(KIND, (job) => runJob(job as TrackCleanJob, q, effectsOf(deps)));
+  const q: JobQueue = new JobQueue(TRACK_CLEAN_KIND, (job) =>
+    runJob(job as TrackCleanJob, q, effectsOf(deps)),
+  );
   return q;
 }
 
@@ -522,6 +533,12 @@ async function runJob(job: TrackCleanJob, q: JobQueue, fx: Effects): Promise<voi
     q.write({ ...job, step: i, at: Date.now() } as TrackCleanJob);
     out(`── ${i + 1}/${job.steps.length} ${s.title}: ${s.detail}`);
     try {
+      // a new run on the track (advance waits only for a queued or working cleanup, not for a failed one retried):
+      // what the steps found belongs to the run before, the new run's story and session stay untouched
+      if (trackLockId(job.target.slug, job.target.track) !== job.target.lockId)
+        throw new Error(
+          `Auf Spur ${job.target.track} läuft inzwischen ein neuer Lauf – dieses Aufräumen galt dem vorigen und hält an. Verwerfen.`,
+        );
       await STEPS[s.id](job.target, {
         fx,
         sh: shell(fx, out),
@@ -591,7 +608,7 @@ export async function trackClean(
   const key = () =>
     typeof req.key === "string" && req.key
       ? req.key
-      : keyOf(String(req.slug ?? ""), trackIdOf(req.track));
+      : trackCleanKey(String(req.slug ?? ""), trackIdOf(req.track));
   switch (req.op) {
     case "track-cleanup-check":
       return (await inspect(req, deps)).check;
@@ -604,7 +621,7 @@ export async function trackClean(
       for (const s of steps)
         if (s.loss && !force.includes(s.id))
           throw new Error(`${s.title}: erst „Trotzdem verwerfen“ ankreuzen`);
-      const k = keyOf(target.slug, target.track);
+      const k = trackCleanKey(target.slug, target.track);
       const old = q.get(k);
       if (old && old.phase !== "failed") throw new Error("Diese Spur räumt schon auf.");
       const job = q.write({
@@ -619,7 +636,7 @@ export async function trackClean(
         step: 0,
       } as TrackCleanJob) as TrackCleanJob;
       writeFileSync(logOf(q, k), `${label} · ${new Date(now).toISOString()}\n`);
-      log(KIND, `eingereiht: ${label}: ${steps.map((s) => s.id).join(", ")}`);
+      log(TRACK_CLEAN_KIND, `eingereiht: ${label}: ${steps.map((s) => s.id).join(", ")}`);
       q.kick(cli, spawn);
       return { cleanup: view(q, job) };
     }

@@ -13,8 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Agent, Exec } from "../src/herdr";
 import { OMP_LEVELS } from "../src/models";
-import { type Deps, readQueue, run, sandcastle } from "../src/sandcastle";
-import { recordOrigin } from "../src/spaceorigins";
+import { CLEANING, type Deps, readQueue, run, sandcastle } from "../src/sandcastle";
+import { recordOrigin, recordTidy } from "../src/spaceorigins";
 import { type CleanupCheck, type TrackCleanup, trackClean, trackCleanups } from "../src/trackclean";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "hollr-trackclean-")));
@@ -185,7 +185,8 @@ beforeAll(() => {
     join(shop, ".lul-workr.json"),
     JSON.stringify({
       project: "shop",
-      repo: { slug: SLUG },
+      // not main: the cleanup must know it from the project, origin/HEAD is not set here
+      repo: { slug: SLUG, defaultBranch: "dev" },
       github: { queue: "Warteschlange", story: "epic" },
       workr: {
         prefix: "shop",
@@ -227,7 +228,8 @@ beforeAll(() => {
   const ev = (type: string, data: Record<string, unknown>) =>
     appendFileSync(
       join(flows, "batch-s30.ndjson"),
-      `${JSON.stringify({ v: 1, seq: ++seq, ts: new Date().toISOString(), project: "shop", flow: { kind: "batch", id: "s30" }, type, data })}\n`,
+      // the run's flow: started while its lock ran
+      `${JSON.stringify({ v: 1, seq: ++seq, ts: ago(150), project: "shop", flow: { kind: "batch", id: "s30" }, type, data })}\n`,
     );
   ev("flow.started", { kind: "batch", branch: BRANCH, worktree: wt });
   ev("plan.ready", {
@@ -451,5 +453,65 @@ describe("track-cleanup", () => {
     });
     await work();
     expect((await tracks()).some((t) => t.id === "5")).toBe(false);
+  });
+
+  test("a pane herdr gave to another space is left alone: no session step, and a job's step skips it", async () => {
+    // w7 is someone's own space now: no sandcastle mark
+    lock("6", "w7:p1", [30]);
+    spaces.push({ workspace_id: "w7", label: "mein Space", cwd: shop });
+    panes.push({ pane_id: "w7:p1", workspace_id: "w7", cwd: shop });
+    expect((await check("6")).steps.map((s) => s.id)).toEqual(["story"]);
+    // the run's own space when checked, gone and its id given to someone else by the time the job runs
+    lock("7", "w11:p1", [31]);
+    recordOrigin("w11", "sandcastle");
+    spaces.push({ workspace_id: "w11", label: "Sandcastle shop · #31", cwd: shop });
+    panes.push({ pane_id: "w11:p1", workspace_id: "w11", cwd: shop });
+    expect((await check("7")).steps.map((s) => s.id)).toEqual(["session", "story"]);
+    await cleanup("7", ["session"]);
+    recordTidy({ origins: [], prs: [], labels: [], runs: [], gone: ["w11"] });
+    const before = calls.length;
+    await work();
+    expect(calls.slice(before)).toEqual([]);
+    expect(trackCleanups(deps).has(`${SLUG}#7`)).toBe(false);
+  });
+
+  test("a new run on the track: advance waits for its cleanup, and a cleanup meeting a newer lock touches nothing", async () => {
+    lock("8", "w9:p8", [40]);
+    const { tracks: others } = JSON.parse(readFileSync(queueFile, "utf8")) as { tracks: unknown[] };
+    queue([...others, { id: "8", segments: [[40]], auto: true }]);
+    await cleanup("8", ["story"]);
+    expect(await sandcastle({ op: "advance", slug: SLUG, track: "8" }, deps)).toEqual({
+      started: false,
+      reason: CLEANING,
+    });
+    // a start won the race anyway (or a failed cleanup is retried after one): the lock is the newer run's
+    const file = join(tracksDir, "acme__shop__8.json");
+    writeFileSync(
+      file,
+      JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), id: "run-8-new" }),
+    );
+    const before = calls.length;
+    await work();
+    const failed = trackCleanups(deps).get(`${SLUG}#8`);
+    expect(failed?.phase).toBe("failed");
+    expect(failed?.error).toBe(
+      "Story zurück nach „Bereit“: Auf Spur 8 läuft inzwischen ein neuer Lauf – dieses Aufräumen galt dem vorigen und hält an. Verwerfen.",
+    );
+    expect(calls.slice(before)).toEqual([]);
+    expect(readQueue(join(shop, ".git")).tracks.find((t) => t.id === "8")).toMatchObject({
+      segments: [[40]],
+      auto: true,
+    });
+    expect(existsSync(file)).toBe(true);
+  });
+
+  test("the project's own default branch is never the run's to delete", async () => {
+    const wtDev = join(root, ".herdr", "worktrees", "shop", "dev");
+    git(shop, "worktree", "add", "-q", "-b", "dev", wtDev);
+    git(wtDev, "push", "-q", "-u", "origin", "dev");
+    lock("9", "w9:p9", [42], { cwd: wtDev });
+    expect((await check("9")).steps.find((s) => s.id === "worktree")?.detail).toBe(
+      `${wtDev} · lokal`,
+    );
   });
 });

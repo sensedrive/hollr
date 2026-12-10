@@ -15,7 +15,7 @@ import { type Notice, pushConfig, pushDevices, sendActivity, sendNotice } from "
 import { usageLimits } from "./spaces";
 import { paneTimeline } from "./claudelog";
 import { prune, UsageRecorder } from "./usagehistory";
-import { autopilot } from "./sandcastle";
+import { autopilot, CLEANING } from "./sandcastle";
 import { HerdrKeeper } from "./herdrserver";
 import { serveRectoLinks } from "./recto";
 
@@ -178,7 +178,7 @@ function stepAutopilot(agents: Agent[], busy: { on: boolean }) {
       for (const { slug, track, result } of done)
         if (result.started)
           log("watch", `autopilot ${slug} Spur ${track}: gestartet (${result.pane})`);
-        else if (result.reason !== "busy" && result.reason !== "leer")
+        else if (!["busy", "leer", CLEANING].includes(result.reason ?? ""))
           log("watch", `autopilot ${slug} Spur ${track}: angehalten – ${result.reason}`);
     })
     .catch((err) => log("watch", `autopilot failed: ${err instanceof Error ? err.message : err}`))

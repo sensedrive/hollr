@@ -139,17 +139,22 @@ export function testChoice(configured: RunTest, flags: (TicketFlags | undefined)
 }
 
 /**
- * The flow of a track's run: started at or after its lock, and working on the lock's segment – else, before its
- * plan is known, in the run's folder (the lock's cwd or its session's). Never just the newest flow of the repo:
- * several runs of one repo overlap.
+ * The flow of a track's run: started at or after its lock (and, once the lock ended, before that end – a later run
+ * on the same issues is not this one's), and working on the lock's segment – else, before its plan is known, in the
+ * run's folder (the lock's cwd or its session's). Never just the newest flow of the repo: several runs of one repo
+ * overlap.
  */
 export function trackFlow(
-  lock: { startedAt: string; order: number[]; cwd: string | null },
+  lock: { startedAt: string; endedAt: string | null; order: number[]; cwd: string | null },
   flows: Flow[],
   sessionCwd: string | null,
 ): Flow | undefined {
   const since = Date.parse(lock.startedAt);
-  const after = flows.filter((f) => Date.parse(f.startedAt) >= since);
+  const until = lock.endedAt ? Date.parse(lock.endedAt) : Number.POSITIVE_INFINITY;
+  const after = flows.filter((f) => {
+    const t = Date.parse(f.startedAt);
+    return t >= since && t <= until;
+  });
   const cwd = lock.cwd ?? sessionCwd;
   return (
     after.find((f) => f.assignments.some((a) => lock.order.includes(a.id))) ??

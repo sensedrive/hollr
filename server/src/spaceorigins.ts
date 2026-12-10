@@ -89,6 +89,12 @@ export function loadSpaceState(): SpaceState {
 
 export const loadOrigins = () => loadSpaceState().origins;
 
+/** Whether a pane still sits in a space Hollr opened for a Sandcastle run. A run's lock keeps its pane id, but herdr
+ *  reuses ids (and the mark goes with the space, pruneOrigins): a pane elsewhere is someone else's session by now –
+ *  never one to close or interrupt for the run. */
+export const inRunSpace = (pane: string) =>
+  loadOrigins().get(pane.split(":")[0] ?? "") === "sandcastle";
+
 /** Written whole and renamed into place: gate calls run in parallel and must never read half a file. */
 function saveSpaceState(s: SpaceState): void {
   const file = originsFile();
