@@ -264,6 +264,7 @@ export function planTidy(a: TidyInput): TidyPlan {
         run: linkTo(r.flow, r.project, "session"),
         pr,
         fresh: true,
+        ended: endOf(r.flow),
       });
     else if (pr) plan.prs.push({ ws: sp.id, pr });
     name(sp, runSessionLabel(r.project, r.flow ? runTickets(r.flow) : [], pr?.n ?? null), [
@@ -280,13 +281,21 @@ export function planTidy(a: TidyInput): TidyPlan {
         run: now,
         pr: runPr.get(run.id)?.pr ?? null,
         fresh: now.outcome !== run.outcome,
+        ended: endOf(flow),
       });
     }
+  // a run that ended without a pull request (failed, aborted) a day ago: nothing comes of its session any more –
+  // it closes like one whose PR was merged. A link whose flow is gone already ended longer ago than that.
+  const endedLongAgo = (s: { run: SpaceRun; pr: SpacePr | null; ended?: number }) =>
+    !!s.run.outcome &&
+    s.run.outcome !== "ok" &&
+    !s.pr &&
+    (s.ended === undefined || a.now - s.ended >= MERGED_GRACE_MS);
   for (const [ws, s] of sessions) {
     if (s.fresh) plan.runs.push({ ws, run: s.run });
     if (s.pr) plan.prs.push({ ws, pr: s.pr });
     const sp = byId.get(ws);
-    if (sp && quiet(sp) && !sp.group && mergedLongAgo(s.pr ?? undefined))
+    if (sp && quiet(sp) && !sp.group && (mergedLongAgo(s.pr ?? undefined) || endedLongAgo(s)))
       plan.close.push({ ws, label: sp.label });
   }
   return plan;
