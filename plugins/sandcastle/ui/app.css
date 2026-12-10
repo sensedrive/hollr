@@ -73,12 +73,21 @@ h3 { font-size: 12px; margin: 16px 0 8px; color: var(--muted); text-transform: u
 .dot.off { background: var(--grey); }
 
 /* ---- head */
-.head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top));
+.head { display: flex; align-items: center; gap: 8px; padding: 8px 12px;
   border-bottom: 1px solid var(--border); background: var(--bg); flex-wrap: wrap; flex: none; }
-/* project chips: „Alle“ and one per project (plain until the sandcastle-alle drafts are built) */
-.pchips { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.pchip { cursor: pointer; }
-.pchip.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
+.pchips-row[hidden] + .head { padding-top: max(8px, env(safe-area-inset-top)); }
+/* project chips (Recto sandcastle-alle „Laufplan“, -alle-iphone): their own row above the head bar, „Alle“ and one
+   pill per project, scrolling sideways; the fade at the end shows while more chips lie beyond it */
+.pchips-row { position: relative; flex: none; padding-top: env(safe-area-inset-top); border-bottom: 1px solid var(--border); background: var(--bg); }
+.pchips { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; overflow-x: auto; scrollbar-width: none; }
+.pchips::-webkit-scrollbar { display: none; }
+.pchips-row.more::after { content: ""; position: absolute; right: 0; bottom: 0; width: 40px; height: 32px; pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--bg)); }
+.pchip { display: inline-flex; align-items: center; height: 26px; flex: none; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px;
+  background: none; color: var(--muted); font-size: 12px; white-space: nowrap; cursor: pointer; }
+.pchip:hover { color: var(--fg); }
+.pchip.on { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); color: var(--fg); }
+.pchip.wait { cursor: default; }
 .tabs { display: flex; background: var(--raised); border: 1px solid var(--border); border-radius: 9px; padding: 2px; }
 .tab { all: unset; cursor: pointer; padding: 4px 12px; border-radius: 7px; color: var(--muted); white-space: nowrap; }
 .tab.active { background: var(--card); color: var(--fg); }
@@ -87,10 +96,12 @@ h3 { font-size: 12px; margin: 16px 0 8px; color: var(--muted); text-transform: u
   background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--muted); }
 .mchip.st-running { background: color-mix(in srgb, var(--purple) 22%, transparent); color: var(--purple); }
 .mchip.st-waiting { background: color-mix(in srgb, var(--orange) 22%, transparent); color: var(--orange); }
+.mchip.st-interrupted { background: color-mix(in srgb, var(--yellow) 18%, transparent); color: var(--yellow); }
 .mchip.idle { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
 .mchip.off { opacity: .6; }
 /* phones (Recto sandcastle-tickets-2 „iPhone · Tickets“): project, live pills, drift, ↻ – then the view tabs and the Wächter dot */
 @media (max-width: 699px) {
+  .pchips { padding: 0 16px; }
   .head > .tabs { flex: 1; }
   .head > .tabs .tab { flex: 1; text-align: center; }
 }
@@ -290,7 +301,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   box-shadow: 0 10px 30px rgb(0 0 0 / .35); transform-origin: 0 0; }
 .drag-source { opacity: .4; }
 .drop-line { height: 3px; border-radius: 2px; background: var(--accent); margin: -2px 0; flex: none; }
-body.is-dragging, body.is-dragging * { cursor: grabbing; }
+body.is-dragging, body.is-dragging * { cursor: grabbing; user-select: none; -webkit-user-select: none; }
 
 /* ---- details panel */
 #sidebar { position: fixed; top: 0; right: 0; bottom: 0; width: var(--side-w, 420px); max-width: 100vw; z-index: 30; background: var(--side);
@@ -1147,7 +1158,7 @@ button.vm-pill-link:hover { text-decoration: underline; }
   .vm-skeleton-row { grid-template-columns: 1fr; gap: 8px; }
 }
 
-/* ---- Laufplan (Recto sandcastle-neu*: Laufplan, Spuren, Story-Details, Lauf einstellen, iPhone) */
+/* ---- Laufplan (Recto sandcastle-alle*, on sandcastle-neu*: Laufplan by machine, Spuren, Story-Details, Lauf einstellen, iPhone) */
 #toast.has-act { display: flex; align-items: center; gap: 14px; pointer-events: auto; }
 .toast-act { all: unset; cursor: pointer; color: var(--muted); font-size: 13px; }
 .toast-act:hover { color: var(--fg); }
@@ -1171,11 +1182,11 @@ button.vm-pill-link:hover { text-decoration: underline; }
 .sc-plan { display: flex; gap: 12px; flex: 1; min-height: 0; padding: 10px 14px 14px; }
 
 /* Bereit */
-.sc-ready { display: flex; flex-direction: column; gap: 8px; width: 220px; flex: none; min-height: 0; border-radius: 12px; }
+.sc-ready { display: flex; flex-direction: column; gap: 8px; width: 200px; flex: none; min-height: 0; border-radius: 12px; }
 .sc-ready.drop-target { box-shadow: 0 0 0 1px var(--accent) inset; }
 .sc-ready-head { display: grid; gap: 1px; padding: 10px 2px 2px; font-size: 11.5px; }
 :is(.sc-ready, .sc-sheet) .sc-ready-head b { font-size: 15px; }
-.sc-ready-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; }
+.sc-ready-list { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; }
 .sc-ready-folds { margin-top: auto; padding-top: 6px; border-top: 1px solid var(--border); display: grid; }
 .sc-fold-btn { all: unset; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 6px 4px; color: var(--muted); font-size: 13px; }
 .sc-fold-btn .sc-ico { width: 12px; height: 12px; }
@@ -1204,33 +1215,37 @@ button.vm-pill-link:hover { text-decoration: underline; }
 .sc-story-title { font-size: 13px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 
 /* tracks */
-.sc-lanes { display: flex; gap: 10px; flex: 1; min-width: 0; min-height: 0; overflow-x: auto; }
-.sc-lane { display: flex; flex-direction: column; width: 244px; flex: none; min-height: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--side); }
+.sc-lanes-wrap { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
+.sc-lanes { display: flex; gap: 6px; flex: 1; min-width: 0; min-height: 0; overflow-x: auto; }
+.sc-lane { display: flex; flex-direction: column; width: 218px; flex: none; min-height: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--side); }
 .sc-lane.drop-target { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-.sc-lane-head { display: grid; gap: 2px; padding: 10px 6px 9px 12px; border-bottom: 1px solid var(--border); }
-.sc-lane-row { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 26px; }
+.sc-lane-head { display: grid; gap: 3px; padding: 9px 6px 8px 10px; border-bottom: 1px solid var(--border); }
+.sc-lane-row { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 20px; }
 .sc-lane-name { font-size: 15px; white-space: nowrap; flex: none; }
+.sc-lane-spur { font-size: 12px; font-weight: 600; white-space: nowrap; flex: none; }
 .sc-lane-row .sc-dim { font-size: 12px; white-space: nowrap; }
-/* the spacer must not cost a second gap: „wartet auf dich“ needs the room next to ⚙ and ＋ */
-.sc-lane-head .sc-lane-row > .sc-grow { margin-left: -6px; }
-.sc-config { color: var(--dim); font-size: 12px; padding-right: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-lane-head .sc-lane-row:first-child { padding-right: 4px; }
+.sc-config { color: var(--dim); font-size: 11px; padding-right: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sc-lane-tools { gap: 2px; min-height: 22px; }
+.sc-lane-tools .sc-config { flex: 1; }
 .sc-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--grey); }
 .sc-state { font-size: 12px; color: var(--dim); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.sc-lane-head .sc-state { font-size: 11.5px; }
+.sc-lane-head .sc-state { margin-left: auto; font-size: 11px; }
 .sc-dot[data-state="running"] { background: var(--purple); }
 .sc-dot[data-state="waiting"] { background: var(--orange); }
-.sc-dot[data-state="free"] { background: var(--green); }
+.sc-dot[data-state="free"], .sc-dot[data-state="online"] { background: var(--green); }
+.sc-dot[data-state="interrupted"] { background: var(--yellow); }
+.sc-dot[data-state="halted"] { background: var(--red); }
 .sc-dot[data-state="setup"], .sc-dot[data-state="old"] { background: var(--accent); }
 .sc-state[data-state="running"] { color: var(--purple); }
 .sc-state[data-state="waiting"] { color: var(--orange); }
 .sc-state[data-state="free"] { color: var(--green); }
 .sc-state[data-state="halted"] { color: var(--red); }
+.sc-state[data-state="interrupted"] { color: var(--yellow); }
 .sc-state[data-state="setup"], .sc-state[data-state="old"] { color: var(--accent); }
 .sc-icon-btn { all: unset; cursor: pointer; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; color: var(--muted); flex: none; }
 .sc-icon-btn:hover { background: var(--raised); color: var(--fg); }
-/* ⚙ and ＋ side by side: narrow enough that „wartet auf dich“ keeps its place */
-.sc-lane-head .sc-icon-btn { width: 22px; }
-.sc-lane-head .sc-icon-btn + .sc-icon-btn { margin-left: -4px; }
+.sc-lane-head .sc-icon-btn { width: 22px; height: 22px; }
 .sc-note { margin: 0; padding: 8px 12px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); line-height: 1.4; }
 .sc-note[data-state="halted"] { color: var(--red); }
 .sc-queue { position: relative; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; margin: 0; padding: 10px; list-style: none; overflow-y: auto; }
@@ -1244,6 +1259,7 @@ button.vm-pill-link:hover { text-decoration: underline; }
 .sc-num[data-tone="running"] { background: var(--purple); border-color: var(--purple); color: var(--on-accent); }
 .sc-intro .sc-num { margin-top: 0; background: color-mix(in srgb, var(--accent) 18%, transparent); border-color: transparent; color: var(--accent); }
 .sc-num[data-tone="waiting"] { background: var(--orange); border-color: var(--orange); color: var(--on-accent); }
+.sc-num[data-tone="interrupted"] { background: var(--yellow); border-color: var(--yellow); color: var(--on-accent); }
 .sc-group { display: flex; flex-direction: column; gap: 6px; padding: 6px; border-radius: 12px; border: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
   background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .sc-group-head { display: flex; align-items: center; gap: 5px; padding: 2px 2px 0; color: var(--accent); font-size: 11.5px; white-space: nowrap; }
@@ -1278,14 +1294,72 @@ button.vm-pill-link:hover { text-decoration: underline; }
   border-radius: 10px; border: 1px dashed var(--border); text-align: center; font-size: 13px; color: var(--muted); }
 .sc-dropzone .sc-dim { font-size: 11.5px; }
 .sc-lane.drop-target .sc-dropzone { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
-.sc-setup { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); font-size: 13px; }
-.sc-lane .sc-setup p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .sc-foot { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-top: 1px solid var(--border); font-size: 12px; }
 .sc-foot .btn { display: inline-flex; align-items: center; gap: 6px; }
 .sc-foot .sc-dim { display: inline-flex; align-items: center; gap: 4px; }
 .sc-foot .sc-ico { width: 12px; height: 12px; }
 .drop-line[data-label]:not([data-label=""]) { position: relative; margin: 6px 0 6px 28px; }
 .drop-line[data-label]:not([data-label=""])::after { content: attr(data-label); position: absolute; right: 0; top: -16px; color: var(--accent); font-size: 11px; font-weight: 600; }
+
+/* every project at once (Recto sandcastle-alle „Laufplan“, „Gefiltert“, „Ziehen“): a block per machine with the
+   projects' tracks and „Frei“, „Bereit“ grouped by project, the interrupted halt in yellow */
+.sc-machine { display: flex; flex-direction: column; gap: 6px; flex: none; min-height: 0; padding: 6px; border: 1px solid var(--border); border-radius: 16px;
+  background: color-mix(in srgb, var(--side) 45%, transparent); }
+.sc-machine-head { display: grid; gap: 1px; padding: 2px 2px 0; }
+.sc-machine-head .sc-lane-row { gap: 5px; min-height: 0; }
+.sc-machine-head b { font-size: 12px; white-space: nowrap; }
+.sc-machine-head .sc-dot { width: 7px; height: 7px; }
+.sc-machine-head > .sc-dim { font-size: 11px; white-space: nowrap; }
+.sc-machine-lanes { display: flex; gap: 6px; flex: 1; min-height: 0; }
+.sc-lane.sc-free { width: 104px; }
+.sc-machine-lanes > .sc-free:only-child { width: 112px; }
+.sc-free .sc-lane-head { padding: 9px 8px 8px 10px; }
+.sc-free .sc-config { min-height: 22px; display: flex; align-items: center; }
+.sc-ring { width: 8px; height: 8px; flex: none; border-radius: 50%; border: 1.5px solid var(--dim); }
+.sc-free-body { display: flex; flex: 1; min-height: 0; padding: 8px; }
+.sc-free-body > * { flex: 1; min-height: 0; }
+.sc-free .sc-dropzone { min-height: 0; padding: 10px 8px; gap: 6px; font-size: 12px; }
+.sc-free .sc-dropzone .sc-dim { font-size: 11px; }
+.sc-dropzone.off { background: color-mix(in srgb, var(--fg) 4%, transparent); color: var(--dim); }
+.sc-dropzone.on { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--accent); }
+.sc-lane.drop-target .sc-dropzone.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.sc-missing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px; border: 1px dashed var(--border);
+  border-radius: 10px; background: color-mix(in srgb, var(--fg) 4%, transparent); color: var(--muted); font-size: 11px; line-height: 1.4; text-align: center; }
+.sc-missing > .sc-ico { color: var(--dim); }
+.sc-missing.card { flex-direction: row; justify-content: flex-start; padding: 9px 10px; text-align: left; color: var(--dim); }
+.sc-setup-link { text-decoration: underline; }
+/* the interrupted halt: what stays open, what ▷ Fortsetzen does; its first story in the same yellow */
+.sc-halt { display: grid; gap: 3px; margin: 10px 10px 0; padding: 8px 9px; border-radius: 8px; font-size: 11px; line-height: 1.4;
+  background: color-mix(in srgb, var(--yellow) 10%, var(--raised)); border: 1px solid color-mix(in srgb, var(--yellow) 35%, transparent); }
+.sc-halt-head { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; font-weight: 600; color: var(--fg); }
+.sc-halt-head > .sc-ico { width: 12px; height: 12px; margin-top: 2px; color: var(--yellow); }
+.sc-halt-ns { font: 600 11px var(--mono); }
+.sc-halt .sc-dim { color: var(--muted); }
+.sc-story.sc-interrupted { flex-direction: column; gap: 7px; padding: 10px 11px; background: color-mix(in srgb, var(--yellow) 7%, var(--card));
+  border-color: color-mix(in srgb, var(--yellow) 45%, transparent); }
+.sc-interrupted .sc-run-head { color: var(--yellow); }
+.sc-interrupted .sc-run-foot { font-size: 11px; }
+/* a story hangs under the pointer: other projects' tracks fade, what takes it lights up */
+.sc-dragging .sc-lane.sc-faded { opacity: .4; }
+.sc-dragging .sc-lane.sc-takes { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+/* Bereit by project: heading with tag and count (folds), the first stories, „+ N weitere“ */
+.sc-rgroup { display: flex; flex-direction: column; gap: 6px; }
+.sc-rgroup-head { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px; color: var(--muted); }
+.sc-rgroup-head:disabled { cursor: default; }
+.sc-rgroup-head > .sc-ico { width: 12px; height: 12px; color: var(--dim); }
+.sc-rcount { color: var(--dim); font: 11px var(--mono); }
+.sc-rnote { margin-left: auto; font-size: 11px; white-space: nowrap; }
+.sc-rgroup-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sc-rmore { align-self: flex-start; padding: 0 4px; font-size: 11px; }
+.sc-fold-item .sc-ptag { height: 16px; margin-right: 4px; vertical-align: 1px; }
+/* a long project name gives way to the count and key */
+:is(.sc-rgroup-head, .sc-ready .sc-story-top, .sc-lane-head .sc-lane-row, .sc-strip-card > .sc-lane-row) > .sc-ptag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sc-free-body > .sc-missing { min-width: 0; overflow-wrap: anywhere; }
+/* titles as drawn: two lines on a track, one in „Bereit“ */
+.sc-machine .sc-story-title, .sc-ready .sc-story-title { font-weight: 500; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2; overflow: hidden; }
+.sc-ready .sc-story-title { -webkit-line-clamp: 1; }
+.sc-pop:not(.sheet) .sc-pop-title.sc-set-title { flex-direction: column; align-items: stretch; }
 
 /* popovers: story menu and settings */
 .sc-pop-overlay { position: fixed; inset: 0; z-index: 45; }
@@ -1369,15 +1443,30 @@ button.vm-pill-link:hover { text-decoration: underline; }
 .sc-detail-foot .btn { display: inline-flex; align-items: center; gap: 6px; }
 .btn.sc-danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--border)); }
 
-/* iPhone (≤ 699 px): track strip, the selected track, „+ Bereit“ as a non-dimming sheet */
+/* iPhone (≤ 699 px, Recto sandcastle-alle-iphone): the strip by machine – each with its projects' track cards and
+   „Frei“ –, the selected track, „+ Bereit“ as a non-dimming sheet grouped by project; a drag turns the strip into the
+   machine pick („Auf Maschine ziehen“) */
 .sc-phone { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .sc-strip-cap { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 16px 6px; color: var(--dim); font-size: 12px; }
 .sc-strip { display: flex; gap: 8px; padding: 0 16px 10px; overflow-x: auto; flex: none; border-bottom: 1px solid var(--border); scrollbar-width: none; }
-/* the cards share the row (a long machine name gets room), from 116 px on; more tracks than fit scroll sideways */
-.sc-strip-card { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; flex: 1 0 116px;
-  max-width: 200px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--side); cursor: pointer; font-size: 14px; }
+.sc-pm { display: flex; flex-direction: column; gap: 6px; flex: none; padding: 7px; border: 1px solid var(--border); border-radius: 14px;
+  background: color-mix(in srgb, var(--card) 40%, transparent); }
+.sc-pm-head { padding: 0 2px; white-space: nowrap; }
+.sc-pm-head b { font-size: 13px; }
+.sc-pm-head .sc-dot { width: 7px; height: 7px; }
+.sc-pm-head .sc-dim { font-size: 11px; }
+.sc-pm-row { display: flex; gap: 6px; align-items: stretch; }
+.sc-strip-card { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 5px; flex: none;
+  width: 122px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 12px; background: var(--side); cursor: pointer; font-size: 12px; }
+.sc-strip-card .sc-dot { width: 7px; height: 7px; }
+.sc-strip-card > .sc-lane-row { gap: 5px; }
+.sc-strip-card.sc-strip-free { width: 60px; align-content: center; justify-items: center; gap: 3px; padding: 8px 6px; border-style: dashed;
+  border-color: color-mix(in srgb, var(--muted) 60%, var(--border)); background: none; color: var(--green); }
+.sc-strip-free .sc-lane-row { gap: 3px; }
+.sc-strip-free .sc-ico { width: 12px; height: 12px; }
+.sc-strip-free .sc-state { color: var(--dim); white-space: normal; text-align: center; }
 .sc-strip-card .sc-lane-row { min-height: 0; }
-.sc-strip-card > .sc-lane-row > b { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-strip-card > .sc-lane-row > b { flex: none; white-space: nowrap; }
 .sc-strip-card.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--side)); }
 .sc-strip-card.drop-target { border-style: dashed; border-color: var(--accent); }
 /* while a story hangs over it the card says where it goes (Recto „iPhone · Ziehen“) */
@@ -1389,11 +1478,17 @@ button.vm-pill-link:hover { text-decoration: underline; }
 /* many children: one continuous bar in their colours instead of dots running out of the card */
 .sc-bar.dense { gap: 0; }
 .sc-bar.dense .seg { border-radius: 0; }
-.sc-strip-add { all: unset; display: grid; place-items: center; width: 52px; flex: none; border: 1px dashed var(--border); border-radius: 12px; color: var(--muted); cursor: pointer; }
 .sc-phone-lane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sc-lane.phone { width: auto; flex: 1; border: 0; border-radius: 0; background: none; }
-.sc-lane.phone .sc-lane-head { padding: 12px 16px 6px; border: 0; }
-.sc-lane.phone .sc-lane-name { font-size: 17px; }
+.sc-lane.phone .sc-lane-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px 6px; border: 0; }
+.sc-lane-main { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.sc-lane.phone .sc-lane-row { overflow: hidden; }
+.sc-lane.phone .sc-lane-name { font-size: 15px; min-width: 48px; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+/* a long machine name: „Reihenfolge ↓“ gives way first, the state never */
+.sc-lane.phone .sc-lane-row > .sc-dim { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sc-lane.phone .sc-lane-head .sc-state { flex: none; }
+.sc-lane.phone .sc-lane-spur { font-size: 13px; }
+.sc-lane.phone .sc-halt { margin: 4px 16px 2px; }
 .sc-lane.phone .sc-icon-btn { width: 36px; height: 36px; background: var(--card); }
 .sc-lane.phone .sc-note { margin: 4px 16px; border: 0; border-radius: 8px; background: var(--card); }
 .sc-lane.phone .sc-queue { padding: 8px 16px; }
@@ -1407,6 +1502,22 @@ button.vm-pill-link:hover { text-decoration: underline; }
   padding: 8px 16px max(20px, env(safe-area-inset-bottom)); border-top: 1px solid var(--border); border-radius: 14px 14px 0 0; background: var(--side);
   box-shadow: 0 -10px 30px rgb(0 0 0 / .35); }
 .sc-sheet .sc-ready-list { overflow-y: auto; }
+.sc-sheet .sc-rgroup-head { padding: 6px 2px; border-bottom: 1px solid var(--border); color: var(--fg); }
+.sc-sheet .sc-rgroup-head b { font-size: 13px; }
+.sc-sheet .sc-rcount { padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--muted); font: 600 11px/1.45 inherit; }
+/* the machine pick: machines one below the other, the project's cards and „Frei“ share the row, the rest fades */
+.sc-dragging .sc-strip { flex-direction: column; overflow: visible; }
+.sc-dragging .sc-pm-row { flex-wrap: wrap; }
+.sc-dragging .sc-pm .sc-strip-card { flex: 1 1 104px; width: auto; min-width: 0; }
+.sc-dragging .sc-pm .sc-bar { display: none; }
+.sc-dragging .sc-strip-card.sc-faded { opacity: .3; }
+.sc-dragging .sc-strip-card.sc-takes:not(.sc-strip-free) { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--side)); }
+.sc-dragging .sc-strip-free.sc-takes { align-content: start; justify-items: start; color: var(--green); }
+.sc-dragging .sc-strip-free.drop-target { border: 1.5px solid var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--side)); color: var(--accent); }
+.sc-dragging .sc-strip-free:has(.sc-missing) { flex: 1 1 100%; justify-items: stretch; padding: 0; border: 0; }
+.sc-dragging .sc-strip-free .sc-missing { flex: 1; }
+.sc-dragging .sc-sheet { max-height: 36%; }
 .sc-sheet-hint { display: flex; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--card); color: var(--muted); font-size: 13px; }
 .sc-sheet-hint .sc-ico { color: var(--accent); margin-top: 2px; }
 @media (max-width: 699px) {
@@ -1568,7 +1679,7 @@ button.vm-pill-link:hover { text-decoration: underline; }
 /* ---- Hollr's overlay (peek=1; Hollr Next „Chat · Ticket als Overlay“): only the details, the frame's full width;
    the board stays laid out underneath (visibility, not display: its scroll positions survive). Hollr's drawer
    header closes, so the panel's own ✕, the sheet's handle and the resize grip go. */
-body.peek > .head, body.peek > main { visibility: hidden; }
+body.peek > .pchips-row, body.peek > .head, body.peek > main { visibility: hidden; }
 body.peek #sidebar { top: 0; width: 100vw; border: 0; border-radius: 0; transition: none; }
 body.peek #sidebar.open { box-shadow: none; }
 body.peek #sidebar-grip, body.peek .det-handle, body.peek .det-head > .sc-icon-btn[aria-label="Schließen"] { display: none; }

@@ -25,6 +25,7 @@ import {
   projectOn,
   projects,
   reloadMachineModels,
+  serverLabel,
   setQueue,
   state,
   toast,
@@ -63,7 +64,13 @@ hostEvents.onShow = (view) => {
 };
 hostTheme().then(useTheme);
 
+// the project chips (Recto sandcastle-alle): their own row under the head bar, scrolling sideways, faded at the end
 const chips = h("div", { class: "pchips", role: "group", "aria-label": "Projekte" });
+const chipRow = h("div", { class: "pchips-row" }, chips);
+/** the fade at the row's end shows only while chips lie beyond it */
+const fadeChips = () => chipRow.classList.toggle("more", chips.scrollLeft + chips.clientWidth < chips.scrollWidth - 1);
+chips.addEventListener("scroll", fadeChips, { passive: true });
+addEventListener("resize", fadeChips);
 const planTab = h("button", { class: "tab", role: "radio", onclick: () => show("plan") }, "Laufplan");
 const ticketsTab = h("button", { class: "tab", role: "radio", onclick: () => show("tickets") }, "Tickets");
 const versionsTab = h("button", { class: "tab", role: "radio", onclick: () => show("versions") }, "Versionen");
@@ -87,10 +94,10 @@ const main = h("main", {}, planHost, ticketsWrap, runsHost, versionsHost);
 const guardEl = guardControl();
 
 document.body.append(
+  chipRow,
   h(
     "header",
     { class: "head" },
-    chips,
     h("div", { class: "tabs", role: "radiogroup", "aria-label": "Ansicht" }, planTab, ticketsTab, versionsTab),
     h("span", { class: "grow" }),
     pills,
@@ -183,7 +190,7 @@ function renderChips(): void {
   const picked = new Set(visibleProjects().length === list.length ? [] : state.filter);
   const names = list.map((p) => p.name);
   const chip = (label: string, on: boolean, title: string, onclick: () => void) =>
-    h("button", { class: `mchip pchip${on ? " on" : ""}`, "aria-pressed": String(on), title, onclick }, label);
+    h("button", { class: `pchip${on ? " on" : ""}`, "aria-pressed": String(on), title, onclick }, label);
   fill(
     chips,
     ...(list.length
@@ -195,9 +202,10 @@ function renderChips(): void {
             ),
           ),
         ]
-      : [h("span", { class: "mchip" }, "Projekte werden gesucht …")]),
-    h("button", { class: "mchip pchip", title: "Projekte neu suchen", "aria-label": "Projekte neu suchen", onclick: rescanProjects }, "↻"),
+      : [h("span", { class: "pchip wait" }, "Projekte werden gesucht …")]),
+    h("button", { class: "pchip", title: "Projekte neu suchen", "aria-label": "Projekte neu suchen", onclick: rescanProjects }, "↻"),
   );
+  fadeChips();
 }
 
 async function rescanProjects(): Promise<void> {
@@ -212,9 +220,16 @@ function renderHead(): void {
   const waiting = live.filter((x) => x.r.status === "waiting");
   const running = live.length - waiting.length;
   const title = (list: typeof live) => list.map((x) => `${x.s.label}: ${x.r.project} · ${x.r.branch}`).join("\n");
+  // tracks the server stopped after a run ended without a word (a restart): „N unterbrochen“
+  const cut = visibleProjects().flatMap((p) =>
+    [...(state.queues.get(p.slug)?.entries() ?? [])].flatMap(([server, q]) =>
+      (q.tracks ?? []).filter((t) => t.halt?.reason.startsWith("Unterbrochen")).map((t) => `${serverLabel(server)}: ${p.name} · Spur ${t.id}`),
+    ),
+  );
   reconcile(pills, [
     running ? h("span", { class: "mchip st-running", title: title(live.filter((x) => x.r.status !== "waiting")) }, `${running} ${running === 1 ? "läuft" : "laufen"}`) : null,
     waiting.length ? h("span", { class: "mchip st-waiting", title: title(waiting) }, h("span", { class: "chip-long" }, `${waiting.length} wartet auf dich`), h("span", { class: "chip-short" }, `${waiting.length} wartet`)) : null,
+    cut.length ? h("span", { class: "mchip st-interrupted", title: cut.join("\n") }, `${cut.length} unterbrochen`) : null,
   ].filter((x): x is HTMLElement => !!x));
   // the drift counter: actionable drift items of the visible projects' tickets
   let drift = 0;
@@ -248,7 +263,7 @@ function show(view: View): void {
   runsHost.hidden = view !== "runs";
   versionsHost.hidden = view !== "versions";
   // the Versionen matrix spans all projects: no project chips or Wächter there (design v36)
-  for (const el of [chips, guardEl]) el.hidden = view === "versions";
+  for (const el of [chipRow, guardEl]) el.hidden = view === "versions";
   if (view === "versions" || view === "runs") closeSidebar();
   hooks.render();
   tick(true);
