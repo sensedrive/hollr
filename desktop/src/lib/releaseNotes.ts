@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 142,
+    version: "0.75.2",
+    date: "10.12.2026",
+    items: [
+      { icon: "🔢", text: "Der Sandcastle-Laufplan hat eine Versionsnummer: Ein Board mit veraltetem Stand kann keine schon fertige Story mehr zurück in eine Spur schreiben, die dann ein zweites Mal läuft. Stattdessen lädt es neu und sagt „Der Laufplan … hat sich gerade geändert – bitte noch einmal.“ Braucht Hollr 0.75.2 auf dem Rechner." },
+    ],
+  },
+  {
     build: 141,
     version: "0.75.1",
     date: "10.12.2026",
