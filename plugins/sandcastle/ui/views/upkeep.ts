@@ -33,6 +33,7 @@ import {
   type UpkeepMachine,
   type UpkeepProject,
 } from "../upkeep";
+import { layer, logModal } from "./modal";
 
 /** what versions.ts lends: the lul-workr update of a machine and its tool state */
 export interface Lender {
@@ -446,25 +447,6 @@ function strip(lead: string, parts: string[], button: string | null, tone: strin
 let sheetEl: HTMLElement | null = null;
 let chosen = new Set<string>();
 let chosenPlan: PlanStep[] = [];
-
-/** An overlay that closes on a click beside its content and on Escape. */
-function layer(cls: string, onClose?: () => void): { el: HTMLElement; close: () => void } {
-  const close = () => {
-    el.remove();
-    document.removeEventListener("keydown", onKey);
-    onClose?.();
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") close();
-  };
-  const el = h("div", {
-    class: `overlay ${cls}`.trim(),
-    onclick: (e: Event) => e.target === el && close(),
-  });
-  document.addEventListener("keydown", onKey);
-  document.body.append(el);
-  return { el, close };
-}
 
 export function openSheet(): void {
   if (!run) {
@@ -897,45 +879,6 @@ const FAILED: Record<JobKind, string> = {
   image: "Image fehlgeschlagen",
 };
 
-function logModal(title: string, log: string, retryStep: PlanStep | undefined): void {
-  const { el: overlay, close } = layer("");
-  overlay.append(
-    h(
-      "div",
-      { class: "modal vm-log-modal", role: "dialog", "aria-modal": "true", "aria-label": title },
-      h(
-        "header",
-        { class: "vm-sheet-head" },
-        h("b", {}, title),
-        h(
-          "button",
-          { class: "btn ghost vm-x", "aria-label": "Schließen", onclick: () => close() },
-          icon(ICON.x, "vm-ic"),
-        ),
-      ),
-      h("pre", { class: "vm-step-log" }, log.trim() || "(kein Log)"),
-      retryStep
-        ? h(
-            "div",
-            { class: "btn-row end" },
-            h(
-              "button",
-              {
-                class: "btn small",
-                onclick: () => {
-                  close();
-                  startOne(retryStep);
-                },
-              },
-              icon(ICON.refresh, "vm-ic"),
-              "Erneut versuchen",
-            ),
-          )
-        : null,
-    ),
-  );
-}
-
 function findingsModal(name: string, path: string, problems: string[]): void {
   const { el: overlay, close } = layer("");
   overlay.append(
@@ -1101,7 +1044,7 @@ export function stepCell(
             "data-state": "fail",
             title: "Ausgabe zeigen",
             onclick: () =>
-              logModal(`${name}: ${FAILED[step.job]} (Exit ${step.exit})`, step.log, plan),
+              logModal(`${name}: ${FAILED[step.job]} (Exit ${step.exit})`, step.log, plan ? () => startOne(plan) : undefined),
           },
           icon(ICON.x, "vm-ic"),
           FAILED[step.job],

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyPatch,
+  cleanupNote,
+  cleanupRequest,
   dropIndex,
   fileSegments,
   freeSlot,
@@ -18,12 +20,13 @@ import {
   plannedIssues,
   readyLists,
   removeStory,
+  settleCleanups,
   storyPlaces,
   trackName,
   tracksPatch,
   unlink,
 } from "./plan";
-import type { Issue, JiraTicket, QueueState, Run, Server, Status, Track } from "./types";
+import type { CleanupStep, CleanupStepId, Issue, JiraTicket, QueueState, Run, Server, Status, Track, TrackCleanup } from "./types";
 
 const server = (id: string, online = true): Server => ({ id, label: id, self: id === "workr", online });
 const issue = (n: number, state: "open" | "closed" = "open", parent: number | null = null): Pick<Issue, "number" | "state" | "title" | "parent" | "jira"> => ({
@@ -353,5 +356,82 @@ describe("machine blocks (every project at once)", () => {
       ["2", []],
       ["3", [[451]]],
     ]);
+  });
+});
+
+describe("Aufräumen", () => {
+  const ended = (endReason: string, cleanup: TrackCleanup | null = null) => ({ slug: "o/r", id: "1", lock: { id: "l", endedAt: "2026-12-10T10:00:00Z", endReason }, cleanup });
+  const job = (phase: TrackCleanup["phase"], step: number, extra: Partial<TrackCleanup> = {}): TrackCleanup => ({
+    phase,
+    step,
+    of: 5,
+    label: "Pull Request #412 schließen …",
+    error: null,
+    log: null,
+    at: "2026-12-10T10:05:00Z",
+    ...extra,
+  });
+  const machineWith = (entry: NonNullable<Status["tracks"]>[number], t: Track) =>
+    planMachines(input({ statuses: new Map([["workr", { ...statusOf([]), tracks: [entry] }]]), queues: new Map([["workr", q([t])]]) }))[0]?.tracks[0];
+
+  test("offered on a halted track and on one paused after a run that did not finish", () => {
+    expect(machineWith(ended("unterbrochen"), track("1", [[451]], { halt: { reason: "Unterbrochen – offen: #451", at: "x" } }))?.cleanable).toBe(true);
+    expect(machineWith(ended("gestoppt"), track("1", [[451]], { auto: false }))?.cleanable).toBe(true);
+    // a finished run left nothing to clean up behind a paused track
+    expect(machineWith(ended("fertig"), track("1", [[451]], { auto: false }))?.cleanable).toBe(false);
+  });
+
+  test("not offered by an older hollr, without an ended lock, or while a job runs (the lane shows the job)", () => {
+    const halted = track("1", [[451]], { halt: { reason: "abgebrochen", at: "x" } });
+    // an older hollr's entry has no `cleanup` at all
+    expect(machineWith({ slug: "o/r", id: "1", lock: { endedAt: "2026-12-10T10:00:00Z", endReason: "abgebrochen" } }, halted)?.cleanable).toBe(false);
+    expect(machineWith({ slug: "o/r", id: "1", lock: null, cleanup: null }, halted)?.cleanable).toBe(false);
+    const busy = machineWith(ended("abgebrochen", job("running", 2)), halted);
+    expect([busy?.cleanable, busy?.cleanup?.phase]).toEqual([false, "running"]);
+  });
+
+  test("the confirm sends the ticked steps; a step with a loss only when „Trotzdem verwerfen“ is ticked, then forced", () => {
+    const steps: CleanupStep[] = [
+      { id: "session", title: "Lauf-Sitzung schließen", detail: "", loss: null },
+      { id: "pr", title: "Pull Request schließen", detail: "", loss: "#412 ist kein Entwurf mehr – wird ohne Merge geschlossen." },
+      { id: "worktree", title: "Arbeitsordner und Branch entfernen", detail: "", loss: "2 Dateien geändert – geht verloren." },
+      { id: "story", title: "Story zurück nach „Bereit“", detail: "", loss: null },
+    ];
+    const all = new Set<CleanupStepId>(["session", "pr", "worktree", "story"]);
+    expect(cleanupRequest(steps, all, new Set())).toEqual({ steps: ["session", "story"], force: [] });
+    expect(cleanupRequest(steps, all, new Set(["worktree"]))).toEqual({ steps: ["session", "worktree", "story"], force: ["worktree"] });
+    // an unticked step stays out even when its loss is accepted
+    expect(cleanupRequest(steps, new Set(["story"]), new Set(["pr"]))).toEqual({ steps: ["story"], force: [] });
+    expect(cleanupRequest(steps, new Set(), new Set()).steps).toEqual([]);
+  });
+
+  test("the lane says what the job does: queued and running count the steps done, a failure keeps its error", () => {
+    expect(cleanupNote(job("running", 3))).toEqual({ tone: "working", state: "räumt auf", head: "Räumt auf · 3 von 5", text: "Pull Request #412 schließen …", done: 2, of: 5 });
+    expect(cleanupNote(job("queued", 1, { label: "" }))).toMatchObject({ state: "räumt auf", head: "Räumt auf · 1 von 5", text: "wartet auf den Start …", done: 0 });
+    expect(cleanupNote(job("failed", 2, { error: "Testserver abbauen: yarn workr:destroy endete mit 1" }))).toEqual({
+      tone: "failed",
+      state: "Fehler",
+      head: "Aufräumen hängt bei 2 von 5",
+      text: "Testserver abbauen: yarn workr:destroy endete mit 1",
+      done: 1,
+      of: 5,
+    });
+  });
+
+  test("a job that was running and is gone finished; a failed one that is gone was dismissed", () => {
+    const st = (cleanup: TrackCleanup | null) => ({ ...statusOf([]), tracks: [ended("abgebrochen", cleanup)] });
+    expect(settleCleanups(st(job("running", 4)), st(null), 0, new Map()).finished).toEqual(["o/r#1"]);
+    expect(settleCleanups(st(job("running", 4)), st(job("running", 5)), 0, new Map()).finished).toEqual([]);
+    expect(settleCleanups(st(job("failed", 2)), st(null), 0, new Map()).finished).toEqual([]);
+  });
+
+  test("a job this board queued: a status asked before shows it queued, one asked after answers for it", () => {
+    const queued = new Map([["o/r#1", { job: job("queued", 1), at: 100 }]]);
+    const before = settleCleanups(undefined, { ...statusOf([]), tracks: [ended("abgebrochen")] }, 50, queued);
+    expect([before.finished, before.settled, before.status.tracks?.[0]?.cleanup?.phase]).toEqual([[], [], "queued"]);
+    // done before any status saw it
+    expect(settleCleanups(undefined, { ...statusOf([]), tracks: [ended("abgebrochen")] }, 150, queued)).toMatchObject({ finished: ["o/r#1"], settled: ["o/r#1"] });
+    // seen running: the next statuses take over
+    expect(settleCleanups(undefined, { ...statusOf([]), tracks: [ended("abgebrochen", job("running", 1))] }, 150, queued)).toMatchObject({ finished: [], settled: ["o/r#1"] });
   });
 });

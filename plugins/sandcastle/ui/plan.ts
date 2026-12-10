@@ -9,7 +9,24 @@
  */
 import { ticketPhase } from "./dock";
 import { openChildren } from "./tickets";
-import type { Issue, JiraTicket, Phase, QueuePatch, QueueState, Run, Server, Status, StoredRunConfig, TicketFlags, Track, TrackPatch } from "./types";
+import type {
+  CleanupStep,
+  CleanupStepId,
+  Issue,
+  JiraTicket,
+  Phase,
+  QueuePatch,
+  QueueState,
+  Run,
+  Server,
+  Status,
+  StatusTrack,
+  StoredRunConfig,
+  TicketFlags,
+  Track,
+  TrackCleanup,
+  TrackPatch,
+} from "./types";
 
 export type TrackState = "running" | "waiting" | "free" | "paused" | "halted" | "offline" | "setup" | "old";
 
@@ -53,6 +70,10 @@ export interface PlanTrack {
   stored: boolean;
   /** stories of the track's newest ended run: „Angehalten nach TENDR-412“ */
   after: string[];
+  /** the cleanup job of its ended run („Aufräumen“, a server background job); null: none */
+  cleanup: TrackCleanup | null;
+  /** „Aufräumen“ is offered (`offersCleanup`) */
+  cleanable: boolean;
 }
 
 export interface PlanMachine {
@@ -138,8 +159,9 @@ export function planMachines(input: PlanInput): PlanMachine[] {
     // runs without a track (hand-started, older hollr) show on the first track
     const runOf = (trackId: string, first: boolean) => live.find((r) => r.track?.id === trackId) ?? (first ? live.find((r) => !r.track) : undefined) ?? null;
     // an ended run's lock stays (the server records why it ended): only an open one keeps the track busy
+    const entryOf = (trackId: string) => status?.tracks?.find((t) => t.slug === input.slug && t.id === trackId);
     const lockOf = (trackId: string) => {
-      const lock = status?.tracks?.find((t) => t.slug === input.slug && t.id === trackId)?.lock ?? null;
+      const lock = entryOf(trackId)?.lock ?? null;
       return lock && !lock.endedAt ? lock : null;
     };
 
@@ -218,6 +240,8 @@ export function planMachines(input: PlanInput): PlanMachine[] {
         segments,
         stored: isStored,
         after: ended ? [...new Set(ended.issues.map((i) => keyOf(i.n)))] : [],
+        cleanup: entryOf(t.id)?.cleanup ?? null,
+        cleanable: offersCleanup(state, entryOf(t.id)),
       };
     });
     out.push({ server, queue: q, config: q?.config ?? null, old, state: !server.online ? "offline" : checkout ? "ok" : "setup", tracks });
@@ -610,4 +634,93 @@ export function trackLabel(t: Pick<PlanTrack, "state" | "auto">): string {
     case "old":
       return "hollr veraltet";
   }
+}
+
+// ---- Aufräumen (gate `track-cleanup*`)
+
+/**
+ * „Aufräumen“ is offered on a track whose run ended and left things behind: halted, or paused after a run that did
+ * not finish („gestoppt“, „unterbrochen“ …) – with its lock in the machine's status, on a hollr that knows the op
+ * (its status entries carry `cleanup`), and no job yet.
+ */
+export function offersCleanup(state: TrackState, entry: StatusTrack | undefined): boolean {
+  if (!entry || !("cleanup" in entry) || entry.cleanup || !entry.lock?.endedAt) return false;
+  return state === "halted" || (state === "paused" && entry.lock.endReason !== "fertig");
+}
+
+/** What the confirm sends: the ticked steps – one with a loss only with „Trotzdem verwerfen“ – and those forced. */
+export function cleanupRequest(
+  steps: readonly CleanupStep[],
+  chosen: ReadonlySet<CleanupStepId>,
+  forced: ReadonlySet<CleanupStepId>,
+): { steps: CleanupStepId[]; force: CleanupStepId[] } {
+  const go = steps.filter((s) => chosen.has(s.id) && (!s.loss || forced.has(s.id)));
+  return { steps: go.map((s) => s.id), force: go.filter((s) => s.loss).map((s) => s.id) };
+}
+
+export interface CleanupNote {
+  tone: "working" | "failed";
+  /** the lane's state word */
+  state: string;
+  head: string;
+  text: string;
+  /** bar segments filled (steps done), of `of` */
+  done: number;
+  of: number;
+}
+
+/** A track's cleanup job as its lane shows it (Recto `sandcastle-alle-2` „Lauf aufräumen · Zustände“). */
+export function cleanupNote(c: TrackCleanup): CleanupNote {
+  const failed = c.phase === "failed";
+  const of = Math.max(1, c.of);
+  const step = Math.min(of, Math.max(1, c.step));
+  return {
+    tone: failed ? "failed" : "working",
+    state: failed ? "Fehler" : "räumt auf",
+    head: failed ? `Aufräumen hängt bei ${step} von ${of}` : `Räumt auf · ${step} von ${of}`,
+    text: failed ? c.error || c.label : c.label || "wartet auf den Start …",
+    done: step - 1,
+    of,
+  };
+}
+
+/** `<slug>#<track>`: a cleanup job within one machine's status */
+export const cleanupKey = (slug: string, track: string) => `${slug}#${track}`;
+
+/**
+ * A machine's new status against its last one and the jobs this board queued there (`queued`: key → the job's
+ * answer and when it was queued). `asked`: when the new status was asked for – one asked before a job was queued
+ * does not know it yet, so the job is shown as queued and not counted as done. `finished`: jobs that were queued or
+ * running and are gone (done); `settled`: queued keys the new status answers for (shown or done).
+ */
+export function settleCleanups(
+  prev: Status | undefined,
+  next: Status,
+  asked: number,
+  queued: ReadonlyMap<string, { job: TrackCleanup; at: number }>,
+): { status: Status; finished: string[]; settled: string[] } {
+  const jobs = new Set((next.tracks ?? []).filter((t) => t.cleanup).map((t) => cleanupKey(t.slug, t.id)));
+  const candidates = new Set((prev?.tracks ?? []).filter((t) => t.cleanup && t.cleanup.phase !== "failed").map((t) => cleanupKey(t.slug, t.id)));
+  const settled: string[] = [];
+  const early = new Map<string, TrackCleanup>();
+  for (const [key, q] of queued) {
+    if (q.at > asked) early.set(key, q.job);
+    else {
+      settled.push(key);
+      candidates.add(key);
+    }
+  }
+  const finished = [...candidates].filter((key) => !jobs.has(key) && !early.has(key));
+  if (!early.size) return { status: next, finished, settled };
+  const tracks = [...(next.tracks ?? [])];
+  for (const [key, job] of early) {
+    if (jobs.has(key)) continue;
+    const at = key.lastIndexOf("#");
+    const slug = key.slice(0, at);
+    const id = key.slice(at + 1);
+    const i = tracks.findIndex((t) => t.slug === slug && t.id === id);
+    if (i < 0) tracks.push({ slug, id, lock: null, cleanup: job });
+    else tracks[i] = { ...tracks[i], slug, id, lock: tracks[i]?.lock ?? null, cleanup: job };
+  }
+  return { status: { ...next, tracks }, finished, settled };
 }

@@ -9,6 +9,7 @@ import { api, sc } from "./api";
 import { projectView } from "./derive";
 import {
   applyPatch,
+  cleanupKey,
   dropIndex,
   findStory,
   flagsPatch,
@@ -22,6 +23,7 @@ import {
   type PlanSegment,
   type PlanTrack,
   removeStory,
+  settleCleanups,
   type TrackChange,
   tracksPatch,
   unlink,
@@ -29,7 +31,20 @@ import {
 import { runConfigOn, sessionFields } from "./startmodels";
 import { errorText, hooks, pickKey, projectOn, projects, queueOf, serverLabel, setQueue, state, toast } from "./state";
 import { openChildren } from "./tickets";
-import type { AdvanceResult, Column, Issue, JiraTicket, QueueState, RunConfig, RunConfigPatch, StartOverride, TicketFlags } from "./types";
+import type {
+  AdvanceResult,
+  CleanupStepId,
+  Column,
+  Issue,
+  JiraTicket,
+  QueueState,
+  RunConfig,
+  RunConfigPatch,
+  StartOverride,
+  Status,
+  TicketFlags,
+  TrackCleanup,
+} from "./types";
 
 interface Snapshot {
   issues: Issue[] | undefined;
@@ -501,4 +516,93 @@ export async function stopTrack(slug: string, server: string, track: string): Pr
  */
 export function saveConfig(slug: string, server: string, config: RunConfigPatch | null): Promise<boolean> {
   return planWrite(slug, [{ server, patch: { config } }]);
+}
+
+// ---- „Aufräumen“: what an ended track run left behind, removed by a server background job
+
+/** server → `cleanupKey` → a job this board queued there and when, until a status asked after it answers for it */
+const queuedCleanups = new Map<string, Map<string, { job: TrackCleanup; at: number }>>();
+/** `<server>\u0001<cleanupKey>` → the stories a job of this board takes back to „Bereit“ (empty: they stay) */
+const cleanupStories = new Map<string, string[]>();
+
+function rememberCleanup(server: string, slug: string, track: string, job: TrackCleanup): void {
+  const mine = queuedCleanups.get(server) ?? new Map();
+  mine.set(cleanupKey(slug, track), { job, at: Date.now() });
+  queuedCleanups.set(server, mine);
+}
+
+/**
+ * The confirm's choice, queued on the machine (the confirm has closed already – errors come as a toast). With the
+ * story step its issues lose the queue label the way „Aus dem Plan nehmen“ does; the job itself takes them off the
+ * track.
+ */
+export async function cleanUpTrack(slug: string, server: string, track: string, steps: CleanupStepId[], force: CleanupStepId[]): Promise<void> {
+  const t = find(slug, server, track)?.track;
+  // the story step takes the lock's issues (its `order`; else the first segment's) off the track: their stories
+  const order = state.statuses.get(server)?.tracks?.find((x) => x.slug === slug && x.id === track)?.lock?.order;
+  const ran = Array.isArray(order) ? (order as number[]) : (t?.segments[0]?.stories.flatMap((s) => s.ns) ?? []);
+  const stories = t && steps.includes("story") ? t.segments.flatMap((s) => s.stories).filter((s) => s.ns.some((n) => ran.includes(n))) : [];
+  try {
+    const { cleanup } = await sc.trackCleanup(server, slug, track, steps, force);
+    rememberCleanup(server, slug, track, cleanup);
+    cleanupStories.set(`${server}\u0001${cleanupKey(slug, track)}`, stories.map((s) => s.key));
+  } catch (err) {
+    toast(`${serverLabel(server)}: ${errorText(err)}`);
+    return;
+  }
+  // the lane shows the job before the next status says so
+  const st = state.statuses.get(server);
+  const queued = queuedCleanups.get(server);
+  if (st && queued) state.statuses.set(server, settleCleanups(st, st, -1, queued).status);
+  hooks.render();
+  const v = projectView(slug);
+  const issues = stories.flatMap((s) => s.ns.filter((n) => ran.includes(n)).map((n) => v.issues.get(n))).filter((i): i is Issue => !!i);
+  if (issues.length) await planWrite(slug, [], [], issues);
+  await hooks.reloadStatus();
+}
+
+/** „Nochmal“: the failed job again from its failed step. */
+export async function retryCleanup(slug: string, server: string, track: string): Promise<void> {
+  try {
+    const { cleanup } = await sc.trackCleanupRetry(server, slug, track);
+    if (cleanup) rememberCleanup(server, slug, track, cleanup);
+  } catch (err) {
+    toast(`${serverLabel(server)}: ${errorText(err)}`);
+  }
+  await hooks.reloadStatus();
+}
+
+/** „Verwerfen“: the failed job is dropped; what it removed so far stays removed. */
+export async function dismissCleanup(slug: string, server: string, track: string): Promise<void> {
+  try {
+    await sc.trackCleanupDismiss(server, slug, track);
+    cleanupStories.delete(`${server}\u0001${cleanupKey(slug, track)}`);
+    const entry = state.statuses.get(server)?.tracks?.find((x) => x.slug === slug && x.id === track);
+    if (entry) entry.cleanup = null;
+    hooks.render();
+  } catch (err) {
+    toast(`${serverLabel(server)}: ${errorText(err)}`);
+  }
+  await hooks.reloadStatus();
+}
+
+/**
+ * A machine's status as it answered (`asked`: when it was asked for), with the jobs this board queued after that;
+ * a job that is gone after it ran says so in a toast and its project's tracks are read again.
+ */
+export function statusAnswered(server: string, asked: number, next: Status): Status {
+  const queued = queuedCleanups.get(server) ?? new Map();
+  const { status, finished, settled } = settleCleanups(state.statuses.get(server), next, asked, queued);
+  for (const key of settled) queued.delete(key);
+  for (const key of finished) {
+    const slug = key.slice(0, key.lastIndexOf("#"));
+    const track = key.slice(key.lastIndexOf("#") + 1);
+    const index = projectView(slug).plan.find((m) => m.server.id === server)?.tracks.find((t) => t.id === track)?.index ?? track;
+    const stories = cleanupStories.get(`${server}\u0001${key}`) ?? [];
+    cleanupStories.delete(`${server}\u0001${key}`);
+    const back = stories.length ? ` – ${stories.join(", ")} ${stories.length === 1 ? "steht" : "stehen"} wieder in „Bereit“.` : ".";
+    toast(`${projectOf(slug)?.name ?? slug} · Spur ${index} aufgeräumt${back}`, "info");
+    hooks.reloadQueues(slug);
+  }
+  return status;
 }
