@@ -103,7 +103,7 @@ issue board for lul-workr projects with a Sandcastle queue and run view (`hollr 
 **MCP server.** `hollr mcp [--read-only]` offers Hollr to Claude Code, omp, Cursor and other agents over stdio – locally or as
 `ssh user@host hollr mcp`; `hollr mcp config` prints ready-made entries. Every tool runs `hollr gate` commands – the device
 list that `list_machines`, `link_machine` and `machine` read and change included –, so checks, log
-and errors are the apps'. 113 tools; `--read-only` registers only the 53 reading ones. `hollr_status` answers in one call
+and errors are the apps'. 114 tools; `--read-only` registers only the 54 reading ones. `hollr_status` answers in one call
 what is going on on the machine: sessions, Sandcastle runs and grills, background jobs, usage limits. What a person can see or
 do in the apps has a tool. App-only stays the apps' transport – terminal, live-feed and voice streams, pairing and device
 sync, push tokens, app diagnostics – and what is a view on the device itself. No tool takes or returns an access Hollr stores:
@@ -138,7 +138,7 @@ alt (Version …)“.
 | Git & files | `git_status`, `git_diff`, `git_log`, `git_show`, `git_commit_diff`, `git_branches`, `git_graph`, `git_stage`, `git_unstage`, `git_discard`, `git_commit`, `git_push`, `git_open_pr`, `list_files`, `find_files`, `read_file` |
 | Server | `hollr_status`, `server_info`, `usage_limits`, `usage_history`, `get_settings`, `set_settings`, `list_ports`, `tool_versions`, `update_tool`, `restart_watcher`, `push_test`, `list_jobs`, `read_job`, `retry_job`, `dismiss_job` |
 | Plugins & accesses | `list_plugins`, `plugin_updates`, `update_plugin`, `plugin_api`, `integrations_status`, `github_setup_git` |
-| Sandcastle | `sandcastle_projects`, `sandcastle_status`, `sandcastle_log`, `sandcastle_queue`, `sandcastle_queue_add`, `sandcastle_queue_remove`, `sandcastle_queue_set`, `sandcastle_preview`, `sandcastle_start`, `sandcastle_advance`, `sandcastle_stop_track`, `sandcastle_stop`, `sandcastle_release` |
+| Sandcastle | `sandcastle_projects`, `sandcastle_status`, `sandcastle_log`, `sandcastle_queue`, `sandcastle_queues`, `sandcastle_queue_add`, `sandcastle_queue_remove`, `sandcastle_queue_set`, `sandcastle_preview`, `sandcastle_start`, `sandcastle_advance`, `sandcastle_stop_track`, `sandcastle_stop`, `sandcastle_release` |
 | Grills & JIRA | `grill_status`, `grill_start`, `jira_ticket_create` |
 | Sandcastle setup & upkeep | `setup_check`, `setup_clone`, `setup_files`, `setup_files_read`, `setup_files_write`, `setup_install`, `branch_checkouts`, `branch_checkout`, `upkeep_state`, `upkeep_preview`, `upkeep_migrate`, `upkeep_pull`, `upkeep_image` |
 | Cleanup | `cleanup_scan`, `build_dirs_check`, `worktree_check`, `remove_worktree`, `prune_worktrees`, `remove_build_dirs`, `remove_docker`, `clean_cache`, `run_mole`, `end_process`, `git_cleanup`, `read_stash` |
