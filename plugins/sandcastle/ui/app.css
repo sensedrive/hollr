@@ -1438,7 +1438,10 @@ button.vm-pill-link:hover { text-decoration: underline; }
 .sc-interrupted .sc-run-head { color: var(--yellow); }
 .sc-interrupted .sc-run-foot { font-size: 11px; }
 /* a story hangs under the pointer: other projects' tracks fade, what takes it lights up, what is under it more */
-.sc-dragging :is(.sc-tcard, .sc-tchip, .sc-trow).sc-faded { opacity: .4; }
+.sc-dragging :is(.sc-tcard, .sc-tchip).sc-faded { opacity: .4; }
+/* the phone's selected track while a story hangs */
+.sc-dragging .sc-lane.phone.sc-faded { opacity: .4; }
+.sc-dragging .sc-lane.phone.sc-takes { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .sc-dragging :is(.sc-tcard, .sc-tchip, .sc-free-chip).sc-takes { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .sc-dragging .sc-trow.sc-takes .sc-tdrop, .sc-dragging .sc-tchip.sc-takes .sc-tchip-text { color: var(--accent); }
 .sc-dragging .sc-trow.sc-takes .sc-tdrop { border-color: var(--accent); }
@@ -1447,6 +1450,8 @@ button.vm-pill-link:hover { text-decoration: underline; }
 .sc-trow.drop-target > td:not(.sc-tmachine), .sc-tmachine.drop-target { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .sc-trow.drop-target .sc-tdrop { border-style: solid; background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .sc-tmachine.drop-target { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* a faded row keeps its machine cell: that one takes every project's story */
+.sc-dragging .sc-trow.sc-faded > td:not(.sc-tmachine) { opacity: .4; }
 /* Bereit by project: heading with tag and count (folds), the first stories, „+ N weitere“ */
 .sc-rgroup { display: flex; flex-direction: column; gap: 6px; }
 .sc-rgroup-head { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 6px; width: 100%; padding: 2px; color: var(--muted); }

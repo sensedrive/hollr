@@ -989,6 +989,7 @@ function trackChip(d: ProjectView, bt: BlockTrack, addable: boolean): HTMLElemen
     "div",
     {
       class: "sc-tchip",
+      role: "group",
       "aria-label": `${t.server.label} · ${bt.project} · Spur ${t.index}`,
       "data-column": colKey("chip", d.slug, refOf(t)),
       "data-slug": d.slug,
@@ -1048,7 +1049,7 @@ function freeChipBody(b: MachineBlock, slots: readonly FreeSlot[], dragged = fal
 function freeChip(b: MachineBlock): HTMLElement {
   return h(
     "div",
-    { class: "sc-free-chip", "data-column": freeKey("free", b.server.id), "data-free": b.server.id, "data-state": b.state, "aria-label": `${b.server.label}: Story hierher ziehen` },
+    { class: "sc-free-chip", role: "group", "data-column": freeKey("free", b.server.id), "data-free": b.server.id, "data-state": b.state, "aria-label": `${b.server.label}: Story hierher ziehen` },
     freeChipBody(b, b.free),
   );
 }
