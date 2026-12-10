@@ -15,7 +15,7 @@ import { isStarting } from "../grillqueue";
 import { ICON } from "../icons";
 import { isBusy, since } from "../model";
 import { compileTerms } from "../query";
-import { type StoryPlace, storyPlaces } from "../plan";
+import { type StoryPlace, storyPlaces, trackName } from "../plan";
 import { hooks, prefGet, prefSet, serverLabel, state, visibleProjects } from "../state";
 import { buildLine, compileTickets, dropStatus, memberPhase, statusText, UNIFIED, type UnifiedColumn, UNIFIED_NAMES, unifiedColumn } from "../tickets";
 import type { JiraBoardData, JiraStatus, JiraTicket, Phase, Project } from "../types";
@@ -246,8 +246,7 @@ function cardInfo(d: ProjectView, t: JiraTicket, places: Map<string, StoryPlace>
     ready ? "bereit" : "",
   ].filter(Boolean).join(" · ");
   const building = live.find((x) => x.tr.issue.phase === "building");
-  const track = place?.track;
-  const tracks = track ? (d.plan.find((m) => m.tracks.includes(track))?.tracks.length ?? 1) : 1;
+  const lane = place && d.plan.find((m) => m.tracks.includes(place.track));
   return {
     slug: d.slug,
     t,
@@ -258,7 +257,7 @@ function cardInfo(d: ProjectView, t: JiraTicket, places: Map<string, StoryPlace>
     foot,
     role: phase === "reviewing" ? { text: "🔍 Review", review: true } : building ? { text: `🔨 #${building.n}`, review: false } : undefined,
     grilled: g?.tone === "done",
-    place: place && !busy ? { pos: place.pos, text: `${place.started ? "läuft" : "eingeplant"} auf ${place.track.server.label}${tracks > 1 ? ` · Spur ${place.track.index}` : ""}`, started: place.started } : undefined,
+    place: place && !busy ? { pos: place.pos, text: `${place.started ? "läuft" : "eingeplant"} auf ${lane ? trackName(lane, place.track) : place.track.server.label}`, started: place.started } : undefined,
     busy,
   };
 }

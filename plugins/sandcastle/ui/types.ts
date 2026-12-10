@@ -256,6 +256,13 @@ export interface RunRecord {
   [k: string]: unknown;
 }
 
+/** A track's lock (server `TrackLock`): its run record with the segment it started. */
+export interface TrackLockRecord extends RunRecord {
+  track?: string;
+  /** the segment's issues; missing with an older hollr */
+  order?: number[];
+}
+
 export type GrillMode = "interactive" | "auto";
 export type GrillStatus = "running" | "waiting" | "idle" | "done" | "ended";
 
@@ -311,7 +318,7 @@ export interface Status {
 export interface StatusTrack {
   slug: string;
   id: string;
-  lock: RunRecord | null;
+  lock: TrackLockRecord | null;
   cleanup?: TrackCleanup | null;
 }
 
@@ -364,8 +371,8 @@ export interface Track {
 }
 
 /**
- * A machine's queue file of one repo. `order` is legacy (old boards, queue mode) – the UI never writes it; `config`
- * and `tracks` are missing with an older hollr.
+ * A machine's queue file of one repo. `order` is legacy (old boards, queue mode) – the UI writes it only to clear it
+ * once tracks hold it (`tracksWrite`); `config` and `tracks` are missing with an older hollr.
  */
 export interface QueueState {
   order: number[];
@@ -379,6 +386,8 @@ export interface QueueState {
 export interface QueuePatch {
   tickets?: Record<string, TicketFlags | null>;
   config?: RunConfigPatch | null;
+  /** only ever [] (`tracksWrite`): the legacy order, cleared so it does not come back as an implicit track */
+  order?: number[];
   tracks?: TrackPatch[];
 }
 

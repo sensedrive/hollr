@@ -5,6 +5,7 @@ import {
   cleanupRequest,
   dropIndex,
   fileSegments,
+  findStory,
   freeSlot,
   insertStory,
   interruptedOpen,
@@ -27,8 +28,10 @@ import {
   settleCleanups,
   storyPlaces,
   tableRows,
+  takesStories,
   trackName,
   tracksPatch,
+  tracksWrite,
   unlink,
 } from "./plan";
 import type { CleanupStep, CleanupStepId, Issue, JiraTicket, QueueState, Run, Server, Status, Track, TrackCleanup } from "./types";
@@ -486,4 +489,94 @@ describe("Aufräumen", () => {
     // seen running: the next statuses take over
     expect(settleCleanups(undefined, { ...statusOf([]), tracks: [ended("abgebrochen", job("running", 1))] }, 150, queued)).toMatchObject({ finished: [], settled: ["o/r#1"] });
   });
+});
+
+describe("a track's run before the machine lists it", () => {
+  // track 2's lock is open and names its segment; the server lists one run per folder, so its run is not there yet
+  const lockOf = (lock: Record<string, unknown>) => ({ ...statusOf([]), tracks: [{ slug: "o/r", id: "2", lock: { project: "tendr", track: "2", ...lock } }] });
+  const planWith = (lock: Record<string, unknown>) =>
+    planMachines(input({ statuses: new Map([["workr", lockOf(lock)]]), queues: new Map([["workr", q([track("1", [[431, 432]]), track("2", [[451], [461, 462]])])]]) }))[0] as PlanMachine;
+
+  test("the segment its lock names is started: it stays first, cannot be moved, taken out or started again", () => {
+    const m = planWith({ order: [451] });
+    const t = m.tracks[1];
+    expect([t?.state, t?.segments.map((s) => s.started)]).toEqual(["running", [true, false]]);
+    expect(findStory(t?.segments ?? [], "T-419")).toBeNull();
+    expect(moveBetween({ machine: m, track: "2" }, { machine: m, track: "1" }, "T-419", null)).toBeNull();
+    expect(removeStory(t?.segments ?? [], "T-419")).toEqual(t?.segments ?? []);
+    expect(dropIndex(t?.segments ?? [], "T-419")).toBe(1);
+    expect(storyPlaces([m]).get("T-419")).toMatchObject({ pos: 1, started: true });
+  });
+
+  test("a lock without an order (older hollr) or for other issues marks nothing", () => {
+    expect(planWith({}).tracks[1]?.segments.map((s) => s.started)).toEqual([false, false]);
+    expect(planWith({ order: [999] }).tracks[1]?.segments.map((s) => s.started)).toEqual([false, false]);
+  });
+});
+
+describe("tracks are named by their id, as the server and the Läufe view name them", () => {
+  const plan = (tracks: Track[]) => planMachines(input({ servers: [server("workr")], queues: new Map([["workr", q(tracks)]]) }))[0] as PlanMachine;
+
+  test("after Spur 1 went, Spur 2 stays „Spur 2“ – also as the machine's only track", () => {
+    const m = plan([track("2", [[451]]), track("3", [])]);
+    expect(m.tracks.map((t) => trackName(m, t))).toEqual(["workr · Spur 2", "workr · Spur 3"]);
+    const only = plan([track("2", [[451]])]);
+    expect(trackName(only, only.tracks[0] as PlanMachine["tracks"][number])).toBe("workr · Spur 2");
+    const first = plan([track("1", [[451]])]);
+    expect(trackName(first, first.tracks[0] as PlanMachine["tracks"][number])).toBe("workr");
+  });
+
+  test("with Spur 1 and 3 busy the drop chip's „Spur 4“ is the track the story lands on", () => {
+    const m = plan([track("1", [[431]]), track("3", [[451]])]);
+    const target = freeSlot(m, "o/r", "tendr").target;
+    expect(target).toEqual({ track: "4", exists: false });
+    const after = plan(tracksPatch(m, { "4": { segments: insertStory([], { key: "T-414", ns: [441] }, 0) } }, { add: "4" }).map((t) => track(t.id, t.segments)));
+    expect(trackName(after, after.tracks[2] as PlanMachine["tracks"][number])).toBe("workr · Spur 4");
+  });
+});
+
+describe("the legacy order", () => {
+  const planOf = (file: QueueState) => planMachines(input({ servers: [server("workr")], queues: new Map([["workr", file]]) }))[0] as PlanMachine;
+
+  test("the first tracks write clears it: the stored track „1“ holds it now", () => {
+    const m = planOf(q([], { order: [431, 441] }));
+    expect(tracksWrite(m, tracksPatch(m, {}))).toEqual({ tracks: [{ id: "1", segments: [[431], [441]], auto: false }], order: [] });
+  });
+
+  test("dropping the last stored track clears it: what was listed there does not come back as a track", () => {
+    const file = q([track("1", [])], { order: [451] });
+    const patch = tracksWrite(planOf(file), tracksPatch(planOf(file), {}, { drop: "1" }));
+    expect(patch).toEqual({ tracks: [], order: [] });
+    const after = planOf(applyPatch(file, patch));
+    expect(after.tracks.map((t) => [t.id, t.state, t.segments.length])).toEqual([["1", "free", 0]]);
+  });
+
+  test("any other write leaves it: a queue-mode list next to stored tracks stays", () => {
+    const m = planOf(q([track("1", []), track("2", [])], { order: [451] }));
+    expect(tracksWrite(m, tracksPatch(m, {}, { drop: "2" }))).toEqual({ tracks: [{ id: "1", segments: [], auto: true }] });
+  });
+});
+
+test("Story-Details find the story by key: moved, on its new track; done, on none", () => {
+  const file = q([track("1", [[431, 432], [441]]), track("2", [])]);
+  const m = planMachines(input({ servers: [server("workr")], queues: new Map([["workr", file]]) }))[0] as PlanMachine;
+  expect(storyPlaces([m]).get("T-414")).toMatchObject({ pos: 2, track: { id: "1" } });
+  const [w] = moveBetween({ machine: m, track: "1" }, { machine: m, track: "2" }, "T-414", null) ?? [];
+  const moved = planMachines(input({ servers: [server("workr")], queues: new Map([["workr", applyPatch(file, w?.patch ?? {})]]) }));
+  const p = storyPlaces(moved).get("T-414");
+  expect([p?.track.id, p?.pos, p?.seg.stories.map((x) => x.key)]).toEqual(["2", 1, ["T-414"]]);
+  const closed = new Map(issues);
+  closed.set(441, issue(441, "closed"));
+  expect(storyPlaces(planMachines(input({ servers: [server("workr")], issues: closed, queues: new Map([["workr", file]]) }))).get("T-414")).toBeUndefined();
+});
+
+test("a story goes only onto tracks of a machine that answers and knows tracks", () => {
+  const machines = planMachines(input());
+  expect(machines.map((m) => [m.server.id, takesStories(m)])).toEqual([
+    ["workr", true],
+    ["mac", true],
+    ["build", false],
+    ["new", false],
+  ]);
+  expect(takesStories(planMachines(input({ queues: new Map([["workr", { order: [], tickets: {} }]]) }))[0])).toBe(false);
 });

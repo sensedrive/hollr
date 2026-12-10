@@ -57,9 +57,8 @@ export interface PlanSegment {
 
 export interface PlanTrack {
   server: Server;
+  /** what the user reads as „Spur N“ – the server names tracks by it, so it stays when another track goes */
   id: string;
-  /** 1-based place among the machine's tracks („Spur 2“) */
-  index: number;
   state: TrackState;
   /** live run of this track */
   run: Run | null;
@@ -200,6 +199,7 @@ export function planMachines(input: PlanInput): PlanMachine[] {
       const segments: PlanSegment[] = [];
       const fileSegs = t.segments.map((raw) => ({ raw, ns: take(raw) }));
       const first = fileSegs[0];
+      const lock = lockOf(t.id);
       if (run && first && run.issues.some((i) => first.raw.includes(i.n))) {
         const rest = take(run.issues.map((i) => i.n).filter((n) => !first.raw.includes(n)));
         segments.push({ stories: storiesOf([...first.ns, ...rest]), source: "file", started: true, raw: first.raw });
@@ -207,10 +207,14 @@ export function planMachines(input: PlanInput): PlanMachine[] {
       } else if (run) {
         const ns = take(run.issues.map((i) => i.n));
         if (ns.length) segments.push({ stories: storiesOf(ns), source: "run", started: true });
+      } else if (lock && first && lock.order?.some((n) => first.raw.includes(n))) {
+        // an open lock without its run yet (the server lists one run per folder: a second track's run of the project
+        // shows only once its worktree does) – its segment is built already and must not move or start again
+        if (first.ns.length) segments.push({ stories: storiesOf(first.ns), source: "file", started: true, raw: first.raw });
+        fileSegs.shift();
       }
       for (const s of fileSegs) if (s.ns.length) segments.push({ stories: storiesOf(s.ns), source: "file", started: false, raw: s.raw });
       const waiting = segments.some((s) => !s.started);
-      const lock = lockOf(t.id);
       const state: TrackState = !server.online
         ? "offline"
         : !checkout
@@ -232,7 +236,6 @@ export function planMachines(input: PlanInput): PlanMachine[] {
       return {
         server,
         id: t.id,
-        index: index + 1,
         state,
         run,
         auto: t.auto,
@@ -414,6 +417,22 @@ export function tracksPatch(m: Pick<PlanMachine, "tracks">, changes: Record<stri
   return out;
 }
 
+/**
+ * `queue-set` of the machine's whole tracks list. The legacy `order` is cleared by the write that first stores tracks
+ * (they hold it now, as track „1“) and by the one that drops the last track – else it came back as an implicit track.
+ */
+export function tracksWrite(m: Pick<PlanMachine, "queue">, tracks: TrackPatch[]): QueuePatch {
+  return m.queue?.order.length && (!m.queue.tracks?.length || !tracks.length) ? { tracks, order: [] } : { tracks };
+}
+
+/** The patch with the track's autopilot off: what a board's own start writes first (`hollr watch` would start it). */
+export const autoOff = (p: QueuePatch, track: string): QueuePatch => (p.tracks ? { ...p, tracks: p.tracks.map((t) => (t.id === track ? { ...t, auto: false } : t)) } : p);
+
+/** The stored tracks with the track's autopilot on, the rest as stored (what the start changed stays). */
+export const autoOn = (q: Pick<QueueState, "tracks">, track: string): QueuePatch => ({
+  tracks: (q.tracks ?? []).map((t) => ({ id: t.id, segments: t.segments, auto: t.id === track || t.auto })),
+});
+
 // ---- every project at once: the Laufplan by machine
 
 /** One real track of a project on the machine. */
@@ -450,6 +469,10 @@ const BUSY: Readonly<Partial<Record<TrackState, true>>> = { running: true, waiti
 
 /** A track worth a column: stored, running, holding stories or halted (an implicit empty track „1“ is not). */
 const isRealTrack = (t: PlanTrack) => t.stored || !!t.run || t.segments.length > 0 || !!BUSY[t.state];
+
+/** A track of the machine takes a story (drop, „Auf andere Spur“): it answers and its hollr knows tracks – a write
+ *  to any other could only fail. */
+export const takesStories = (m: Pick<PlanMachine, "state" | "old"> | undefined): boolean => m?.state === "ok" && !m.old;
 
 /**
  * The „Frei“ slot of a project on a machine (`machine`: its PlanMachine there, undefined when the machine has none;
@@ -575,12 +598,12 @@ export function moveBetween(
   if (!source || !target || !hit) return null;
   if (source === target) {
     const segs = moveStory(source.segments, key, before);
-    return segs ? [{ server: from.machine.server.id, patch: { tracks: tracksPatch(from.machine, { [source.id]: { segments: segs } }) } }] : null;
+    return segs ? [{ server: from.machine.server.id, patch: tracksWrite(from.machine, tracksPatch(from.machine, { [source.id]: { segments: segs } })) }] : null;
   }
   const without = removeStory(source.segments, key);
   const withIt = insertStory(target.segments, hit.story, dropIndex(target.segments, before));
   if (sameMachine)
-    return [{ server: from.machine.server.id, patch: { tracks: tracksPatch(from.machine, { [source.id]: { segments: without }, [target.id]: { segments: withIt } }) } }];
+    return [{ server: from.machine.server.id, patch: tracksWrite(from.machine, tracksPatch(from.machine, { [source.id]: { segments: without }, [target.id]: { segments: withIt } })) }];
   const flags: Record<string, TicketFlags> = {};
   const cleared: Record<string, null> = {};
   for (const n of hit.story.ns) {
@@ -592,8 +615,8 @@ export function moveBetween(
   }
   const has = Object.keys(flags).length > 0;
   return [
-    { server: to.machine.server.id, patch: { tracks: tracksPatch(to.machine, { [target.id]: { segments: withIt } }), ...(has ? { tickets: flags } : {}) } },
-    { server: from.machine.server.id, patch: { tracks: tracksPatch(from.machine, { [source.id]: { segments: without } }), ...(has ? { tickets: cleared } : {}) } },
+    { server: to.machine.server.id, patch: { ...tracksWrite(to.machine, tracksPatch(to.machine, { [target.id]: { segments: withIt } })), ...(has ? { tickets: flags } : {}) } },
+    { server: from.machine.server.id, patch: { ...tracksWrite(from.machine, tracksPatch(from.machine, { [source.id]: { segments: without } })), ...(has ? { tickets: cleared } : {}) } },
   ];
 }
 
@@ -606,6 +629,7 @@ export function applyPatch(q: QueueState | null | undefined, p: QueuePatch): Que
     else delete tickets[k];
   }
   const out: QueueState = { ...base, tickets };
+  if (p.order) out.order = p.order;
   // stored as the gate stores it: a config without an agent is not pinned
   if (p.config !== undefined) out.config = p.config && { ...p.config, agent: p.config.agent ?? null };
   if (p.tracks) {
@@ -622,7 +646,7 @@ export function applyPatch(q: QueueState | null | undefined, p: QueuePatch): Que
  * „Liste umziehen“: every waiting segment of the source machine's tracks moves to the target as new tracks behind
  * its own (same order, flags along); the source keeps only what runs. Null when nothing waits.
  */
-export function planMove(source: PlanMachine, target: Pick<PlanMachine, "tracks">): { target: QueuePatch; source: QueuePatch; stories: number } | null {
+export function planMove(source: PlanMachine, target: Pick<PlanMachine, "tracks" | "queue">): { target: QueuePatch; source: QueuePatch; stories: number } | null {
   const moving = source.tracks.map((t) => t.segments.filter((s) => !s.started && s.source === "file")).filter((segs) => segs.length);
   if (!moving.length) return null;
   let next = Number(nextTrackId(target));
@@ -639,8 +663,8 @@ export function planMove(source: PlanMachine, target: Pick<PlanMachine, "tracks"
   const kept = Object.fromEntries(source.tracks.map((t) => [t.id, { segments: t.segments.filter((s) => s.started) }]));
   return {
     // the target's own tracks stay; an implicit empty one (nothing stored) gives way to the moved ones
-    target: { tracks: [...tracksPatch(target, {}).filter((t, i) => t.segments.length || target.tracks[i]?.stored), ...added], tickets: flags },
-    source: { tracks: tracksPatch(source, kept), tickets: cleared },
+    target: { ...tracksWrite(target, [...tracksPatch(target, {}).filter((t, i) => t.segments.length || target.tracks[i]?.stored), ...added]), tickets: flags },
+    source: { ...tracksWrite(source, tracksPatch(source, kept)), tickets: cleared },
     stories: moving.flat().reduce((sum, s) => sum + s.stories.length, 0),
   };
 }
@@ -649,6 +673,7 @@ export function planMove(source: PlanMachine, target: Pick<PlanMachine, "tracks"
 
 export interface StoryPlace {
   track: PlanTrack;
+  seg: PlanSegment;
   /** its number in the track (1 = first segment) */
   pos: number;
   /** the track's live run builds its segment */
@@ -659,15 +684,15 @@ export interface StoryPlace {
 export function storyPlaces(machines: readonly PlanMachine[]): Map<string, StoryPlace> {
   const out = new Map<string, StoryPlace>();
   for (const track of allTracks(machines))
-    track.segments.forEach((s, i) => {
-      for (const x of s.stories) if (!out.has(x.key) && !(s.started && x.phase === "merged")) out.set(x.key, { track, pos: i + 1, started: s.started });
+    track.segments.forEach((seg, i) => {
+      for (const x of seg.stories) if (!out.has(x.key) && !(seg.started && x.phase === "merged")) out.set(x.key, { track, seg, pos: i + 1, started: seg.started });
     });
   return out;
 }
 
-/** „workr“, or „workr · Spur 2“ when the machine has more than one track. */
-export function trackName(m: Pick<PlanMachine, "tracks">, t: Pick<PlanTrack, "server" | "index">): string {
-  return m.tracks.length > 1 ? `${t.server.label} · Spur ${t.index}` : t.server.label;
+/** „workr“, or „workr · Spur 2“ when the machine has more than one track or its only one is not „Spur 1“. */
+export function trackName(m: Pick<PlanMachine, "tracks">, t: Pick<PlanTrack, "server" | "id">): string {
+  return m.tracks.length > 1 || t.id !== "1" ? `${t.server.label} · Spur ${t.id}` : t.server.label;
 }
 
 /** The state word in the track's head. */
