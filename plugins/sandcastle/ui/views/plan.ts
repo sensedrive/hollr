@@ -1,17 +1,21 @@
 /**
- * The Laufplan (Recto `sandcastle-neu*`, contract v2 „Spuren“): „Bereit“ on the left, then one column per run track,
- * grouped by machine; each column a numbered spine of segments (running / waiting card, queued stories, linked
- * groups „Zusammen · ein PR“) with the track's state, note and one action. Stories are dragged from „Bereit“ onto a
- * track, within a track and between tracks; a story's menu (⋯, right click, long press) links, moves, sets test
- * wishes and takes it out. Story-Details open in the side panel (a sheet on phones), the machine's settings in a
- * popover. Phones (≤ 699 px): a strip of compact track cards, the selected track below, „+ Bereit“ as a sheet.
- * Columns are rebuilt only when what they show changes, so polls never reset a scrolled list.
+ * The Laufplan of every visible project (Recto `sandcastle-alle*`, built on `sandcastle-neu*`): „Bereit“ on the left,
+ * grouped by project, then one block per machine with the visible projects' real tracks („<projekt> · Spur N“) and a
+ * „Frei“ column that starts a story at once in its project's next free track there. Each track is a numbered spine of
+ * segments (running / waiting card, queued stories, linked groups „Zusammen · ein PR“) with its state, note and one
+ * action. Stories are dragged from „Bereit“ onto a track of their own project or onto „Frei“, within a track and
+ * between the project's tracks; while one hangs under the pointer the other projects' tracks fade. A story's menu
+ * (⋯, right click, long press) links, moves, sets test wishes and takes it out. Story-Details open in the side panel
+ * (a sheet on phones), the run settings of a project on a machine in a popover. Phones (≤ 699 px): a strip of
+ * machines with their track cards and „Frei“, the selected track below, „+ Bereit“ as a sheet; a drag turns the strip
+ * into the machine pick. Columns are rebuilt only when what they show changes, so polls never reset a scrolled list.
  */
 import {
   addTrack,
   linkStory,
   moveStoryTo,
   moveToNewTrack,
+  planOnFree,
   planStory,
   removeFromPlan,
   removeTrack,
@@ -26,16 +30,18 @@ import {
   unlinkGroup,
 } from "../actions";
 import { hasHost, openSession, sc } from "../api";
-import { type ProjectView, projectView } from "../derive";
+import { type Derived, derive, type ProjectView, projectView } from "../derive";
 import { type ChildInfo, type ChildStatus, childLabel, childProgress, childSegment, childStatus, isWorking, ROLE_LABEL, roundLine, rolesText, workGroups, withoutKey } from "../dock";
 import { dragging, enableDrag } from "../drag";
 import { fill, h, icon, isNarrow, narrowQuery, reconcile } from "../dom";
 import { ICON } from "../icons";
 import { normaliseFlags, since } from "../model";
 import {
-  allTracks,
+  type BlockTrack,
   dropIndex,
+  type FreeSlot,
   findStory,
+  type MachineBlock,
   nextKey,
   type PlanMachine,
   type PlanSegment,
@@ -63,13 +69,13 @@ import {
   storedRunConfig,
   withAgent,
 } from "../startmodels";
-import { errorText, hooks, pickKey, prefGet, prefSet, projectOn, queueOf, reloadMachineModels, state, toast, viewSlug } from "../state";
+import { errorText, hooks, pickKey, prefGet, prefSet, projectOn, projects, queueOf, reloadMachineModels, serverLabel, state, toast, visibleProjects } from "../state";
 import { hasStep, TEST_STEPS, toggleStep } from "../testLevel";
-import type { Project, Run, RunTest, StoredRunConfig, TicketFlags } from "../types";
+import type { Run, RunTest, StoredRunConfig, TicketFlags } from "../types";
 import { machineSwitchModal } from "./machineswitch";
 import { menuRow, popover } from "./menu";
 import { type ModelPick, modelPart } from "./modelpick";
-import { claimPanel, closeSidebar } from "./sidebar";
+import { claimPanel, closeSidebar, projectTag } from "./sidebar";
 
 // ---- module state
 
@@ -85,42 +91,56 @@ let stripEl: HTMLElement;
 let laneHostEl: HTMLElement;
 let footEl: HTMLElement;
 let sheetEl: HTMLElement;
-/** the shown project's board (the first visible project until the Laufplan shows them all) */
-let last: ProjectView | null = null;
-const shown = () => last?.slug ?? "";
+/** every visible project's board and the machine blocks, as last rendered */
+let last: Derived | null = null;
 let sheetOpen = false;
 /** folded lists under „Bereit“ */
 const folds = { grill: false, noStory: false };
+/** „Bereit“ groups showing all their stories („+ N weitere“), until the page reloads */
+const moreShown = new Set<string>();
+/** how many stories a „Bereit“ group shows before „+ N weitere“ */
+const READY_FIRST = 4;
 
-/** what a dragged card is: a story in „Bereit“ or on a track */
+/** what a dragged card is: a story in „Bereit“ or on a track, of one project */
 interface CardRef {
+  slug: string;
   key: string;
   from: TrackRef | null;
   locked: boolean;
 }
 const cardRefs = new Map<string, CardRef>();
-/** drop targets: `lane|…` (ordered list of a track), `strip|…` (a phone track card), `ready` */
-const colRefs = new Map<string, TrackRef>();
+/** a drop target: a project's track (`track` set) or a machine's „Frei“ (`slug` and `track` null) */
+interface ColRef {
+  slug: string | null;
+  server: string;
+  track: string | null;
+}
+/** drop targets: `lane|…` (ordered list of a track), `strip|…` (a phone track card), `free|…`/`sfree|…` (a machine's
+ *  „Frei“ column / phone card), `ready` */
+const colRefs = new Map<string, ColRef>();
 const columnEls = new Map<string, { sig: string; el: HTMLElement }>();
+const machineEls = new Map<string, { sig: string; el: HTMLElement; head: HTMLElement; body: HTMLElement }>();
 let readySig = "";
 let narrowSig = "";
 
-const refKey = (r: TrackRef) => `${r.server}\u0001${r.track}`;
-const cardId = (from: TrackRef | null, key: string) => (from ? `s\u0001${refKey(from)}\u0001${key}` : `r\u0001${key}`);
-const laneKey = (r: TrackRef) => {
-  const k = `lane|${refKey(r)}`;
-  colRefs.set(k, r);
+const refKey = (slug: string, r: TrackRef) => `${slug}\u0001${r.server}\u0001${r.track}`;
+const cardId = (slug: string, from: TrackRef | null, key: string) => (from ? `s\u0001${refKey(slug, from)}\u0001${key}` : `r\u0001${slug}\u0001${key}`);
+const colKey = (kind: "lane" | "strip", slug: string, r: TrackRef) => {
+  const k = `${kind}|${refKey(slug, r)}`;
+  colRefs.set(k, { slug, server: r.server, track: r.track });
   return k;
 };
-const stripKey = (r: TrackRef) => {
-  const k = `strip|${refKey(r)}`;
-  colRefs.set(k, r);
+const freeKey = (kind: "free" | "sfree", server: string) => {
+  const k = `${kind}|${server}`;
+  colRefs.set(k, { slug: null, server, track: null });
   return k;
 };
 const refOf = (t: PlanTrack): TrackRef => ({ server: t.server.id, track: t.id });
 
 /** the phone's selected track */
 const selected = (): string => prefGet<string>("planTrack") ?? "";
+/** „Bereit“ groups the user folded (persisted) */
+const closedGroups = (): string[] => prefGet<string[]>("readyClosed") ?? [];
 
 // ---- view
 
@@ -130,7 +150,7 @@ export function planView(): HTMLElement {
   introEl = h("div", { class: "sc-intro", hidden: true });
   readyEl = h("section", { class: "sc-ready", "aria-label": "Bereit zum Bauen", "data-column": "ready" });
   lanesEl = h("div", { class: "sc-lanes" });
-  wideEl = h("div", { class: "sc-plan" }, readyEl, lanesEl);
+  wideEl = h("div", { class: "sc-plan" }, readyEl, h("div", { class: "sc-lanes-wrap" }, lanesEl));
   stripCapEl = h("p", { class: "sc-strip-cap" });
   stripEl = h("div", { class: "sc-strip" });
   laneHostEl = h("div", { class: "sc-phone-lane" });
@@ -152,9 +172,13 @@ export function planView(): HTMLElement {
       return !!ref && !ref.locked;
     },
     ordered: (key) => key.startsWith("lane|"),
+    accepts,
+    onStart: dragStart,
+    onEnd: dragEnd,
     onDrop,
     lineLabel: (key, before) => {
-      const t = trackOf(colRefs.get(key));
+      const c = colRefs.get(key);
+      const t = c?.slug && c.track ? trackOf(c.slug, { server: c.server, track: c.track }) : undefined;
       if (!t) return "";
       return `wird Nr. ${dropIndex(t.segments, before ? (cardRefs.get(before)?.key ?? null) : null) + 1}`;
     },
@@ -169,28 +193,111 @@ export function planView(): HTMLElement {
     readySig = "";
     narrowSig = "";
     columnEls.clear();
+    machineEls.clear();
     renderPlan();
   });
   return root;
 }
 
-const trackOf = (r: TrackRef | undefined): PlanTrack | undefined =>
-  r ? last?.plan.find((m) => m.server.id === r.server)?.tracks.find((t) => t.id === r.track) : undefined;
-const machineOf = (server: string): PlanMachine | undefined => last?.plan.find((m) => m.server.id === server);
+const viewOf = (slug: string): ProjectView | undefined => last?.views.get(slug);
+const machineOf = (slug: string, server: string): PlanMachine | undefined => viewOf(slug)?.plan.find((m) => m.server.id === server);
+const trackOf = (slug: string, r: TrackRef | null | undefined): PlanTrack | undefined =>
+  r ? machineOf(slug, r.server)?.tracks.find((t) => t.id === r.track) : undefined;
+const blockOf = (server: string): MachineBlock | undefined => last?.machines.find((b) => b.server.id === server);
+const slotOf = (slug: string, server: string): FreeSlot | undefined => blockOf(server)?.free.find((f) => f.slug === slug);
+const projectName = (slug: string) => projects().find((p) => p.slug === slug)?.name ?? slug;
+
+/** Where a card may go: its own project's tracks, a „Frei“ that can start it (an online machine with the project
+ *  checked out and a hollr that knows tracks), „Bereit“ for a planned one. */
+function accepts(id: string, key: string): boolean {
+  const ref = cardRefs.get(id);
+  if (!ref) return false;
+  if (key === "ready") return !!ref.from;
+  const c = colRefs.get(key);
+  if (!c) return false;
+  return c.track === null ? blockOf(c.server)?.state === "ok" && !!slotOf(ref.slug, c.server)?.target : c.slug === ref.slug;
+}
 
 function onDrop(id: string, to: string, before: string | null): void {
   const ref = cardRefs.get(id);
   if (!ref) return;
+  const { slug, key, from } = ref;
   if (to === "ready") {
-    if (ref.from) removeFromPlan(shown(), ref.from.server, ref.from.track, ref.key);
+    if (from) removeFromPlan(slug, from.server, from.track, key);
     return;
   }
   const target = colRefs.get(to);
   if (!target) return;
+  if (target.track === null) {
+    if (!from) {
+      planOnFree(slug, key, target.server);
+      return;
+    }
+    const slot = slotOf(slug, target.server)?.target;
+    if (!slot) return;
+    if (slot.exists) moveStoryTo(slug, key, from, { server: target.server, track: slot.track }, null);
+    else moveToNewTrack(slug, key, from, target.server);
+    return;
+  }
+  if (target.slug !== slug) return;
   const beforeKey = before ? (cardRefs.get(before)?.key ?? null) : null;
-  if (!ref.from) planStory(shown(), ref.key, target.server, target.track, beforeKey);
-  else moveStoryTo(shown(), ref.key, ref.from, target, beforeKey);
+  if (!from) planStory(slug, key, target.server, target.track, beforeKey);
+  else moveStoryTo(slug, key, from, { server: target.server, track: target.track }, beforeKey);
 }
+
+// ---- while a story hangs under the pointer: other projects fade, each „Frei“ says what a drop does
+
+/** what the drag replaced, put back when it ends */
+let swapped: [HTMLElement, Node[]][] = [];
+
+function swap(el: HTMLElement, ...nodes: (Node | string | null)[]): void {
+  swapped.push([el, [...el.childNodes]]);
+  fill(el, ...nodes);
+}
+
+function dragStart(id: string): void {
+  const ref = cardRefs.get(id);
+  if (!root || !ref) return;
+  const name = projectName(ref.slug);
+  root.classList.add("sc-dragging");
+  for (const el of root.querySelectorAll<HTMLElement>("[data-slug]")) if (el.dataset.column) el.classList.toggle("sc-faded", el.dataset.slug !== ref.slug);
+  for (const el of root.querySelectorAll<HTMLElement>("[data-column]")) {
+    const key = el.dataset.column ?? "";
+    el.classList.toggle("sc-takes", key !== "ready" && accepts(id, key));
+  }
+  // a track card of the project on the phone: the story goes to its end
+  for (const el of root.querySelectorAll<HTMLElement>(".sc-strip-card.sc-takes .sc-state")) swap(el, "hinten anstellen");
+  const missing: string[] = [];
+  for (const el of root.querySelectorAll<HTMLElement>("[data-free]")) {
+    const server = el.dataset.free ?? "";
+    const b = blockOf(server);
+    const slot = slotOf(ref.slug, server);
+    if (!b || !slot) continue;
+    const phone = el.classList.contains("sc-strip-free");
+    if (slot.missing && !phone) missing.push(b.server.label);
+    if (phone) swap(el, ...freeCardBody(b, slot, true));
+    else swap(el, freeBody(b, [slot], true));
+  }
+  const story = ref.key;
+  swap(
+    hintEl,
+    icon(ICON.arrowRight, "sc-ico"),
+    `Nur Spuren von ${name} und „Frei“ nehmen die Story · andere Projekte blassen aus${missing.length ? ` · ${listText(missing)} ${missing.length === 1 ? "hat" : "haben"} ${name} nicht` : ""}`,
+  );
+  swap(stripCapEl, icon(ICON.move, "sc-ico"), `Ziehen: nur ${name}-Spuren und „Frei“ nehmen ${story}`);
+}
+
+function dragEnd(): void {
+  if (!root) return;
+  root.classList.remove("sc-dragging");
+  for (const el of root.querySelectorAll<HTMLElement>(".sc-faded, .sc-takes")) el.classList.remove("sc-faded", "sc-takes");
+  for (const [el, nodes] of swapped) el.replaceChildren(...nodes);
+  swapped = [];
+}
+
+const listText = (names: readonly string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} und ${names[names.length - 1]}`);
+
+// ---- clicks
 
 function onClick(e: Event): void {
   const t = e.target as Element;
@@ -202,11 +309,12 @@ function onClick(e: Event): void {
   }
   const card = t.closest<HTMLElement>("[data-card]");
   const ref = card && cardRefs.get(card.dataset.card ?? "");
-  if (ref) openStory(ref.key, ref.from);
+  if (ref) openStory(ref.slug, ref.key, ref.from);
 }
 
-/** buttons inside cards and columns: `data-act` + the track (`data-server`, `data-track`) */
+/** buttons inside cards and columns: `data-act` + the project and track (`data-slug`, `data-server`, `data-track`) */
 function actOn(el: HTMLElement): void {
+  const slug = el.dataset.slug ?? "";
   const server = el.dataset.server ?? "";
   const track = el.dataset.track ?? "";
   const card = el.closest<HTMLElement>("[data-card]");
@@ -216,40 +324,37 @@ function actOn(el: HTMLElement): void {
       if (ref?.from && card) storyMenu(ref, card);
       break;
     case "settings":
-      settingsPopover(server, el);
+      settingsPopover(slug, server, track, el);
       break;
     case "add-track":
-      addTrack(shown(), server).then((id) => id && pick({ server, track: id }));
+      addTrack(slug, server).then((id) => id && pick(slug, { server, track: id }));
       break;
     case "drop-track":
-      removeTrack(shown(), server, track);
+      removeTrack(slug, server, track);
       break;
     case "pause":
-      setAuto(shown(), server, track, false);
+      setAuto(slug, server, track, false);
       break;
     case "go-on":
-      setAuto(shown(), server, track, true);
+      setAuto(slug, server, track, true);
       break;
     case "resume":
-      resume(shown(), server, track);
+      resume(slug, server, track);
       break;
     case "unlink":
-      unlinkGroup(shown(), server, track, Number(el.dataset.seg));
+      unlinkGroup(slug, server, track, Number(el.dataset.seg));
       break;
     case "answer":
       if (el.dataset.pane) openSession(server, el.dataset.pane);
       break;
     case "setup":
-      setupMachine(server);
+      setupMachine(slug, server);
       break;
     case "move-list":
-      moveList(server);
-      break;
-    case "runs":
-      showLogs(server, el.dataset.run ?? "");
+      moveList(slug, server);
       break;
     case "pick":
-      pick({ server, track });
+      pick(slug, { server, track });
       break;
     case "sheet":
       sheetOpen = !sheetOpen;
@@ -259,33 +364,49 @@ function actOn(el: HTMLElement): void {
     case "fold":
       folds[el.dataset.fold as keyof typeof folds] = !folds[el.dataset.fold as keyof typeof folds];
       readySig = "";
+      narrowSig = "";
+      renderPlan();
+      break;
+    case "group": {
+      const closed = closedGroups();
+      prefSet("readyClosed", closed.includes(slug) ? closed.filter((s) => s !== slug) : [...closed, slug]);
+      readySig = "";
+      narrowSig = "";
+      renderPlan();
+      break;
+    }
+    case "more":
+      moreShown.add(slug);
+      readySig = "";
+      narrowSig = "";
       renderPlan();
       break;
     case "ticket":
-      hooks.openTicket(shown(), el.dataset.key ?? "");
+      hooks.openTicket(slug, el.dataset.key ?? "");
       break;
   }
 }
 
-function pick(r: TrackRef): void {
-  prefSet("planTrack", refKey(r));
+function pick(slug: string, r: TrackRef): void {
+  prefSet("planTrack", refKey(slug, r));
   narrowSig = "";
   renderPlan();
 }
 
-function setupMachine(server: string): void {
-  const source = last?.plan.find((m) => m.state === "ok");
+/** „<projekt> fehlt auf <Rechner> – einrichten“: the existing setup flow, copying from a machine that has it. */
+function setupMachine(slug: string, server: string): void {
+  const source = projectView(slug).plan.find((m) => m.state === "ok");
   if (!source) {
-    toast("Kein Rechner hat das Projekt – es gibt nichts zu kopieren.", "info");
+    toast(`Kein Rechner hat ${projectName(slug)} – es gibt nichts zu kopieren.`, "info");
     return;
   }
-  machineSwitchModal(shown(), source.server.id, { stories: 0, target: server, onDone: (s) => pick({ server: s, track: "1" }) });
+  machineSwitchModal(slug, source.server.id, { stories: 0, target: server, onDone: (s) => pick(slug, { server: s, track: "1" }) });
 }
 
-function moveList(server: string): void {
-  const m = machineOf(server);
+function moveList(slug: string, server: string): void {
+  const m = machineOf(slug, server);
   const stories = m ? m.tracks.reduce((sum, t) => sum + t.segments.filter((s) => !s.started).reduce((x, s) => x + s.stories.length, 0), 0) : 0;
-  machineSwitchModal(shown(), server, { stories, onDone: (s) => pick({ server: s, track: "1" }) });
+  machineSwitchModal(slug, server, { stories, onDone: (s) => pick(slug, { server: s, track: "1" }) });
 }
 
 function showLogs(server: string, runId: string): void {
@@ -302,9 +423,10 @@ function showLogs(server: string, runId: string): void {
 const AGENT_HARNESS: Readonly<Record<string, string>> = { claudeCode: "Claude Code", omp: "omp", codex: "Codex", cursor: "Cursor" };
 
 /** „Claude Code · Opus 5.5 · 3 parallel“, with the machine's build-agent model „omp · Claude Sonnet 5.5 · 3 parallel“ */
-function configLine(server: string): string {
-  const cfg = runConfigOf(shown(), server);
-  return `${agentText(cfg, (projectOn(server, shown()) ?? last?.project)?.agents ?? [], state.machineModels.get(server)?.omp)} · ${cfg.parallel} parallel`;
+function configLine(slug: string, server: string): string {
+  const cfg = runConfigOf(slug, server);
+  const agents = (projectOn(server, slug) ?? viewOf(slug)?.project)?.agents ?? [];
+  return `${agentText(cfg, agents, state.machineModels.get(server)?.omp)} · ${cfg.parallel} parallel`;
 }
 
 const TEST_AFTER: Readonly<Record<RunTest, string>> = {
@@ -315,6 +437,12 @@ const TEST_AFTER: Readonly<Record<RunTest, string>> = {
 };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The server stopped a run that ended without a word (restart, killed session): „Unterbrochen – offen: #12 #13“. */
+const interrupted = (t: Pick<PlanTrack, "state" | "halt">) => t.state === "halted" && /^Unterbrochen\b/.test(t.halt?.reason ?? "");
+/** the state a track shows: an interrupted halt is its own („unterbrochen“, yellow) */
+const shownState = (t: PlanTrack) => (interrupted(t) ? "interrupted" : t.state);
+const stateText = (t: PlanTrack) => (interrupted(t) ? "unterbrochen" : trackLabel(t));
 
 // ---- pieces
 
@@ -328,10 +456,10 @@ function flagIcons(f: TicketFlags): HTMLElement {
   );
 }
 
-/** A queued story (or a „Bereit“ one): grip, key, children count, test wishes, ⋯, title. */
-function storyCard(s: { key: string; title: string; total: number; flags?: TicketFlags }, from: TrackRef | null): HTMLElement {
-  const id = cardId(from, s.key);
-  cardRefs.set(id, { key: s.key, from, locked: false });
+/** A queued story (or a „Bereit“ one, with its project tag): grip, key, children count, test wishes, ⋯, title. */
+function storyCard(slug: string, s: { key: string; title: string; total: number; flags?: TicketFlags }, from: TrackRef | null, opts: { tag?: boolean; kids?: boolean } = {}): HTMLElement {
+  const id = cardId(slug, from, s.key);
+  cardRefs.set(id, { slug, key: s.key, from, locked: false });
   return h(
     "article",
     { class: "sc-story", "data-card": id, tabindex: 0 },
@@ -342,8 +470,9 @@ function storyCard(s: { key: string; title: string; total: number; flags?: Ticke
       h(
         "span",
         { class: "sc-story-top" },
+        opts.tag ? projectTag(slug) : null,
         h("span", { class: "sc-key" }, s.key),
-        h("span", { class: "sc-kids" }, plural(s.total, "Kind", "Kinder")),
+        opts.kids === false ? null : h("span", { class: "sc-kids" }, plural(s.total, "Kind", "Kinder")),
         s.flags ? flagIcons(s.flags) : null,
         from ? h("button", { class: "sc-more", "data-act": "menu", "aria-label": `${s.key}: Menü` }, icon(ICON.more, "sc-ico")) : null,
       ),
@@ -399,8 +528,8 @@ function runningCard(d: ProjectView, t: PlanTrack, seg: PlanSegment): HTMLElemen
   const all = seg.stories.flatMap((s) => kidsOf(d, s, run));
   const round = run?.flow?.iteration ? `Runde ${run.flow.iteration.n}` : roundLine(run?.flow, false, all).step === "planner" ? "Planer" : "";
   const key = seg.stories[0]?.key ?? "";
-  const id = cardId(refOf(t), key);
-  cardRefs.set(id, { key, from: refOf(t), locked: true });
+  const id = cardId(d.slug, refOf(t), key);
+  cardRefs.set(id, { slug: d.slug, key, from: refOf(t), locked: true });
   return h(
     "article",
     { class: `sc-run${waiting ? " waiting" : ""}`, "data-card": id, tabindex: 0 },
@@ -448,9 +577,48 @@ function runningCard(d: ProjectView, t: PlanTrack, seg: PlanSegment): HTMLElemen
   );
 }
 
+/** The story an interrupted run left (Recto `sandcastle-alle` „Unterbrochen“): its children so far, what is open. */
+function interruptedCard(d: ProjectView, t: PlanTrack, s: PlanStory): HTMLElement {
+  const from = refOf(t);
+  const id = cardId(d.slug, from, s.key);
+  cardRefs.set(id, { slug: d.slug, key: s.key, from, locked: false });
+  const kids = kidsOf(d, s, null);
+  const merged = kids.filter((k) => k.status === "merged").length;
+  return h(
+    "article",
+    { class: "sc-story sc-interrupted", "data-card": id, tabindex: 0 },
+    h(
+      "span",
+      { class: "sc-run-head" },
+      icon(ICON.pause, "sc-ico"),
+      h("b", {}, "Unterbrochen"),
+      t.halt?.at ? h("span", { class: "sc-run-time" }, `vor ${since(t.halt.at)}`) : null,
+    ),
+    h(
+      "span",
+      { class: "sc-story-body" },
+      h(
+        "span",
+        { class: "sc-story-top" },
+        h("span", { class: "sc-key" }, s.key),
+        h("span", { class: "sc-kids" }, plural(s.children.length, "Kind", "Kinder")),
+        flagIcons(s.flags),
+        h("button", { class: "sc-more", "data-act": "menu", "aria-label": `${s.key}: Menü` }, icon(ICON.more, "sc-ico")),
+      ),
+      h("span", { class: "sc-story-title" }, withoutKey(s.title, s.key)),
+    ),
+    kids.length ? kidBar(kids, `${s.key}: ${merged}/${kids.length} gemergt`) : null,
+    kids.length
+      ? h("span", { class: "sc-run-foot" }, h("span", { class: "sc-dim sc-grow" }, `${merged}/${kids.length} gemergt`), h("span", { class: "sc-dim" }, `${kids.length - merged} offen`))
+      : null,
+  );
+}
+
 /** One segment on the spine: running card, a single story, or a linked group „Zusammen · ein PR“. */
 function segmentEl(d: ProjectView, t: PlanTrack, seg: PlanSegment, i: number): HTMLElement {
-  const tone = seg.started ? (t.run?.status === "waiting" ? "waiting" : "running") : "";
+  const halted = i === 0 && !seg.started && interrupted(t);
+  const tone = seg.started ? (t.run?.status === "waiting" ? "waiting" : "running") : halted ? "interrupted" : "";
+  const at = { "data-slug": d.slug, "data-server": t.server.id, "data-track": t.id };
   const body = seg.started
     ? runningCard(d, t, seg)
     : seg.stories.length > 1
@@ -462,16 +630,35 @@ function segmentEl(d: ProjectView, t: PlanTrack, seg: PlanSegment, i: number): H
             { class: "sc-group-head" },
             icon(ICON.link, "sc-ico"),
             h("span", { class: "sc-grow" }, "Zusammen · ein PR"),
-            h("button", { class: "link sc-unlink", "data-act": "unlink", "data-server": t.server.id, "data-track": t.id, "data-seg": i }, "Trennen"),
+            h("button", { class: "link sc-unlink", "data-act": "unlink", ...at, "data-seg": i }, "Trennen"),
           ),
-          ...seg.stories.map((s) => storyCard({ key: s.key, title: s.title, total: s.children.length, flags: s.flags }, refOf(t))),
+          ...seg.stories.map((s) => storyCard(d.slug, { key: s.key, title: s.title, total: s.children.length, flags: s.flags }, refOf(t))),
         )
-      : storyCard({ key: seg.stories[0]?.key ?? "", title: seg.stories[0]?.title ?? "", total: seg.stories[0]?.children.length ?? 0, flags: seg.stories[0]?.flags }, refOf(t));
+      : halted && seg.stories[0]
+        ? interruptedCard(d, t, seg.stories[0])
+        : storyCard(d.slug, { key: seg.stories[0]?.key ?? "", title: seg.stories[0]?.title ?? "", total: seg.stories[0]?.children.length ?? 0, flags: seg.stories[0]?.flags }, refOf(t));
   return h("li", { class: "sc-seg" }, h("span", { class: "sc-num", "data-tone": tone }, i + 1), body);
+}
+
+/** „Unterbrochen – offen: #12 #13 #14 + 7“ and what ▷ Fortsetzen does. */
+function interruptedNote(t: PlanTrack): HTMLElement {
+  const open = t.halt?.reason.match(/#\d+/g) ?? [];
+  return h(
+    "div",
+    { class: "sc-halt" },
+    h(
+      "span",
+      { class: "sc-halt-head" },
+      icon(ICON.pause, "sc-ico"),
+      h("span", {}, "Unterbrochen – offen: ", h("span", { class: "sc-halt-ns" }, open.slice(0, 3).join(" ")), open.length > 3 ? ` + ${open.length - 3}` : ""),
+    ),
+    h("span", { class: "sc-dim" }, `Der Lauf auf ${t.server.label} hörte ohne Meldung auf – meist ein Neustart. Die Liste bleibt – ▷ Fortsetzen baut die offenen weiter.`),
+  );
 }
 
 /** What a track says about itself under its head (special states). */
 function noteOf(t: PlanTrack, m: PlanMachine): HTMLElement | null {
+  if (interrupted(t)) return interruptedNote(t);
   const label = t.server.label;
   const text =
     t.state === "offline"
@@ -481,7 +668,8 @@ function noteOf(t: PlanTrack, m: PlanMachine): HTMLElement | null {
           ? "Startet gleich – die Maschine nimmt die nächste Story."
           : `Angehalten${t.after.length ? ` nach ${t.after.join(", ")}` : ""}. Neue Stories kommen in die Liste – los geht’s mit ▷ Fortsetzen.`
         : t.state === "halted"
-          ? `Gestoppt: ${t.halt?.reason ?? "der letzte Lauf kam nicht durch"}. Die Liste bleibt – ▷ Fortsetzen baut sie weiter.`
+          ? // a reason from a run's end („Gestoppt – offen: …“) names the state itself
+            `${/^Gestoppt\b/.test(t.halt?.reason ?? "") ? "" : "Gestoppt: "}${t.halt?.reason ?? "der letzte Lauf kam nicht durch"}. Die Liste bleibt – ▷ Fortsetzen baut sie weiter.`
           : m.old
             ? `hollr auf ${label} aktualisieren – diese Version kennt keine Spuren und startet nichts.`
             : null;
@@ -489,8 +677,8 @@ function noteOf(t: PlanTrack, m: PlanMachine): HTMLElement | null {
 }
 
 /** The track's one action at the bottom. */
-function footOf(t: PlanTrack): HTMLElement | null {
-  const at = { "data-server": t.server.id, "data-track": t.id };
+function footOf(slug: string, t: PlanTrack): HTMLElement | null {
+  const at = { "data-slug": slug, "data-server": t.server.id, "data-track": t.id };
   const btn = (act: string, ico: string, text: string, primary = false) =>
     h("button", { class: `btn small${primary ? " primary" : " ghost"}`, "data-act": act, ...at }, icon(ico, "sc-ico"), text);
   const waiting = t.segments.some((s) => !s.started);
@@ -501,87 +689,255 @@ function footOf(t: PlanTrack): HTMLElement | null {
   if (t.state === "paused" || t.state === "halted") return h("footer", { class: "sc-foot" }, btn("resume", ICON.play, "Fortsetzen", true));
   if (t.state === "offline")
     return waiting ? h("footer", { class: "sc-foot" }, h("button", { class: "btn small", "data-act": "move-list", ...at }, icon(ICON.move, "sc-ico"), "Liste umziehen")) : null;
-  if (t.state === "setup") return h("footer", { class: "sc-foot sc-dim" }, "Nach dem Einrichten frei – Stories starten dann sofort.");
   if (t.state === "free" && t.index > 1 && !t.run)
     return h("footer", { class: "sc-foot" }, h("span", { class: "sc-dim sc-grow" }, "leer"), btn("drop-track", ICON.x, "Spur entfernen"));
   return null;
 }
 
-function emptyEl(t: PlanTrack, m: PlanMachine, project: Project | undefined): HTMLElement {
-  if (t.state === "setup")
-    return h(
-      "div",
-      { class: "sc-setup" },
-      icon(ICON.wrench, "sc-ico"),
-      h("b", {}, `${project?.name ?? "Das Projekt"} fehlt auf ${t.server.label}`),
-      h("p", {}, `Klonen, .env übernehmen, Abhängigkeiten installieren, prüfen – dann kann ${t.server.label} Stories bauen.`),
-      h("button", { class: "btn primary", "data-act": "setup", "data-server": t.server.id }, "Einrichten"),
-    );
-  const who = m.tracks.length > 1 ? `Spur ${t.index}` : t.server.label;
+/** An empty real track (stored, nothing on it). */
+function emptyEl(t: PlanTrack): HTMLElement {
   return h(
     "div",
     { class: "sc-dropzone" },
     icon(ICON.plus, "sc-ico"),
     h("b", {}, "Story hierher ziehen"),
-    h("span", { class: "sc-dim" }, emptyHint(t, who)),
+    h("span", { class: "sc-dim" }, t.state === "offline" ? `${t.server.label} ist offline` : t.state === "free" ? "startet sofort" : `${trackLabel(t)} – sie startet, sobald es weitergeht`),
   );
 }
 
-/** Under „Story hierher ziehen“: when a story dropped here would start. */
-function emptyHint(t: PlanTrack, who: string): string {
-  if (t.state === "offline") return `${t.server.label} ist offline`;
-  if (t.state === "free") return `${who} ist frei – sie startet sofort`;
-  if (t.state === "running" || t.state === "waiting") return `${who} baut gerade außerhalb des Plans – sie startet danach`;
-  return `${who}: ${trackLabel(t)} – sie startet, sobald es weitergeht`;
-}
-
-/** A track's column (desktop) or the selected track (phone). */
-function trackEl(d: ProjectView, m: PlanMachine, t: PlanTrack, phone: boolean): HTMLElement {
-  const ref = refOf(t);
-  const many = m.tracks.length > 1;
-  const lastOfMachine = m.tracks[m.tracks.length - 1] === t;
-  const head = h(
-    "header",
-    { class: "sc-lane-head" },
-    h(
-      "span",
-      { class: "sc-lane-row" },
-      phone ? null : h("span", { class: "sc-dot", "data-state": t.state }),
-      h("b", { class: "sc-lane-name" }, t.server.label),
-      many || phone ? h("span", { class: "sc-dim" }, phone ? `${many ? `Spur ${t.index} · ` : ""}Reihenfolge ↓` : `Spur ${t.index}`) : null,
-      h("span", { class: "sc-grow" }),
-      phone ? null : h("span", { class: "sc-state", "data-state": t.state }, trackLabel(t)),
-      m.state === "ok"
-        ? h("button", { class: "sc-icon-btn", "data-act": "settings", "data-server": t.server.id, "aria-label": "Lauf einstellen", title: `So baut ${t.server.label}` }, icon(ICON.sliders, "sc-ico"))
-        : null,
-      !phone && lastOfMachine && m.state === "ok" && !m.old
-        ? h("button", { class: "sc-icon-btn", "data-act": "add-track", "data-server": t.server.id, "aria-label": `Weitere Spur auf ${t.server.label}`, title: `Weitere Spur auf ${t.server.label} – läuft gleichzeitig zur ersten` }, icon(ICON.plus, "sc-ico"))
-        : null,
-    ),
-    h("span", { class: "sc-config" }, configLine(t.server.id)),
-  );
+/** A track's column (desktop) or the selected track (phone): „<projekt> · Spur N“, state, config, ⚙ and ＋. */
+function trackEl(d: ProjectView, m: PlanMachine, t: PlanTrack, phone: boolean, addable: boolean): HTMLElement {
+  const at = { "data-slug": d.slug, "data-server": t.server.id };
+  const settings =
+    m.state === "ok"
+      ? h("button", { class: "sc-icon-btn", "data-act": "settings", ...at, "data-track": t.id, "aria-label": "Lauf einstellen", title: `Lauf einstellen · ${d.project?.name ?? d.slug} · ${t.server.label}` }, icon(ICON.sliders, "sc-ico"))
+      : null;
+  const add =
+    addable && !phone && m.state === "ok" && !m.old
+      ? h("button", { class: "sc-icon-btn", "data-act": "add-track", ...at, "aria-label": `Weitere Spur für ${d.project?.name ?? d.slug} auf ${t.server.label}`, title: `＋ Weitere Spur für ${d.project?.name ?? d.slug} auf ${t.server.label} – läuft gleichzeitig` }, icon(ICON.plus, "sc-ico"))
+      : null;
+  const stateEl = h("span", { class: "sc-state", "data-state": shownState(t) }, stateText(t));
+  const head = phone
+    ? h(
+        "header",
+        { class: "sc-lane-head" },
+        h(
+          "span",
+          { class: "sc-lane-main" },
+          h(
+            "span",
+            { class: "sc-lane-row" },
+            h("span", { class: "sc-dot", "data-state": shownState(t) }),
+            h("b", { class: "sc-lane-name" }, t.server.label),
+            projectTag(d.slug),
+            h("b", { class: "sc-lane-spur" }, `Spur ${t.index}`),
+            h("span", { class: "sc-dim" }, "Reihenfolge ↓"),
+            stateEl,
+          ),
+          h("span", { class: "sc-config" }, configLine(d.slug, t.server.id)),
+        ),
+        settings,
+      )
+    : h(
+        "header",
+        { class: "sc-lane-head" },
+        h("span", { class: "sc-lane-row" }, h("span", { class: "sc-dot", "data-state": shownState(t) }), projectTag(d.slug), h("b", { class: "sc-lane-spur" }, `Spur ${t.index}`), stateEl),
+        h("span", { class: "sc-lane-row sc-lane-tools" }, h("span", { class: "sc-config" }, configLine(d.slug, t.server.id)), settings, add),
+      );
   const list = h(
     "ol",
     { class: "sc-queue", "data-list": true },
-    ...(t.segments.length ? t.segments.map((s, i) => segmentEl(d, t, s, i)) : [h("li", { class: "sc-empty" }, emptyEl(t, m, d.project))]),
+    ...(t.segments.length ? t.segments.map((s, i) => segmentEl(d, t, s, i)) : [h("li", { class: "sc-empty" }, emptyEl(t))]),
   );
   return h(
     "section",
-    { class: `sc-lane${phone ? " phone" : ""}`, "aria-label": `${t.server.label}${many ? ` Spur ${t.index}` : ""}`, "data-column": laneKey(ref), "data-state": t.state },
+    {
+      class: `sc-lane${phone ? " phone" : ""}`,
+      "aria-label": `${t.server.label} · ${d.project?.name ?? d.slug} · Spur ${t.index}`,
+      "data-column": colKey("lane", d.slug, refOf(t)),
+      "data-slug": d.slug,
+      "data-state": shownState(t),
+    },
     head,
     noteOf(t, m),
     list,
-    phone ? null : footOf(t),
+    phone ? null : footOf(d.slug, t),
   );
 }
 
-// ---- Bereit
+// ---- machine blocks (desktop)
 
-function readyCards(list: readonly ReadyStory[]): HTMLElement[] {
-  return list.map((s) => storyCard({ key: s.key, title: s.title, total: s.total }, null));
+/** „dieser Mac · 1 läuft · 1 unterbrochen“: the machine's tracks by state, „keine Spur“ without any. */
+function machineLine(b: MachineBlock): string {
+  if (b.state === "offline") return `${b.server.self ? "dieser Mac · " : ""}offline`;
+  const words: [string, string, string][] = [];
+  const add = (one: string, many: string) => {
+    const w = words.find((x) => x[1] === one);
+    if (w) w[0] = String(Number(w[0]) + 1);
+    else words.push(["1", one, many]);
+  };
+  for (const { track: t } of b.tracks) {
+    if (interrupted(t)) add("unterbrochen", "unterbrochen");
+    else if (t.state === "running") add("läuft", "laufen");
+    else if (t.state === "waiting") add("wartet auf dich", "warten auf dich");
+    else if (t.state === "halted") add("gestoppt", "gestoppt");
+    else if (t.state === "paused") add(t.auto ? "startet gleich" : "angehalten", t.auto ? "starten gleich" : "angehalten");
+    else if (t.state === "free") add("frei", "frei");
+  }
+  const parts = words.map(([n, one, many]) => `${n} ${n === "1" ? one : many}`);
+  return [b.server.self ? "dieser Mac" : null, ...(parts.length ? parts : ["keine Spur"])].filter(Boolean).join(" · ");
 }
 
-function foldEl(key: keyof typeof folds, label: string, list: readonly ReadyStory[]): HTMLElement {
+/** A missing checkout: „<projekt> fehlt auf <Rechner> – einrichten“ (the existing setup flow). `card`: inside the
+ *  phone's „Frei“ button while a story hangs – the words only, no button in a button. */
+function missingEl(slot: FreeSlot, b: MachineBlock, card = false): HTMLElement {
+  return h(
+    "div",
+    { class: `sc-missing${card ? " card" : ""}` },
+    icon(ICON.alert, "sc-ico"),
+    h(
+      "span",
+      {},
+      `${slot.project} fehlt auf ${b.server.label} – `,
+      card
+        ? h("span", { class: "link sc-setup-link" }, "einrichten")
+        : h("button", { class: "link sc-setup-link", "data-act": "setup", "data-slug": slot.slug, "data-server": b.server.id }, "einrichten"),
+    ),
+  );
+}
+
+/**
+ * What the machine's „Frei“ says: at rest „Story hierher ziehen · startet sofort“ (or why it takes none – offline,
+ * no visible project checked out, an old hollr); while a story of a project hangs (`slots` = its one slot) „Hier
+ * ablegen · startet sofort als <projekt> · Spur N“ or the missing checkout.
+ */
+function freeBody(b: MachineBlock, slots: readonly FreeSlot[], dragged = false): HTMLElement {
+  const zone = (cls: string, ico: string, title: string | null, sub: string) =>
+    h("div", { class: `sc-dropzone ${cls}` }, icon(ico, "sc-ico"), title ? h("b", {}, title) : null, h("span", { class: "sc-dim" }, sub));
+  if (b.state === "offline") return zone("off", ICON.wifiOff, null, `${b.server.label} ist offline`);
+  const ok = slots.filter((s) => !s.missing);
+  if (!ok.length) {
+    const [only] = slots;
+    return only && slots.length === 1 ? missingEl(only, b) : zone("off", ICON.alert, null, `Kein sichtbares Projekt ist auf ${b.server.label} ausgecheckt`);
+  }
+  const target = ok.find((s) => s.target)?.target;
+  if (!target) return zone("off", ICON.alert, null, `hollr auf ${b.server.label} aktualisieren – erst dann startet „Frei“`);
+  const [one] = ok;
+  return dragged && one
+    ? zone("on", ICON.plus, "Hier ablegen", `startet sofort als ${one.project} · Spur ${target.track}`)
+    : zone("", ICON.plus, "Story hierher ziehen", "startet sofort");
+}
+
+function freeEl(b: MachineBlock): HTMLElement {
+  return h(
+    "section",
+    { class: "sc-lane sc-free", "aria-label": `${b.server.label} · Frei`, "data-column": freeKey("free", b.server.id), "data-state": b.state },
+    h(
+      "header",
+      { class: "sc-lane-head" },
+      h("span", { class: "sc-lane-row" }, h("span", { class: "sc-ring" }), h("b", { class: "sc-lane-spur" }, "Frei")),
+      h("span", { class: "sc-config" }, "nächste Spur"),
+    ),
+    h("div", { class: "sc-free-body", "data-free": b.server.id }, freeBody(b, b.free)),
+  );
+}
+
+/** Each project's last track on the machine carries „＋ Weitere Spur“. */
+const lastOfProject = (b: MachineBlock, bt: BlockTrack) => b.tracks.filter((x) => x.slug === bt.slug).at(-1) === bt;
+
+function machineEl(b: MachineBlock, rebuilt: [HTMLElement, number][]): HTMLElement {
+  const sig = JSON.stringify([b.server, b.state, machineLine(b)]);
+  let m = machineEls.get(b.server.id);
+  if (!m) {
+    const head = h("header", { class: "sc-machine-head" });
+    const body = h("div", { class: "sc-machine-lanes" });
+    m = { sig: "", el: h("section", { class: "sc-machine", "data-server": b.server.id }, head, body), head, body };
+    machineEls.set(b.server.id, m);
+  }
+  if (m.sig !== sig) {
+    m.sig = sig;
+    m.el.setAttribute("aria-label", b.server.label);
+    fill(
+      m.head,
+      h("span", { class: "sc-lane-row" }, h("span", { class: "sc-dot", "data-state": b.state === "ok" ? "online" : "offline" }), h("b", {}, b.server.label)),
+      h("span", { class: "sc-dim" }, machineLine(b)),
+    );
+  }
+  const cols: HTMLElement[] = [];
+  for (const bt of b.tracks) {
+    const d = viewOf(bt.slug);
+    if (!d) continue;
+    const t = bt.track;
+    const addable = lastOfProject(b, bt);
+    const k = refKey(bt.slug, refOf(t));
+    const colSig = JSON.stringify([t, addable, bt.machine.old, bt.machine.state, configLine(bt.slug, t.server.id), d.project?.name, Math.floor(Date.now() / 60_000)]);
+    let c = columnEls.get(k);
+    if (c?.sig !== colSig) {
+      const top = c?.el.querySelector(".sc-queue")?.scrollTop ?? 0;
+      c = { sig: colSig, el: trackEl(d, bt.machine, t, false, addable) };
+      columnEls.set(k, c);
+      rebuilt.push([c.el, top]);
+    }
+    cols.push(c.el);
+  }
+  const fk = `free\u0001${b.server.id}`;
+  const freeSig = JSON.stringify([b.state, b.free, b.server.label]);
+  let f = columnEls.get(fk);
+  if (f?.sig !== freeSig) {
+    f = { sig: freeSig, el: freeEl(b) };
+    columnEls.set(fk, f);
+  }
+  cols.push(f.el);
+  reconcile(m.body, cols);
+  return m.el;
+}
+
+// ---- Bereit (grouped by project)
+
+interface ReadyGroup {
+  slug: string;
+  lists: ReadyLists;
+}
+
+function readyGroups(d: Derived): ReadyGroup[] {
+  return [...d.views.values()].map((v) => {
+    const planned = plannedIssues(v.plan);
+    return { slug: v.slug, lists: readyLists(state.jiras.get(v.slug)?.tickets ?? [], (n) => planned.has(n), v.project?.jira.states.selected ?? null) };
+  });
+}
+
+/** A project's „Bereit“ stories: heading with tag and count (folds, persisted), the first few, „+ N weitere“. */
+function readyGroupEl(g: ReadyGroup, phone: boolean): HTMLElement {
+  const list = g.lists.ready;
+  const open = list.length > 0 && !closedGroups().includes(g.slug);
+  const shown = moreShown.has(g.slug) ? list : list.slice(0, READY_FIRST);
+  const name = projectName(g.slug);
+  return h(
+    "div",
+    { class: "sc-rgroup" },
+    h(
+      "button",
+      { class: "sc-rgroup-head", "data-act": "group", "data-slug": g.slug, "aria-expanded": String(open), disabled: !list.length, title: open ? `${name} einklappen` : `${name} aufklappen` },
+      icon(open ? ICON.chevDown : ICON.chevRight, "sc-ico"),
+      phone ? h("b", {}, name) : projectTag(g.slug),
+      h("span", { class: "sc-rcount" }, list.length),
+      !list.length ? h("span", { class: "sc-dim sc-rnote" }, "nichts bereit") : phone && open ? h("span", { class: "sc-dim sc-rnote" }, "Reihenfolge des Projekts") : null,
+    ),
+    open
+      ? h(
+          "ul",
+          { class: "sc-rgroup-list" },
+          ...shown.map((s) => h("li", {}, storyCard(g.slug, { key: s.key, title: s.title, total: s.total }, null, { tag: true, kids: phone }))),
+        )
+      : null,
+    open && shown.length < list.length ? h("button", { class: "link sc-rmore", "data-act": "more", "data-slug": g.slug }, `+ ${list.length - shown.length} weitere`) : null,
+  );
+}
+
+/** „Zu grillen“ / „Ohne Story“ of every visible project, folded; each ticket opens in the Tickets view. */
+function foldEl(key: keyof typeof folds, label: string, groups: readonly ReadyGroup[]): HTMLElement {
+  const items: [string, ReadyStory][] = groups.flatMap((g) => g.lists[key].map((s): [string, ReadyStory] => [g.slug, s]));
+  const several = groups.length > 1;
   return h(
     "div",
     { class: "sc-fold" },
@@ -590,20 +946,30 @@ function foldEl(key: keyof typeof folds, label: string, list: readonly ReadyStor
       { class: "sc-fold-btn", "data-act": "fold", "data-fold": key, "aria-expanded": String(folds[key]) },
       icon(folds[key] ? ICON.chevDown : ICON.chevRight, "sc-ico"),
       h("span", {}, label),
-      h("span", { class: "sc-count" }, list.length),
+      h("span", { class: "sc-count" }, items.length),
     ),
     folds[key]
       ? h(
           "ul",
           { class: "sc-fold-list" },
-          ...list.map((s) => h("li", {}, h("button", { class: "sc-fold-item", "data-act": "ticket", "data-key": s.key }, h("span", { class: "sc-key" }, s.key), " ", s.title))),
+          ...items.map(([slug, s]) =>
+            h("li", {}, h("button", { class: "sc-fold-item", "data-act": "ticket", "data-slug": slug, "data-key": s.key }, several ? projectTag(slug) : null, h("span", { class: "sc-key" }, s.key), " ", s.title)),
+          ),
         )
       : null,
   );
 }
 
-function renderReady(lists: ReadyLists): void {
-  const sig = JSON.stringify([lists, folds]);
+const readyTotal = (groups: readonly ReadyGroup[]) => groups.reduce((n, g) => n + g.lists.ready.length, 0);
+
+function readyBody(groups: readonly ReadyGroup[], phone: boolean): HTMLElement[] {
+  return groups.length && readyTotal(groups)
+    ? groups.map((g) => readyGroupEl(g, phone))
+    : [h("p", { class: "sc-dim sc-pad" }, groups.length ? "Nichts bereit – erst grillen (Tickets)." : "Projekte werden gesucht …")];
+}
+
+function renderReady(groups: readonly ReadyGroup[]): void {
+  const sig = JSON.stringify([groups, folds, closedGroups(), [...moreShown]]);
   if (sig === readySig) return;
   readySig = sig;
   fill(
@@ -611,15 +977,11 @@ function renderReady(lists: ReadyLists): void {
     h(
       "header",
       { class: "sc-ready-head" },
-      h("span", {}, h("b", {}, "Bereit"), " ", h("span", { class: "sc-dim" }, lists.ready.length)),
-      h("span", { class: "sc-dim" }, "gegrillt, noch keiner Maschine zugeteilt"),
+      h("span", {}, h("b", {}, "Bereit"), " ", h("span", { class: "sc-dim" }, readyTotal(groups))),
+      h("span", { class: "sc-dim" }, "gegrillt, keiner Maschine zugeteilt"),
     ),
-    h(
-      "div",
-      { class: "sc-ready-list", "data-list": true },
-      ...(lists.ready.length ? readyCards(lists.ready) : [h("p", { class: "sc-dim sc-pad" }, "Nichts bereit – erst grillen (Tickets).")]),
-    ),
-    h("div", { class: "sc-ready-folds" }, foldEl("grill", "Zu grillen", lists.grill), foldEl("noStory", "Ohne Story", lists.noStory)),
+    h("div", { class: "sc-ready-list", "data-list": true }, ...readyBody(groups, false)),
+    h("div", { class: "sc-ready-folds" }, foldEl("grill", "Zu grillen", groups), foldEl("noStory", "Ohne Story", groups)),
   );
 }
 
@@ -627,27 +989,26 @@ function renderReady(lists: ReadyLists): void {
 
 export function renderPlan(): void {
   if (!root || dragging()) return;
-  const d = projectView(viewSlug());
+  const d = derive();
   last = d;
-  const planned = plannedIssues(d.plan);
-  const lists = readyLists(state.jiras.get(d.slug)?.tickets ?? [], (n) => planned.has(n), d.project?.jira.states.selected ?? null);
-  const tracks = allTracks(d.plan);
-  const severalTracks = d.plan.some((m) => m.tracks.length > 1);
-  const nothing = tracks.every((t) => !t.segments.length && !t.run);
+  const groups = readyGroups(d);
+  const nothing = d.machines.every((b) => !b.tracks.length);
+  const all = projects();
+  const picked = visibleProjects();
   hintEl.hidden = nothing && !isNarrow();
   hintEl.replaceChildren(
     icon(ICON.arrowRight, "sc-ico"),
-    severalTracks
-      ? "Spuren bauen gleichzeitig · jede arbeitet ihre Liste von oben nach unten ab · ＋ im Kopf legt eine weitere Spur an"
-      : "Maschinen bauen gleichzeitig · jede arbeitet ihre Liste von oben nach unten ab · Ziehen ändert Maschine und Reihenfolge",
+    picked.length < all.length
+      ? `Gefiltert auf ${listText(picked.map((p) => p.name))} · die Auswahl bleibt gespeichert`
+      : "Alle Projekte nebeneinander · je Maschine ihre Spuren · „Frei“ startet eine Story in der nächsten freien Spur ihres Projekts",
   );
-  renderIntro(nothing && !isNarrow() && tracks.length > 0);
+  renderIntro(nothing && !isNarrow() && d.machines.length > 0);
   const narrow = isNarrow();
   wideEl.hidden = narrow;
   narrowEl.hidden = !narrow;
-  if (narrow) renderPhone(d, lists);
+  if (narrow) renderPhone(d, groups);
   else {
-    renderReady(lists);
+    renderReady(groups);
     renderLanes(d);
   }
   renderStory();
@@ -659,7 +1020,7 @@ function renderIntro(show: boolean): void {
   const step = (n: number, title: string, text: string) => h("div", { class: "sc-intro-step" }, h("span", { class: "sc-num" }, n), h("span", {}, h("b", {}, title), h("span", { class: "sc-dim" }, text)));
   fill(
     introEl,
-    step(1, "Story auf eine freie Maschine ziehen", "Sie startet sofort. Spalten nebeneinander bauen gleichzeitig."),
+    step(1, "Story auf „Frei“ einer Maschine ziehen", "Sie startet sofort in einer Spur ihres Projekts. Spuren nebeneinander bauen gleichzeitig."),
     step(2, "Weitere darunter ziehen", "Oben zuerst. Zwei verbinden = ein PR."),
     step(3, "Anhalten, wann du willst", "Die laufende Story wird fertig, danach ▷ Fortsetzen."),
   );
@@ -672,74 +1033,114 @@ function restoreTop(lane: Element, top: number): void {
   if (q) q.scrollTop = top;
 }
 
-function renderLanes(d: ProjectView): void {
-  const els: HTMLElement[] = [];
+function renderLanes(d: Derived): void {
   const rebuilt: [HTMLElement, number][] = [];
-  for (const m of d.plan)
-    for (const t of m.tracks) {
-      const k = refKey(refOf(t));
-      const sig = JSON.stringify([t, m.tracks.length, m.old, m.state, configLine(t.server.id), d.project?.name, Math.floor(Date.now() / 60_000)]);
-      let c = columnEls.get(k);
-      if (c?.sig !== sig) {
-        const top = c?.el.querySelector(".sc-queue")?.scrollTop ?? 0;
-        c = { sig, el: trackEl(d, m, t, false) };
-        columnEls.set(k, c);
-        rebuilt.push([c.el, top]);
-      }
-      els.push(c.el);
-    }
-  reconcile(lanesEl, els.length ? els : [h("p", { class: "sc-dim sc-pad" }, state.servers.length ? "Kein Rechner hat dieses Projekt ausgecheckt." : "Rechner werden gesucht …")]);
+  const els = d.machines.map((b) => machineEl(b, rebuilt));
+  reconcile(lanesEl, els.length ? els : [h("p", { class: "sc-dim sc-pad" }, "Rechner werden gesucht …")]);
   for (const [el, top] of rebuilt) restoreTop(el, top);
 }
 
 // ---- phone
 
-function stripCard(d: ProjectView, t: PlanTrack, m: PlanMachine, on: boolean): HTMLElement {
+function stripCard(d: ProjectView, t: PlanTrack, on: boolean): HTMLElement {
   const run = t.segments.find((s) => s.started);
-  const kids = run ? run.stories.flatMap((s) => kidsOf(d, s, t.run)) : [];
+  const halted = interrupted(t) ? t.segments[0] : undefined;
+  const kids = run ? run.stories.flatMap((s) => kidsOf(d, s, t.run)) : halted ? halted.stories.flatMap((s) => kidsOf(d, s, null)) : [];
   // the run's own issues, as the run card's foot and Läufe & Grills count them; the bar shows all children
   const p = t.run?.progress;
   const count = p?.total ? `${p.merged}/${p.total}` : `${kids.filter((k) => k.status === "merged").length}/${kids.length}`;
   const waiting = t.segments.filter((s) => !s.started).length;
   // waiting: the state alone („wartet auf dich“), the bar shows the progress
-  const sub = run && t.state !== "waiting" ? `${trackLabel(t)} · ${count}` : t.state === "paused" && waiting ? `${trackLabel(t)} · ${waiting}` : trackLabel(t);
+  const sub = (run || halted) && t.state !== "waiting" ? `${stateText(t)} · ${count}` : t.state === "paused" && waiting ? `${stateText(t)} · ${waiting}` : stateText(t);
   return h(
     "button",
-    { class: `sc-strip-card${on ? " on" : ""}`, "data-act": "pick", "data-server": t.server.id, "data-track": t.id, "data-column": stripKey(refOf(t)), "data-state": t.state },
-    h("span", { class: "sc-lane-row" }, h("span", { class: "sc-dot", "data-state": t.state }), h("b", {}, m.tracks.length > 1 ? `${t.server.label} · ${t.index}` : t.server.label)),
-    h("span", { class: "sc-state", "data-state": t.state }, sub),
+    {
+      class: `sc-strip-card${on ? " on" : ""}`,
+      "data-act": "pick",
+      "data-slug": d.slug,
+      "data-server": t.server.id,
+      "data-track": t.id,
+      "data-column": colKey("strip", d.slug, refOf(t)),
+      "data-state": shownState(t),
+    },
+    h("span", { class: "sc-lane-row" }, h("span", { class: "sc-dot", "data-state": shownState(t) }), projectTag(d.slug), h("b", {}, `Spur ${t.index}`)),
+    h("span", { class: "sc-state", "data-state": shownState(t) }, sub),
     kids.length ? kidBar(kids, `${count} gemergt`, true) : h("span", { class: "sc-bar mini" }, h("span", { class: "seg empty" })),
   );
 }
 
-function renderPhone(d: ProjectView, lists: ReadyLists): void {
-  const tracks = allTracks(d.plan);
-  let sel = tracks.find((t) => refKey(refOf(t)) === selected()) ?? tracks[0];
-  if (!sel) {
-    reconcile(laneHostEl, [h("p", { class: "sc-dim sc-pad" }, state.servers.length ? "Kein Rechner hat dieses Projekt ausgecheckt." : "Rechner werden gesucht …")]);
-    return;
+/** The phone's „Frei“ card: at rest „＋ Frei“ (a tap opens „Bereit“); while a story hangs what a drop there does. */
+function freeCardBody(b: MachineBlock, slot: FreeSlot | null, dragged: boolean): (HTMLElement | string)[] {
+  if (b.state === "offline") return [h("b", {}, "Frei"), h("span", { class: "sc-state" }, "offline")];
+  if (!dragged || !slot) {
+    const none = b.free.every((s) => s.missing || !s.target);
+    return [h("span", { class: "sc-lane-row" }, icon(ICON.plus, "sc-ico"), h("b", {}, "Frei")), none ? h("span", { class: "sc-state" }, "nichts ausgecheckt") : ""];
   }
-  const m = d.plan.find((x) => x.server.id === sel?.server.id) as PlanMachine;
-  sel = sel as PlanTrack;
-  const sig = JSON.stringify([tracks, refKey(refOf(sel)), lists.ready, sheetOpen, m.old, configLine(sel.server.id), Math.floor(Date.now() / 60_000)]);
+  if (slot.missing) return [missingEl(slot, b, true)];
+  if (!slot.target) return [h("b", {}, "Frei"), h("span", { class: "sc-state" }, "hollr aktualisieren")];
+  return [h("span", { class: "sc-lane-row" }, icon(ICON.plus, "sc-ico"), h("b", {}, "Frei")), h("span", { class: "sc-state" }, "startet sofort")];
+}
+
+function phoneMachine(b: MachineBlock, sel: BlockTrack | undefined): HTMLElement {
+  return h(
+    "section",
+    { class: "sc-pm", "data-server": b.server.id },
+    h(
+      "span",
+      { class: "sc-lane-row sc-pm-head" },
+      h("span", { class: "sc-dot", "data-state": b.state === "ok" ? (b.tracks.some((x) => x.track.state === "running") ? "running" : "online") : "offline" }),
+      h("b", {}, b.server.label),
+      h("span", { class: "sc-dim" }, machineLine(b).replace(/^dieser Mac · /, "")),
+    ),
+    h(
+      "div",
+      { class: "sc-pm-row" },
+      ...b.tracks.flatMap((bt) => {
+        const d = viewOf(bt.slug);
+        return d ? [stripCard(d, bt.track, bt === sel)] : [];
+      }),
+      h(
+        "button",
+        { class: "sc-strip-card sc-strip-free", "data-act": "sheet", "data-column": freeKey("sfree", b.server.id), "data-free": b.server.id, "aria-label": `${b.server.label}: Frei` },
+        ...freeCardBody(b, null, false),
+      ),
+    ),
+  );
+}
+
+function renderPhone(d: Derived, groups: readonly ReadyGroup[]): void {
+  const tracks = d.machines.flatMap((b) => b.tracks);
+  const sel = tracks.find((bt) => refKey(bt.slug, refOf(bt.track)) === selected()) ?? tracks[0];
+  const selView = sel && viewOf(sel.slug);
+  const sig = JSON.stringify([
+    d.machines.map((b) => [b.server, b.state, b.free, b.tracks.map((x) => [x.slug, x.track, x.machine.old])]),
+    sel ? refKey(sel.slug, refOf(sel.track)) : "",
+    groups,
+    sheetOpen,
+    folds,
+    closedGroups(),
+    [...moreShown],
+    sel ? configLine(sel.slug, sel.track.server.id) : "",
+    Math.floor(Date.now() / 60_000),
+  ]);
   if (sig === narrowSig) return;
   narrowSig = sig;
-  const several = d.plan.some((x) => x.tracks.length > 1);
-  stripCapEl.replaceChildren(icon(ICON.move, "sc-ico"), several ? "Spuren bauen gleichzeitig · seitlich wischen" : "Maschinen bauen gleichzeitig");
-  const addable = m.state === "ok" && !m.old;
-  reconcile(stripEl, [
-    ...tracks.map((t) => stripCard(d, t, d.plan.find((x) => x.server.id === t.server.id) as PlanMachine, t === sel)),
-    addable
-      ? h("button", { class: "sc-strip-add", "data-act": "add-track", "data-server": sel.server.id, "aria-label": `Weitere Spur auf ${sel.server.label}` }, icon(ICON.plus, "sc-ico"))
-      : h("span"),
-  ]);
-  const top = laneHostEl.querySelector(".sc-queue")?.scrollTop ?? 0;
-  const lane = trackEl(d, m, sel, true);
-  fill(laneHostEl, lane);
-  // the same track again: where its list was scrolled to (another track starts at the top)
-  if (laneHostEl.dataset.track === refKey(refOf(sel))) restoreTop(lane, top);
-  laneHostEl.dataset.track = refKey(refOf(sel));
-  const foot = footOf(sel);
+  stripCapEl.replaceChildren(icon(ICON.move, "sc-ico"), "Spuren je Maschine · seitlich wischen");
+  reconcile(stripEl, d.machines.map((b) => phoneMachine(b, sel)));
+  if (sel && selView) {
+    const top = laneHostEl.querySelector(".sc-queue")?.scrollTop ?? 0;
+    const lane = trackEl(selView, sel.machine, sel.track, true, false);
+    fill(laneHostEl, lane);
+    // the same track again: where its list was scrolled to (another track starts at the top)
+    const key = refKey(sel.slug, refOf(sel.track));
+    if (laneHostEl.dataset.track === key) restoreTop(lane, top);
+    laneHostEl.dataset.track = key;
+  } else
+    fill(
+      laneHostEl,
+      h("p", { class: "sc-dim sc-pad" }, d.machines.length ? "Noch keine Spur – eine Story aus „Bereit“ auf „Frei“ einer Maschine ziehen startet sie sofort." : "Rechner werden gesucht …"),
+    );
+  const foot = sel ? footOf(sel.slug, sel.track) : null;
   fill(
     footEl,
     foot ? foot : h("span", { class: "sc-grow" }),
@@ -748,7 +1149,7 @@ function renderPhone(d: ProjectView, lists: ReadyLists): void {
       { class: `btn sc-ready-btn${sheetOpen ? " on" : ""}`, "data-act": "sheet", "aria-expanded": String(sheetOpen) },
       icon(ICON.plus, "sc-ico"),
       "Bereit",
-      h("span", { class: "sc-count" }, lists.ready.length),
+      h("span", { class: "sc-count" }, readyTotal(groups)),
     ),
   );
   sheetEl.hidden = !sheetOpen;
@@ -756,18 +1157,22 @@ function renderPhone(d: ProjectView, lists: ReadyLists): void {
     fill(
       sheetEl,
       h("button", { class: "sc-handle", "data-act": "sheet", "aria-label": "Bereit schließen" }),
-      h("header", { class: "sc-ready-head" }, h("b", {}, "Bereit"), h("span", { class: "sc-dim" }, "gegrillt, noch keiner Maschine zugeteilt")),
-      h("div", { class: "sc-ready-list", "data-list": true }, ...(lists.ready.length ? readyCards(lists.ready) : [h("p", { class: "sc-dim" }, "Nichts bereit – erst grillen (Tickets).")])),
-      h("p", { class: "sc-sheet-hint" }, icon(ICON.arrowRight, "sc-ico"), "Halten und nach oben auf eine Maschine ziehen. Auf einer freien startet sie sofort."),
+      h(
+        "header",
+        { class: "sc-ready-head" },
+        h("span", {}, h("b", {}, "Bereit"), " ", h("span", { class: "sc-dim" }, readyTotal(groups))),
+        h("span", { class: "sc-dim" }, `gegrillt, noch keiner Spur zugeteilt${groups.length > 1 ? " · alle Projekte" : ""}`),
+      ),
+      h("div", { class: "sc-ready-list", "data-list": true }, ...readyBody(groups, true)),
+      h("p", { class: "sc-sheet-hint" }, icon(ICON.arrowRight, "sc-ico"), "Halten und nach oben auf eine Spur des eigenen Projekts ziehen – oder auf „Frei“, dann startet sie sofort."),
     );
 }
 
 // ---- story menu
 
 function storyMenu(ref: CardRef, anchor: Element): void {
-  const slug = shown();
-  const from = ref.from;
-  const t = trackOf(from ?? undefined);
+  const { slug, from } = ref;
+  const t = trackOf(slug, from);
   const hit = t && findStory(t.segments, ref.key);
   if (!from || !t || !hit) return;
   const story = hit.story;
@@ -795,8 +1200,9 @@ function storyMenu(ref: CardRef, anchor: Element): void {
       h("hr"),
       menuRow(ICON.x, "Aus dem Plan nehmen", { danger: true, run: () => done(removeFromPlan(slug, from.server, from.track, ref.key)) }),
     );
+  // the project's own tracks only: a story never leaves its repo
   const others = () => {
-    const plan = last?.plan ?? [];
+    const plan = viewOf(slug)?.plan ?? [];
     fill(
       body,
       menuRow(ICON.chevLeft, "Zurück", { run: main }),
@@ -804,7 +1210,7 @@ function storyMenu(ref: CardRef, anchor: Element): void {
       ...plan.flatMap((m) => [
         ...m.tracks
           .filter((x) => x !== t && m.state !== "setup" && !m.old)
-          .map((x) => menuRow(ICON.arrowRight, m.tracks.length > 1 ? `${x.server.label} · Spur ${x.index}` : x.server.label, { right: trackLabel(x), run: () => done(moveStoryTo(slug, ref.key, from, refOf(x), null)) })),
+          .map((x) => menuRow(ICON.arrowRight, `${x.server.label} · Spur ${x.index}`, { right: stateText(x), run: () => done(moveStoryTo(slug, ref.key, from, refOf(x), null)) })),
         ...(m.state === "ok" && !m.old ? [menuRow(ICON.plus, `Neue Spur auf ${m.server.label}`, { run: () => done(moveToNewTrack(slug, ref.key, from, m.server.id)) })] : []),
       ]),
     );
@@ -824,16 +1230,18 @@ const AFTER_PR: Readonly<Record<Exclude<RunTest, "none">, { label: string; title
 };
 
 /**
- * „So baut <Rechner>“ (Recto „Lauf einstellen“, sandcastle-neu-4 with the machine's models): build agents,
- * parallelism, what follows the PR, and the model of the run's session. The machine is asked for its models when the
- * form opens; one with an older hollr answers none, and the form is the one from before them. No agent is pinned
- * unless the user picks one here (or one is stored): parallelism or the test server alone never store the model.
+ * „Lauf einstellen · <projekt> · <rechner> · Spur N“ (Recto `sandcastle-alle` „Lauf einstellen“, the form of
+ * sandcastle-neu-4 with the machine's models): build agents, parallelism, what follows the PR, and the model of the
+ * run's session – stored per project and machine, so every track of the project there follows it. The machine is
+ * asked for its models when the form opens; one with an older hollr answers none, and the form is the one from
+ * before them. No agent is pinned unless the user picks one here (or one is stored): parallelism or the test server
+ * alone never store the model.
  */
-function settingsPopover(server: string, anchor: Element): void {
-  const slug = shown();
-  const p = projectOn(server, slug) ?? last?.project;
+function settingsPopover(slug: string, server: string, track: string, anchor: Element): void {
+  const p = projectOn(server, slug) ?? viewOf(slug)?.project;
   if (!p) return;
-  const label = state.servers.find((s) => s.id === server)?.label ?? server;
+  const label = serverLabel(server);
+  const index = trackOf(slug, { server, track })?.index;
   const stored = queueOf(slug, server)?.config ?? null;
   let cfg: StoredRunConfig = { ...(stored ?? defaultFormConfig(p)) };
   const agents = p.agents.length ? p.agents : [{ key: p.defaults.agent, label: p.defaults.agent, harness: "", model: "" }];
@@ -959,7 +1367,7 @@ function settingsPopover(server: string, anchor: Element): void {
     const pick = sessionFields(m, session.pick);
     if (m && (pick.model || pick.effort)) {
       state.runSessionPicks.set(pickKey(server, slug), { model: pick.model ?? "", effort: pick.effort ?? "" });
-      toast(`Nächster Start auf ${label}: Lauf-Sitzung mit ${choiceText(startChoice(m, "sandcastleSession", session.pick), m.omp)}`, "info");
+      toast(`Nächster Start von ${projectName(slug)} auf ${label}: Lauf-Sitzung mit ${choiceText(startChoice(m, "sandcastleSession", session.pick), m.omp)}`, "info");
     } else state.runSessionPicks.delete(pickKey(server, slug));
     close();
   }
@@ -967,7 +1375,8 @@ function settingsPopover(server: string, anchor: Element): void {
     preview.hidden = false;
     preview.textContent = "…";
     facts.hidden = true;
-    const next = machineOf(server)?.tracks.flatMap((t) => t.segments.filter((s) => !s.started)).find(Boolean);
+    const t = trackOf(slug, { server, track });
+    const next = (t?.segments ?? machineOf(slug, server)?.tracks.flatMap((x) => x.segments) ?? []).find((s) => !s.started);
     try {
       const r = await sc.preview(server, slug, runConfigPatch({ ...cfg, split: "batch" }, p, legacy()), next?.stories.flatMap((s) => s.ns) ?? [], sessionFields(models(), session.pick));
       preview.textContent = r.prompt;
@@ -979,7 +1388,10 @@ function settingsPopover(server: string, anchor: Element): void {
     }
   }
   paint();
-  close = popover(anchor, body, { title: h("header", { class: "sc-pop-title" }, h("b", {}, `So baut ${label}`), h("span", { class: "sc-dim" }, isNarrow() ? "gilt ab dem nächsten Start" : "ab dem nächsten Start")) });
+  const title = ["Lauf einstellen", p.name, label, index ? `Spur ${index}` : null].filter(Boolean).join(" · ");
+  close = popover(anchor, body, {
+    title: h("header", { class: "sc-pop-title sc-set-title" }, h("b", {}, title), h("span", { class: "sc-dim" }, `ab dem nächsten Start · für jede Spur von ${p.name} auf ${label}`)),
+  });
   reloadMachineModels(server).then(() => {
     paint();
     // the track's config line follows the same answer
@@ -989,18 +1401,18 @@ function settingsPopover(server: string, anchor: Element): void {
 
 // ---- Story-Details
 
-let story: { key: string; from: TrackRef | null } | null = null;
+let story: { slug: string; key: string; from: TrackRef | null } | null = null;
 let storyPanel: HTMLElement | null = null;
 let storySig = "";
 
-function openStory(key: string, from: TrackRef | null): void {
+function openStory(slug: string, key: string, from: TrackRef | null): void {
   storyPanel = claimPanel(() => {
     storyPanel?.classList.remove("sc-detail");
     story = null;
     storyPanel = null;
   });
   storyPanel.classList.add("sc-detail");
-  story = { key, from };
+  story = { slug, key, from };
   storySig = "";
   renderStory();
 }
@@ -1013,21 +1425,21 @@ const STEPS = [
 
 function renderStory(): void {
   if (!story || !storyPanel || !last) return;
-  const d = last;
-  const { key, from } = story;
-  const t = trackOf(from ?? undefined);
+  const { slug, key, from } = story;
+  const d = viewOf(slug) ?? projectView(slug);
+  const t = trackOf(slug, from) ?? (from ? d.plan.find((m) => m.server.id === from.server)?.tracks.find((x) => x.id === from.track) : undefined);
   const seg = t?.segments.find((s) => s.stories.some((x) => x.key === key));
   const s = seg?.stories.find((x) => x.key === key);
-  const ticket = state.jiras.get(d.slug)?.tickets.find((x) => x.key === key);
+  const ticket = state.jiras.get(slug)?.tickets.find((x) => x.key === key);
   const run = seg?.started ? (t?.run ?? null) : null;
   const children = s?.children ?? ticket?.family.children.map((c) => c.n) ?? [];
   const kids = s ? kidsOf(d, s, run) : children.map((n) => childStatus(n, { phase: d.issues.get(n)?.state === "closed" ? "merged" : undefined, flow: null, blind: false }));
   const titles = new Map(children.map((n) => [n, d.issues.get(n)?.title ?? run?.issues.find((i) => i.n === n)?.title ?? ""]));
-  const sig = JSON.stringify([key, t?.state, t?.index, seg?.started, s, run, kids, [...titles], ticket?.summary, isNarrow(), Math.floor(Date.now() / 60_000)]);
+  const sig = JSON.stringify([slug, key, t?.state, t?.index, seg?.started, s, run, kids, [...titles], ticket?.summary, isNarrow(), Math.floor(Date.now() / 60_000)]);
   if (sig === storySig) return;
   storySig = sig;
   const title = s?.title ?? ticket?.summary ?? key;
-  const where = t ? `${t.server.label}${(machineOf(t.server.id)?.tracks.length ?? 1) > 1 ? ` · Spur ${t.index}` : ""}` : "";
+  const where = t ? `${t.server.label} · Spur ${t.index}` : "";
   const pos = seg && t ? t.segments.indexOf(seg) + 1 : 0;
   const badge = run
     ? h("span", { class: "sc-badge", "data-tone": run.status === "waiting" ? "waiting" : "running" }, run.status === "waiting" ? `wartet auf dich · ${where}` : `läuft auf ${where}`)
@@ -1037,7 +1449,7 @@ function renderStory(): void {
   const r = run ? roundLine(run.flow, false, kids) : null;
   const at = run && r ? STEPS.findIndex((x) => x.id === r.step) : -1;
   const merged = kids.filter((k) => k.status === "merged").length;
-  const cfg = t ? runConfigOf(d.slug, t.server.id) : null;
+  const cfg = t ? runConfigOf(slug, t.server.id) : null;
   const roles = workGroups(kids);
   const stop = h("button", { class: "btn sc-danger" }, icon(ICON.x, "sc-ico"), isNarrow() ? "Stoppen" : "Lauf stoppen");
   stop.addEventListener("click", () => {
@@ -1052,18 +1464,18 @@ function renderStory(): void {
       return;
     }
     stop.disabled = true;
-    stopTrack(d.slug, t.server.id, t.id);
+    stopTrack(slug, t.server.id, t.id);
   });
   fill(
     storyPanel,
     isNarrow() ? h("span", { class: "sc-handle" }) : null,
-    h("div", { class: "sc-detail-head" }, h("span", { class: "sc-key" }, key), badge, h("span", { class: "sc-grow" }), h("button", { class: "btn ghost", "aria-label": "Schließen", onclick: closeSidebar }, "✕")),
+    h("div", { class: "sc-detail-head" }, projectTag(slug), h("span", { class: "sc-key" }, key), badge, h("span", { class: "sc-grow" }), h("button", { class: "btn ghost", "aria-label": "Schließen", onclick: closeSidebar }, "✕")),
     h(
       "div",
       { class: "sc-detail-body" },
       h("h2", { class: "sc-detail-title" }, withoutKey(title, key)),
       run && cfg
-        ? h("p", { class: "sc-dim small" }, `seit ${since(run.startedAt)} · ${configLine(t?.server.id ?? "")} · ${TEST_AFTER[cfg.test]}`)
+        ? h("p", { class: "sc-dim small" }, `seit ${since(run.startedAt)} · ${configLine(slug, t?.server.id ?? "")} · ${TEST_AFTER[cfg.test]}`)
         : null,
       run && r
         ? h(
@@ -1124,11 +1536,10 @@ function renderStory(): void {
             stop,
           ]
         : [
-            ticket ? h("button", { class: "btn", onclick: () => hooks.openTicket(d.slug, key) }, "Ticket öffnen") : null,
+            ticket ? h("button", { class: "btn", onclick: () => hooks.openTicket(slug, key) }, "Ticket öffnen") : null,
             h("span", { class: "sc-grow" }),
-            t && from ? h("button", { class: "btn sc-danger", onclick: () => removeFromPlan(d.slug, from.server, from.track, key).then(() => closeSidebar()) }, "Aus dem Plan nehmen") : null,
+            t && from ? h("button", { class: "btn sc-danger", onclick: () => removeFromPlan(slug, from.server, from.track, key).then(() => closeSidebar()) }, "Aus dem Plan nehmen") : null,
           ]),
     ),
   );
 }
-
