@@ -73,9 +73,6 @@ export function visibleProjects(): Project[] {
   return picked.length ? picked : all;
 }
 
-/** The project the single-project views (Laufplan, Tickets, details) show until they show every visible one. */
-export const viewSlug = (): string => visibleProjects()[0]?.slug ?? "";
-
 /** The project as checked out on a given machine (root, agents and support differ per machine). */
 export const projectOn = (server: string, slug: string) =>
   state.machineProjects.get(server)?.find((p) => p.slug === slug && !p.error);

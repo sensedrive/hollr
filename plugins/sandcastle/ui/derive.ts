@@ -74,6 +74,8 @@ export function derive(): Derived {
   const machines = machineBlocks(
     machinesInOrder(),
     [...views.values()].map((v) => ({ slug: v.slug, name: v.project?.name ?? v.slug, plan: v.plan })),
+    // until a machine's project list answers, its „Frei“ says nothing about a missing checkout
+    (id) => state.fresh.projects.has(id),
   );
   return { views, machines };
 }

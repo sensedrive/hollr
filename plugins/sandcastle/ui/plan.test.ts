@@ -5,6 +5,7 @@ import {
   fileSegments,
   freeSlot,
   insertStory,
+  interruptedOpen,
   linkNext,
   machineBlocks,
   moveBetween,
@@ -325,7 +326,23 @@ describe("machine blocks (every project at once)", () => {
 
   test("an older gate takes no drop: no target, not missing", () => {
     const [old] = planMachines(input({ servers: [server("workr")], queues: new Map([["workr", { order: [], tickets: {} }]]) }));
-    expect(freeSlot(old, "o/r", "tendr")).toEqual({ slug: "o/r", project: "tendr", target: null, missing: false });
+    expect(freeSlot(old, "o/r", "tendr")).toEqual({ slug: "o/r", project: "tendr", target: null, missing: false, pending: false });
+  });
+
+  test("a machine whose project list has not answered: pending, not missing", () => {
+    // the plan leaves out a machine without the checkout whose list is not known (planMachines `known`)
+    const known = (id: string) => id !== "mac";
+    const plan = planMachines(input({ slug: "o/alpha", servers, checkout: (id) => id === "workr", known }));
+    const waiting = machineBlocks(servers, [{ slug: "o/alpha", name: "alpha", plan }], known);
+    expect(waiting.find((b) => b.server.id === "mac")?.free).toEqual([{ slug: "o/alpha", project: "alpha", target: null, missing: false, pending: true }]);
+    // a machine that answered without the project stays missing
+    expect(waiting.find((b) => b.server.id === "new")?.free.map((f) => [f.missing, f.pending])).toEqual([[true, false]]);
+  });
+
+  test("an interrupted halt names what it left open; other halts are none", () => {
+    expect(interruptedOpen({ reason: "Unterbrochen – offen: #3871 #3944 #3947", at: "" })).toEqual([3871, 3944, 3947]);
+    expect(interruptedOpen({ reason: "#5 fehlgeschlagen: tests rot", at: "" })).toBeNull();
+    expect(interruptedOpen(null)).toBeNull();
   });
 
   test("a „Frei“ drop onto a new track is one write: the machine's tracks plus the new one holding the story", () => {

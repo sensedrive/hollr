@@ -14,6 +14,7 @@ import {
   addTrack,
   linkStory,
   moveStoryTo,
+  moveOnFree,
   moveToNewTrack,
   planOnFree,
   planStory,
@@ -41,6 +42,7 @@ import {
   dropIndex,
   type FreeSlot,
   findStory,
+  interruptedOpen,
   type MachineBlock,
   nextKey,
   type PlanMachine,
@@ -229,14 +231,8 @@ function onDrop(id: string, to: string, before: string | null): void {
   const target = colRefs.get(to);
   if (!target) return;
   if (target.track === null) {
-    if (!from) {
-      planOnFree(slug, key, target.server);
-      return;
-    }
-    const slot = slotOf(slug, target.server)?.target;
-    if (!slot) return;
-    if (slot.exists) moveStoryTo(slug, key, from, { server: target.server, track: slot.track }, null);
-    else moveToNewTrack(slug, key, from, target.server);
+    if (from) moveOnFree(slug, key, from, target.server);
+    else planOnFree(slug, key, target.server);
     return;
   }
   if (target.slug !== slug) return;
@@ -439,7 +435,7 @@ const TEST_AFTER: Readonly<Record<RunTest, string>> = {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** The server stopped a run that ended without a word (restart, killed session): „Unterbrochen – offen: #12 #13“. */
-const interrupted = (t: Pick<PlanTrack, "state" | "halt">) => t.state === "halted" && /^Unterbrochen\b/.test(t.halt?.reason ?? "");
+const interrupted = (t: Pick<PlanTrack, "state" | "halt">) => t.state === "halted" && interruptedOpen(t.halt) !== null;
 /** the state a track shows: an interrupted halt is its own („unterbrochen“, yellow) */
 const shownState = (t: PlanTrack) => (interrupted(t) ? "interrupted" : t.state);
 const stateText = (t: PlanTrack) => (interrupted(t) ? "unterbrochen" : trackLabel(t));
@@ -642,7 +638,7 @@ function segmentEl(d: ProjectView, t: PlanTrack, seg: PlanSegment, i: number): H
 
 /** „Unterbrochen – offen: #12 #13 #14 + 7“ and what ▷ Fortsetzen does. */
 function interruptedNote(t: PlanTrack): HTMLElement {
-  const open = t.halt?.reason.match(/#\d+/g) ?? [];
+  const open = (interruptedOpen(t.halt) ?? []).map((n) => `#${n}`);
   return h(
     "div",
     { class: "sc-halt" },
@@ -815,8 +811,9 @@ function freeBody(b: MachineBlock, slots: readonly FreeSlot[], dragged = false):
   const zone = (cls: string, ico: string, title: string | null, sub: string) =>
     h("div", { class: `sc-dropzone ${cls}` }, icon(ico, "sc-ico"), title ? h("b", {}, title) : null, h("span", { class: "sc-dim" }, sub));
   if (b.state === "offline") return zone("off", ICON.wifiOff, null, `${b.server.label} ist offline`);
-  const ok = slots.filter((s) => !s.missing);
+  const ok = slots.filter((s) => !s.missing && !s.pending);
   if (!ok.length) {
+    if (slots.some((s) => s.pending)) return zone("off", ICON.loader, null, `Projekte auf ${b.server.label} werden geladen …`);
     const [only] = slots;
     return only && slots.length === 1 ? missingEl(only, b) : zone("off", ICON.alert, null, `Kein sichtbares Projekt ist auf ${b.server.label} ausgecheckt`);
   }
@@ -1074,9 +1071,11 @@ function freeCardBody(b: MachineBlock, slot: FreeSlot | null, dragged: boolean):
   if (b.state === "offline") return [h("b", {}, "Frei"), h("span", { class: "sc-state" }, "offline")];
   if (!dragged || !slot) {
     const none = b.free.every((s) => s.missing || !s.target);
-    return [h("span", { class: "sc-lane-row" }, icon(ICON.plus, "sc-ico"), h("b", {}, "Frei")), none ? h("span", { class: "sc-state" }, "nichts ausgecheckt") : ""];
+    const state = b.free.some((s) => s.pending) && none ? "lädt …" : none ? "nichts ausgecheckt" : "";
+    return [h("span", { class: "sc-lane-row" }, icon(ICON.plus, "sc-ico"), h("b", {}, "Frei")), state ? h("span", { class: "sc-state" }, state) : ""];
   }
   if (slot.missing) return [missingEl(slot, b, true)];
+  if (slot.pending) return [h("b", {}, "Frei"), h("span", { class: "sc-state" }, "lädt …")];
   if (!slot.target) return [h("b", {}, "Frei"), h("span", { class: "sc-state" }, "hollr aktualisieren")];
   return [h("span", { class: "sc-lane-row" }, icon(ICON.plus, "sc-ico"), h("b", {}, "Frei")), h("span", { class: "sc-state" }, "startet sofort")];
 }

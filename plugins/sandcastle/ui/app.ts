@@ -12,6 +12,7 @@ import { fill, h, icon, reconcile } from "./dom";
 import { readHash } from "./filter";
 import { dropOpen, keyProject, type OpenTarget, parseOpen, readOpen, ticketOfIssue } from "./grill";
 import { ICON } from "./icons";
+import { interruptedOpen } from "./plan";
 import {
   cacheGet,
   cacheSet,
@@ -30,7 +31,6 @@ import {
   state,
   toast,
   type View,
-  viewSlug,
   visibleProjects,
 } from "./state";
 import { applyTheme } from "./theme";
@@ -223,7 +223,7 @@ function renderHead(): void {
   // tracks the server stopped after a run ended without a word (a restart): „N unterbrochen“
   const cut = visibleProjects().flatMap((p) =>
     [...(state.queues.get(p.slug)?.entries() ?? [])].flatMap(([server, q]) =>
-      (q.tracks ?? []).filter((t) => t.halt?.reason.startsWith("Unterbrochen")).map((t) => `${serverLabel(server)}: ${p.name} · Spur ${t.id}`),
+      (q.tracks ?? []).filter((t) => interruptedOpen(t.halt)).map((t) => `${serverLabel(server)}: ${p.name} · Spur ${t.id}`),
     ),
   );
   reconcile(pills, [
@@ -627,7 +627,7 @@ function tryOpen(): void {
       toast(`Projekt ${t.repo} gibt es auf diesem Rechner nicht.`);
       return;
     }
-    openSlug = target?.slug ?? viewSlug();
+    openSlug = target?.slug ?? visibleProjects()[0]?.slug ?? "";
     if (target && (state.filter.length !== 1 || state.filter[0] !== target.slug)) setFilter([target.slug]);
     // KEY:n opens the GitHub issue, `:n` decides below (ticket family or issue), KEY: the ticket – all in Tickets
     if (state.view !== "tickets") show("tickets");

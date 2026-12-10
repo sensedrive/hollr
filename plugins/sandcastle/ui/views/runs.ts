@@ -19,7 +19,7 @@ import { copyText, fill, fmtDate, h, icon, reconcile } from "../dom";
 import { grillFamilies, grillView, isLiveGrill, modeText } from "../grill";
 import { ICON } from "../icons";
 import { since } from "../model";
-import { storyKeyOf } from "../plan";
+import { interruptedOpen, storyKeyOf } from "../plan";
 import { errorText, hooks, projectOn, projects, queueOf, serverLabel, state, toast, visibleProjects } from "../state";
 import { blindRun, clearText, currentStation, finishedCount, loopPosition, type Station, tally, timeline } from "../timeline";
 import type { Family, Grill, LogFile, Run, Server } from "../types";
@@ -246,7 +246,8 @@ function haltsOn(server: string, runs: readonly Run[]): Halt[] {
   const end = (x: Run) => Date.parse(x.endedAt ?? x.startedAt ?? "") || 0;
   return visibleProjects().flatMap((p) =>
     (queueOf(p.slug, server)?.tracks ?? []).flatMap((t): Halt[] => {
-      if (!t.halt || !/^unterbrochen\b/i.test(t.halt.reason)) return [];
+      const open = interruptedOpen(t.halt);
+      if (!t.halt || !open) return [];
       const mine = runs.filter((r) => r.track?.slug === p.slug && r.track.id === t.id).sort((a, b) => end(b) - end(a));
       if (mine.some((r) => r.status !== "ended")) return [];
       const run = mine[0] ?? null;
@@ -256,7 +257,7 @@ function haltsOn(server: string, runs: readonly Run[]): Halt[] {
           slug: p.slug,
           track: t.id,
           reason: t.halt.reason,
-          open: [...(t.halt.reason.split("offen:")[1] ?? "").matchAll(/#(\d+)/g)].map((m) => Number(m[1])),
+          open,
           order: t.ran?.order ?? t.segments[0] ?? [],
           endedAt: run?.endedAt ?? lock?.endedAt ?? t.halt.at,
           run,

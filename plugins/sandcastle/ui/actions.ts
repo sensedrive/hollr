@@ -357,25 +357,38 @@ export function planStory(slug: string, key: string, server: string, track: stri
   return placeStory(slug, key, hit.machine, track, hit.track.segments, before, hit.track.state === "free");
 }
 
-/**
- * The „Frei“ drop: the story onto the project's free track of the machine – a new one, written with the story in one
- * `queue-set`, when it has none – and started at once.
- */
-export function planOnFree(slug: string, key: string, server: string): Promise<boolean> {
+/** The project's „Frei“ target on the machine with its PlanMachine and the track there if it exists (the implicit
+ *  „1“ or a free stored one); null after a toast saying why nothing can start there. */
+function freeTarget(slug: string, server: string): { m: PlanMachine; id: string; track: PlanTrack | undefined } | null {
   const m = machineOf(slug, server);
   const project = projectOf(slug)?.name ?? slug;
   const slot = freeSlot(m, slug, project);
   if (slot.missing || !m) {
     toast(`${project} fehlt auf ${serverLabel(server)} – einrichten`, "info");
-    return Promise.resolve(false);
+    return null;
   }
-  const target = slot.target;
-  if (!target) {
+  const id = slot.target?.track;
+  if (!id) {
     toast(blocked(slug, m) ?? `hollr auf ${m.server.label} aktualisieren.`, "info");
-    return Promise.resolve(false);
+    return null;
   }
-  const t = m.tracks.find((x) => x.id === target.track);
-  return placeStory(slug, key, m, target.track, t ? t.segments : null, null, true);
+  return { m, id, track: m.tracks.find((t) => t.id === id) };
+}
+
+/**
+ * The „Frei“ drop from „Bereit“: the story onto the project's free track of the machine – a new one, written with the
+ * story in one `queue-set`, when it has none – and started at once.
+ */
+export function planOnFree(slug: string, key: string, server: string): Promise<boolean> {
+  const hit = freeTarget(slug, server);
+  return hit ? placeStory(slug, key, hit.m, hit.id, hit.track?.segments ?? null, null, true) : Promise.resolve(false);
+}
+
+/** A planned story dragged onto „Frei“: onto that free track (or a new one) and started at once. */
+export function moveOnFree(slug: string, key: string, from: TrackRef, server: string): Promise<boolean> {
+  const hit = freeTarget(slug, server);
+  if (!hit) return Promise.resolve(false);
+  return hit.track ? moveStoryTo(slug, key, from, { server, track: hit.id }, null) : moveToNewTrack(slug, key, from, server);
 }
 
 export interface TrackRef {
