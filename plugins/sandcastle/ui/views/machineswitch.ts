@@ -5,13 +5,14 @@
  * appear (and the list moves, if there is one). File contents only pass through this page (source gate → target
  * gate) and are never kept, cached or logged.
  */
+import { machineWrite } from "../actions";
 import { sc } from "../api";
 import { projectView } from "../derive";
 import { fill, h, icon } from "../dom";
 import { ICON } from "../icons";
 import { checkSummary, copyRows, nextStep, SETUP_STEPS, type SetupStep, type SwitchTarget, sizeText, stepDone, switchTargets } from "../machine";
 import { planMove } from "../plan";
-import { errorText, hooks, projectOn, serverLabel, setQueue, state } from "../state";
+import { errorText, hooks, projectOn, queueOf, serverLabel, state } from "../state";
 import type { CheckItem, SetupCheck, SetupFileInfo, SetupFilePath, SetupJob } from "../types";
 import { projectTag } from "./sidebar";
 
@@ -119,9 +120,10 @@ export function machineSwitchModal(slug: string, source: string, opts: { stories
     const there = plan.find((m) => m.server.id === to);
     const m = from && there && planMove(from, there);
     if (!m) throw new Error("Auf den Spuren wartet nichts – es gibt nichts umzuziehen.");
-    // the target first: a failure in between leaves the stories on both, never on none
-    setQueue(slug, to, await sc.queueSet(to, slug, m.target));
-    setQueue(slug, source, await sc.queueSet(source, slug, m.source));
+    // the target first: a failure in between leaves the stories on both, never on none; each from the plan just read
+    // (a machine whose plan changed since refuses, „Erneut versuchen“ reads it again)
+    await machineWrite(to, slug, () => sc.queueSet(to, slug, m.target, queueOf(slug, to)?.rev));
+    await machineWrite(source, slug, () => sc.queueSet(source, slug, m.source, queueOf(slug, source)?.rev));
     moved = m.stories;
     mode = "done";
     hooks.render();

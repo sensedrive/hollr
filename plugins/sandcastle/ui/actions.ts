@@ -126,32 +126,52 @@ function applyMove(slug: string, issue: Issue, to: Column): void {
 
 const unknownOp = (err: unknown) => errorText(err).includes("Unbekannte Operation");
 
+/** A `queue-set` the machine refused: its plan changed after the `rev` this board sent (a start, another board). */
+class StaleQueue extends Error {
+  constructor(readonly server: string) {
+    super(`Der Laufplan auf ${serverLabel(server)} hat sich gerade geändert – bitte noch einmal.`);
+  }
+}
+
 /** Runs a queue file write and keeps its answer (`keep`); failures name the machine. */
-async function machineWrite(server: string, slug: string, write: () => Promise<QueueState>, keep = true): Promise<void> {
+export async function machineWrite(server: string, slug: string, write: () => Promise<QueueState>, keep = true): Promise<QueueState> {
   const q = await write().catch((err) => {
-    throw new Error(`Laufplan auf ${serverLabel(server)}: ${errorText(err)}`);
+    throw errorText(err).startsWith("stale:") ? new StaleQueue(server) : new Error(`Laufplan auf ${serverLabel(server)}: ${errorText(err)}`);
   });
   if (keep) setQueue(slug, server, q);
+  return q;
+}
+
+/**
+ * After a stale refusal: the machine's queue, the statuses and the project's board (a label may have moved before
+ * the refused write) as they are now, then the toast.
+ */
+async function reloadStale(slug: string, server: string, message: string): Promise<void> {
+  await Promise.allSettled([sc.queue(server, slug).then((q) => setQueue(slug, server, q)), hooks.reloadStatus(), hooks.reloadBoard(slug)]);
+  toast(message);
 }
 
 let busy = 0;
 /** Writes in flight: polls must not overwrite the optimistic state with an older answer. */
 export const writing = () => busy > 0;
 
-async function optimistic(slug: string, apply: () => void, remote: () => Promise<void>): Promise<boolean> {
+async function optimistic(slug: string, apply: () => void, remote: () => Promise<unknown>): Promise<boolean> {
   const before = snapshot(slug);
   apply();
   hooks.render();
   busy++;
+  let stale: StaleQueue | null = null;
   try {
     await remote();
     return true;
   } catch (err) {
     restore(slug, before);
-    toast(errorText(err));
+    if (err instanceof StaleQueue) stale = err;
+    else toast(errorText(err));
     return false;
   } finally {
     busy--;
+    if (stale) await reloadStale(slug, stale.server, stale.message);
     hooks.render();
   }
 }
@@ -247,9 +267,11 @@ interface StartHere {
  * `start`: the story goes onto a free track and this board starts it – written with the track's autopilot off, started,
  * then the autopilot on again, all before the labels move: `hollr watch` (every 2 s) takes a track with autopilot and
  * a segment and would start it itself, without „Rückgängig“ and without this board's model pick for the start.
+ * Each write carries the `rev` the patch was made from (a second one on the same machine the first one's answer).
  */
 function planWrite(slug: string, writes: MachineWrite[], labelIn: Issue[] = [], labelOut: Issue[] = [], start?: StartHere): Promise<boolean> {
   const move = async (i: Issue, to: Column) => putIssue(slug, (await api<{ issue: Issue }>("/api/move", { slug, n: i.number, to })).issue);
+  const revs = new Map(writes.map((w) => [w.server, queueOf(slug, w.server)?.rev]));
   return optimistic(
     slug,
     () => {
@@ -261,8 +283,10 @@ function planWrite(slug: string, writes: MachineWrite[], labelIn: Issue[] = [], 
       for (const i of labelOut) await move(i, "backlog");
       for (const w of writes) {
         // the held write's answer is not kept: the board shows the autopilot on until the last write says so
-        if (start?.server === w.server) await machineWrite(w.server, slug, () => sc.queueSet(w.server, slug, autoOff(w.patch, start.track)), false);
-        else await machineWrite(w.server, slug, () => sc.queueSet(w.server, slug, w.patch));
+        const held = start?.server === w.server;
+        const patch = start && held ? autoOff(w.patch, start.track) : w.patch;
+        const rev = revs.get(w.server);
+        revs.set(w.server, (await machineWrite(w.server, slug, () => sc.queueSet(w.server, slug, patch, rev), !held)).rev);
       }
       if (start) {
         await startNow(slug, start.server, start.track, start.key);
@@ -275,7 +299,10 @@ function planWrite(slug: string, writes: MachineWrite[], labelIn: Issue[] = [], 
 
 /** The track's autopilot on, written over the machine's file as it is now (what a start changed there stays). */
 const autopilotOn = (slug: string, server: string, track: string) =>
-  machineWrite(server, slug, async () => sc.queueSet(server, slug, autoOn(await sc.queue(server, slug), track)));
+  machineWrite(server, slug, async () => {
+    const now = await sc.queue(server, slug);
+    return sc.queueSet(server, slug, autoOn(now, track), now.rev);
+  });
 
 const machineOf = (slug: string, server: string) => projectView(slug).plan.find((m) => m.server.id === server);
 

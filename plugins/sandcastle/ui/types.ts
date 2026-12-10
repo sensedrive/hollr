@@ -375,6 +375,9 @@ export interface Track {
  * once tracks hold it (`tracksWrite`); `config` and `tracks` are missing with an older hollr.
  */
 export interface QueueState {
+  /** counts the file's writes; sent back with a `queue-set` so the machine refuses one based on an older plan.
+   *  Missing with an older hollr (nothing is sent then). */
+  rev?: number;
   order: number[];
   tickets: Record<string, TicketFlags>;
   /** this machine's run settings for the repo (all its tracks); null = project defaults */

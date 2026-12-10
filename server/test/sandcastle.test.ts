@@ -35,7 +35,10 @@ import {
   type Run,
   type RunIssue,
   readLogText,
+  type QueueState,
   readQueue,
+  releaseTrackStory,
+  STALE_QUEUE,
   sandcastle,
   type SandcastleRequest,
   sandcastleEnv,
@@ -100,7 +103,13 @@ const base: Deps = {
   agents: [],
   labels: new Map(),
   lulWorkr: "1.1.0",
-  ompModels: () => ({ kind: "omp", models: [], levels: [...OMP_LEVELS], levelName: "Thinking", canSwitch: true }),
+  ompModels: () => ({
+    kind: "omp",
+    models: [],
+    levels: [...OMP_LEVELS],
+    levelName: "Thinking",
+    canSwitch: true,
+  }),
   usage: async () => [],
   ompConfig: () => ({ defaultModel: null, ownChain: true }),
 };
@@ -599,7 +608,9 @@ describe("queue", () => {
       },
       base,
     );
+    // a file from before revisions counts as 0: this write is the first
     expect(set).toEqual({
+      rev: 1,
       order: [5, 3],
       tickets: {
         "5": { deploy: true, testnote: true, video: true },
@@ -609,6 +620,7 @@ describe("queue", () => {
     });
     await sandcastle({ op: "queue-set", slug: SLUG, tickets: { "3": null } }, base);
     expect(await sandcastle({ op: "queue", slug: SLUG }, base)).toEqual({
+      rev: 2,
       order: [5, 3],
       tickets: { "5": { deploy: true, testnote: true, video: true } },
       ...lane,
@@ -627,7 +639,7 @@ describe("queue", () => {
       queues: Record<string, unknown>;
     };
     expect(queues[SLUG]).toEqual(await sandcastle({ op: "queue", slug: SLUG }, base));
-    expect(queues["acme/other"]).toEqual({ order: [], tickets: {}, ...lane });
+    expect(queues["acme/other"]).toEqual({ rev: 0, order: [], tickets: {}, ...lane });
     expect(Object.keys(queues).sort()).toEqual(["acme/bund", "acme/other", SLUG].sort());
   });
 
@@ -647,6 +659,7 @@ describe("queue", () => {
     );
     const first = await sandcastle({ op: "queue-add", slug: SLUG, add: [3, 9, 7] }, base);
     expect(first).toEqual({
+      rev: 1,
       order: [5, 3, 9, 7],
       tickets: { "5": { deploy: true, testnote: false, video: false } },
       ...lane,
@@ -683,6 +696,8 @@ describe("queue", () => {
     expect(JSON.parse(readFileSync(q, "utf8")).future).toBe("bleibt");
     // remove ignores what isn't there; the flags of a removed ticket stay, as with queue-set
     expect(await sandcastle({ op: "queue-remove", slug: SLUG, remove: [5, 999] }, base)).toEqual({
+      // every change of the 45 adds and 2 removes counted under the lock, across processes
+      rev: 49,
       order: order.slice(1),
       tickets: { "5": { deploy: true, testnote: false, video: false } },
       ...lane,
@@ -735,6 +750,7 @@ describe("queue", () => {
       base,
     );
     expect(set).toEqual({
+      rev: 1,
       // legacy order: the Laufplan never touches it
       order: [5, 3],
       tickets: {},
@@ -795,6 +811,43 @@ describe("queue", () => {
       ).rejects.toThrow(message);
     // nothing of a refused write landed
     expect(await sandcastle({ op: "queue", slug: SLUG }, base)).toEqual(moved);
+    writeFileSync(q, prior);
+  });
+
+  test("rev: every kind of write bumps it, a write that changes nothing does not; a queue-set from an older rev is refused and writes nothing, one without rev writes", async () => {
+    const git = join(shop, ".git");
+    const q = join(git, "hollr-sandcastle", "queue.json");
+    const prior = existsSync(q) ? readFileSync(q, "utf8") : "{}";
+    mkdirSync(join(git, "hollr-sandcastle"), { recursive: true });
+    writeFileSync(
+      q,
+      JSON.stringify({ version: 1, tracks: [{ id: "1", segments: [[4]], auto: false }] }),
+    );
+    const set = (patch: Partial<SandcastleRequest>) =>
+      sandcastle({ op: "queue-set", slug: SLUG, ...patch }, base) as Promise<QueueState>;
+    const edit = (patch: Partial<SandcastleRequest>) =>
+      sandcastle({ slug: SLUG, ...patch }, base) as Promise<QueueState>;
+    expect(readQueue(git).rev).toBe(0);
+    expect(
+      (await set({ tracks: [{ id: "1", segments: [[4], [6]], auto: false }], rev: 0 })).rev,
+    ).toBe(1);
+    // a board that still shows rev 0
+    const file = readFileSync(q, "utf8");
+    await expect(
+      set({ tracks: [{ id: "1", segments: [[6]], auto: true }], rev: 0 }),
+    ).rejects.toThrow(STALE_QUEUE);
+    expect(readFileSync(q, "utf8")).toBe(file);
+    // an older board sends none: written as it is
+    expect((await set({ tickets: { "6": { deploy: true } } })).rev).toBe(2);
+    expect((await edit({ op: "queue-add", add: [7] })).rev).toBe(3);
+    expect((await edit({ op: "queue-add", add: [7] })).rev).toBe(3);
+    expect((await edit({ op: "queue-remove", remove: [7] })).rev).toBe(4);
+    // the cleanup's story step: the track and the flags, one write each
+    releaseTrackStory(git, SLUG, "1", "none", [6]);
+    expect(readQueue(git)).toMatchObject({ rev: 6, tickets: {}, tracks: [{ segments: [[4]] }] });
+    expect(JSON.parse(readFileSync(q, "utf8")).rev).toBe(6);
+    await expect(set({ config: null, rev: -1 })).rejects.toThrow("rev");
+    await expect(set({ config: null, rev: "6" })).rejects.toThrow("rev");
     writeFileSync(q, prior);
   });
 
@@ -1255,7 +1308,10 @@ describe("tracks (Spuren)", () => {
       ...deps,
       agents: panes.map((p) => agent(p, shop, p === "w8:p4" ? "blocked" : "working")),
     };
-    const restart = await sandcastle({ op: "advance", slug: SLUG, track: "1", force: true }, blocked);
+    const restart = await sandcastle(
+      { op: "advance", slug: SLUG, track: "1", force: true },
+      blocked,
+    );
     expect(restart).toEqual({ started: true, pane: "w8:p5" });
     expect(closed).toEqual(["w8:p4"]);
     // a session that still works is left alone
@@ -1368,6 +1424,50 @@ describe("tracks (Spuren)", () => {
       ),
     ).toEqual({ started: true, pane: "w8:p9" });
     expect(closed.length).toBe(before.closed);
+  });
+
+  test("rev: an advance that drops a done segment bumps it, and the board's write from before is refused", async () => {
+    writeFileSync(
+      q,
+      JSON.stringify({ version: 1, tracks: [{ id: "10", segments: [[60]], auto: false }] }),
+    );
+    const board = (await sandcastle(
+      {
+        op: "queue-set",
+        slug: SLUG,
+        tracks: [{ id: "10", segments: [[60], [61]], auto: false }],
+        rev: 0,
+      },
+      deps,
+    )) as QueueState;
+    expect(board.rev).toBe(1);
+    // #60 is done: it leaves the track, #61 starts
+    const done: Deps = {
+      ...deps,
+      closedIssues: async () => new Set([60]),
+      startSession: async () => "w8:p10",
+    };
+    expect(await sandcastle({ op: "advance", slug: SLUG, track: "10" }, done)).toEqual({
+      started: true,
+      pane: "w8:p10",
+    });
+    const after = readQueue(join(shop, ".git"));
+    expect(after.rev).toBe(3);
+    expect(after.tracks[0]?.segments).toEqual([[61]]);
+    // the board still showing #60 would put it back for a second run
+    await expect(
+      sandcastle(
+        {
+          op: "queue-set",
+          slug: SLUG,
+          tracks: [{ id: "10", segments: [[60], [61]], auto: true }],
+          rev: 1,
+        },
+        deps,
+      ),
+    ).rejects.toThrow(STALE_QUEUE);
+    expect(readQueue(join(shop, ".git"))).toEqual(after);
+    await sandcastle({ op: "track-stop", slug: SLUG, track: "10" }, deps);
   });
 });
 
@@ -1954,8 +2054,16 @@ describe("grills", () => {
         { op: "queue-set", slug: SLUG, config: { parallel: 3, test: "none" } },
         run,
       )) as { config: unknown };
-      expect(stored.config).toMatchObject({ agent: null, provider: null, model: null, parallel: 3 });
-      settings({ op: "set", models: { sandcastleAgents: { model: gpt, level: "max" } } }, deps.ompModels);
+      expect(stored.config).toMatchObject({
+        agent: null,
+        provider: null,
+        model: null,
+        parallel: 3,
+      });
+      settings(
+        { op: "set", models: { sandcastleAgents: { model: gpt, level: "max" } } },
+        deps.ompModels,
+      );
       const pinned = (await sandcastle(
         { op: "queue-set", slug: SLUG, config: { agent: "opus-5", parallel: 1 } },
         run,
@@ -2002,7 +2110,11 @@ describe("grills", () => {
       );
       expect(sessions).toHaveLength(7);
     } finally {
-      settings({ op: "set", models: Object.fromEntries(roles.map((r) => [r, null])), advisor: null });
+      settings({
+        op: "set",
+        models: Object.fromEntries(roles.map((r) => [r, null])),
+        advisor: null,
+      });
     }
   });
 });

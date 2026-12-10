@@ -1520,7 +1520,7 @@ export const TOOLS: ToolDef[] = [
     group: "sandcastle",
     title: "Set Sandcastle queue",
     description:
-      "Sets the project's run plan on this machine and returns the stored queue (as sandcastle_queue). Each field given replaces the stored one, a field left out stays; what sandcastle_queue returns can be sent back as it is. `tracks` are the board's tracks („Spuren“): the list replaces every stored track, so call sandcastle_queue first and send all that should stay; sandcastle_advance starts a track's active segment. `tickets` is merged into the stored per-issue test flags. `config` are this machine's run settings for the project's tracks: with an `agent` the build agents are pinned, without one every start follows this machine's build-agent model (get_settings), else the project's default agent; null puts all of it back to the defaults. `order` is the plain queue a run without tracks builds, what sandcastle_queue_add and sandcastle_queue_remove edit.",
+      "Sets the project's run plan on this machine and returns the stored queue (as sandcastle_queue). Each field given replaces the stored one, a field left out stays; what sandcastle_queue returns can be sent back as it is. `tracks` are the board's tracks („Spuren“): the list replaces every stored track, so call sandcastle_queue first and send all that should stay, with its `rev`: the write is then refused (\"stale: …\") when the plan changed since – read it again and redo the change; sandcastle_advance starts a track's active segment. `tickets` is merged into the stored per-issue test flags. `config` are this machine's run settings for the project's tracks: with an `agent` the build agents are pinned, without one every start follows this machine's build-agent model (get_settings), else the project's default agent; null puts all of it back to the defaults. `order` is the plain queue a run without tracks builds, what sandcastle_queue_add and sandcastle_queue_remove edit.",
     input: z.object({
       slug,
       order: z
@@ -1536,6 +1536,14 @@ export const TOOLS: ToolDef[] = [
         ),
       tracks: z.array(track).max(50).optional(),
       config: queueConfig.nullable().optional(),
+      rev: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe(
+          "the queue's rev from sandcastle_queue: refused when the stored plan changed since",
+        ),
     }),
     readOnly: false,
     run: (a, ctx) => ctx.gate("sandcastle", { op: "queue-set", ...a }),

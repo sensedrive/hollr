@@ -633,6 +633,7 @@ describe("sandcastle_queue_set", () => {
       halt: { reason: "Lauf fehlgeschlagen", at: "2026-12-08T10:00:00.000Z" },
     };
     const stored = {
+      rev: 7,
       order: [],
       tickets: { "41": { deploy: true, testnote: false, video: false } },
       // no agent: every start follows this machine's build-agent model
@@ -656,6 +657,8 @@ describe("sandcastle_queue_set", () => {
       config: stored.config,
       // `ran` is the gate's own record: not sent, so it stays as stored
       tracks: [track],
+      // the revision it was read at: the gate refuses the write when the plan changed since
+      rev: 7,
     });
     // a config names only what it sets: no agent, no parallelism
     const unpinned = await call("sandcastle_queue_set", {

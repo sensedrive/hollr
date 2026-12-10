@@ -283,6 +283,9 @@ export interface SandcastleRequest {
   config?: Record<string, unknown> | null;
   /** queue-set: the board's run tracks (replace the stored list) */
   tracks?: unknown;
+  /** queue-set: the queue's `rev` the change is based on – refused (STALE_QUEUE) when the file changed since;
+   *  absent: written as it is (older boards) */
+  rev?: unknown;
   /** advance / track-stop / track-cleanup*: the track's id */
   track?: unknown;
   /** advance: start even though the last run left the active segment undone; track-cleanup: the steps whose
@@ -943,6 +946,8 @@ export function normalizeFlags(v: unknown): TicketFlags | null {
 export type StoredRunConfig = Omit<RunConfig, "agent"> & { agent: string | null };
 
 export interface QueueState {
+  /** counts the writes of the file (each under the queue lock); 0: none yet or a file from before */
+  rev: number;
   /** legacy: what the loop builds in queue mode (old boards); the Laufplan never writes it */
   order: number[];
   tickets: Record<string, TicketFlags>;
@@ -951,6 +956,9 @@ export interface QueueState {
   /** the board's run tracks („Spuren“) */
   tracks: Track[];
 }
+
+/** A `queue-set` based on an older `rev`: nothing is written, the board reads the queue again. */
+export const STALE_QUEUE = "stale: Der Laufplan hat sich inzwischen geändert.";
 
 function queueOf(data: Record<string, unknown>): QueueState {
   const tickets: Record<string, TicketFlags> = {};
@@ -961,6 +969,8 @@ function queueOf(data: Record<string, unknown>): QueueState {
     }
   const config = data.config;
   return {
+    rev:
+      typeof data.rev === "number" && Number.isSafeInteger(data.rev) && data.rev > 0 ? data.rev : 0,
     order: positiveInts(data.order),
     tickets,
     // validated when it was set
@@ -1009,12 +1019,14 @@ function rawQueue(gitCommonDir: string): Record<string, unknown> {
   return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
 }
 
-/** Writes the state; unknown fields of the file stay (the Laufplan's unreleased v1 fields go). */
+/** Writes the state as the next revision; unknown fields of the file stay (the Laufplan's unreleased v1 fields go). */
 function storeQueue(gitCommonDir: string, data: Record<string, unknown>, q: QueueState) {
   const { next: _n, auto: _a, halt: _h, ran: _r, ...kept } = data;
+  q.rev += 1;
   writeJson(queueFile(gitCommonDir), {
     ...kept,
     version: 1,
+    rev: q.rev,
     order: q.order,
     tickets: q.tickets,
     config: q.config,
@@ -1024,16 +1036,19 @@ function storeQueue(gitCommonDir: string, data: Record<string, unknown>, q: Queu
 
 /**
  * Replaces each given field (`tickets` merges, null removes a ticket's flags; `tracks` see validateTracks);
- * `config` comes validated. Other fields of the file stay – the loop reads only `order`.
+ * `config` comes validated. Other fields of the file stay – the loop reads only `order`. `rev`: the revision the
+ * change is based on – another one throws STALE_QUEUE and writes nothing.
  */
 export function writeQueue(
   gitCommonDir: string,
   patch: { order?: unknown; tickets?: unknown; config?: StoredRunConfig | null; tracks?: unknown },
+  rev?: number,
 ): QueueState {
   const now = new Date().toISOString();
   return withQueueLock(gitCommonDir, () => {
     const data = rawQueue(gitCommonDir);
     const current = queueOf(data);
+    if (rev !== undefined && rev !== current.rev) throw new Error(STALE_QUEUE);
     if (patch.order !== undefined) {
       if (!Array.isArray(patch.order))
         throw new Error("order muss eine Liste von Issue-Nummern sein.");
@@ -1091,15 +1106,18 @@ export function editQueueOrder(
   const add = change.add === undefined ? [] : list(change.add, "add");
   const remove = new Set(change.remove === undefined ? [] : list(change.remove, "remove"));
   return withQueueLock(gitCommonDir, () => {
-    const current = readQueue(gitCommonDir);
+    const data = rawQueue(gitCommonDir);
+    const current = queueOf(data);
     const kept = current.order.filter((n) => !remove.has(n));
     const order = [...kept, ...add.filter((n) => !kept.includes(n) && !remove.has(n))];
     if (order.length === current.order.length && order.every((n, i) => n === current.order[i]))
       return current;
     current.order = order;
+    current.rev += 1;
     writeJson(queueFile(gitCommonDir), {
-      ...rawQueue(gitCommonDir),
+      ...data,
       version: 1,
+      rev: current.rev,
       order,
       tickets: current.tickets,
     });
@@ -3400,12 +3418,19 @@ export async function sandcastle(req: SandcastleRequest, deps: Deps = {}): Promi
       const config = req.config;
       if (config !== undefined && (typeof config !== "object" || Array.isArray(config)))
         throw new Error("config muss ein Objekt oder null sein.");
-      return writeQueue(project.gitCommonDir, {
-        order: req.order,
-        tickets: req.tickets,
-        tracks: req.tracks,
-        config: config ? storedConfig(config, project) : config,
-      });
+      const rev = req.rev ?? undefined;
+      if (rev !== undefined && (typeof rev !== "number" || !Number.isSafeInteger(rev) || rev < 0))
+        throw new Error("rev muss eine ganze Zahl ≥ 0 sein.");
+      return writeQueue(
+        project.gitCommonDir,
+        {
+          order: req.order,
+          tickets: req.tickets,
+          tracks: req.tracks,
+          config: config ? storedConfig(config, project) : config,
+        },
+        rev,
+      );
     }
     case "advance":
       return advance(req, deps);

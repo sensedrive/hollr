@@ -291,8 +291,12 @@ export const sc = {
   queue: (server: string, slug: string) => gate<QueueState>(server, { op: "queue", slug }),
   /** every project's queue file of the machine by slug; an older hollr answers „Unbekannte Operation“ */
   queues: (server: string) => gate<{ queues: Record<string, QueueState> }>(server, { op: "queues" }).then((r) => r.queues),
-  /** each given field replaces the stored one; `tickets` merges (null removes an issue's flags) */
-  queueSet: (server: string, slug: string, patch: QueuePatch) => gate<QueueState>(server, { op: "queue-set", slug, ...patch }),
+  /**
+   * each given field replaces the stored one; `tickets` merges (null removes an issue's flags). `rev`: the queue's
+   * revision the patch is based on – a file changed since is not written („stale: …“); undefined: none sent
+   */
+  queueSet: (server: string, slug: string, patch: QueuePatch, rev?: number) =>
+    gate<QueueState>(server, { op: "queue-set", slug, ...patch, ...(rev === undefined ? {} : { rev }) }),
   /**
    * starts the track's next segment (`force`: also after a failed run; `session`: model and level of this start's
    * session instead of the machine's setting); an older hollr answers „Unbekannte Operation“

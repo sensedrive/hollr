@@ -1,1 +1,1 @@
-{ "id": "sandcastle", "name": "Sandcastle", "description": "Laufplan, Tickets und Sandcastle-Läufe", "version": "0.12.1", "entry": "server.ts", "host": { "gate": ["sandcastle", "tools", "settings"] } }
+{ "id": "sandcastle", "name": "Sandcastle", "description": "Laufplan, Tickets und Sandcastle-Läufe", "version": "0.12.2", "entry": "server.ts", "host": { "gate": ["sandcastle", "tools", "settings"] } }

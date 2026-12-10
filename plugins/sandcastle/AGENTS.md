@@ -29,7 +29,9 @@
 - Recto ledger below: every frame with its build status. A new frame is listed as „offen“ right away; building it
   sets it to „gebaut“. Nothing drawn stays invisible as „probably done“.
 - Data contracts: server gate `sandcastle` (`server/src/sandcastle.ts`) for per-machine runs, run tracks („Spuren“,
-  queue files with `tracks`), logs and setup; gate `settings` (`server/src/settings.ts`, read only: `get` with `omp`)
+  queue files with `tracks` and a `rev` every write raises: each `queue-set` sends back the `rev` its patch was made
+  from, a machine whose file changed since refuses with „stale: …“ and the board reads it again – a machine without
+  `rev` gets none), logs and setup; gate `settings` (`server/src/settings.ts`, read only: `get` with `omp`)
   for this machine's models – asked once per machine and page and again whenever a start form opens, never polled.
   Only the answer `not_allowed` is a hollr without the gate: its forms are the ones from before it, without a
   message, and „Lauf einstellen“ stores a complete config there. A call that fails otherwise is repeated once
