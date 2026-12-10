@@ -6,12 +6,12 @@
  */
 import { editLabels } from "../actions";
 import { api, openExternal } from "../api";
-import { derive, type Derived } from "../derive";
+import { type ProjectView, projectView } from "../derive";
 import { withoutKey } from "../dock";
 import { fill, fmtDate, h, html, icon, isNarrow } from "../dom";
 import { ICON } from "../icons";
 import { branchColour, PHASE_TEXT, since } from "../model";
-import { errorText, hooks, prefGet, prefSet, serverLabel, state, toast } from "../state";
+import { errorText, hooks, prefGet, prefSet, projects, serverLabel, state, toast } from "../state";
 import { CI_TEXT, PR_STATE_TEXT } from "../tickets";
 import type { Comment, IssueDetail, PullRequest } from "../types";
 import { grillBlock, grillBlockSig } from "./grilling";
@@ -19,6 +19,8 @@ import { menuRow, popover } from "./menu";
 
 let panel: HTMLElement | null = null;
 let shown: number | null = null;
+/** the shown issue's project */
+let issueSlug = "";
 let detail: IssueDetail | null = null;
 let live: HTMLElement | null = null;
 let liveSig = "";
@@ -160,11 +162,17 @@ export function detSection(label: string, note: string, ...rows: (HTMLElement | 
 /** A pill; `tone` picks the colour (see app.css „details panel“). */
 export const detPill = (text: string, tone = "", ico?: string) => h("span", { class: "det-pill", "data-tone": tone || undefined }, ico ? icon(ico, "sc-ico") : null, text);
 
-/** The family member row: number, role tag, title, state pill; opens the issue. */
-export function memberRow(n: number, title: string, pill: HTMLElement, opts: { role?: string; dim?: boolean; live?: boolean } = {}): HTMLElement {
+/** The drawings' project tag: the project's name in a quiet pill (cards, run cards, details heads). */
+export function projectTag(slug: string): HTMLElement {
+  const name = projects().find((p) => p.slug === slug)?.name ?? slug;
+  return h("span", { class: "sc-ptag", title: `Projekt ${name}` }, name);
+}
+
+/** The family member row of the project `slug`: number, role tag, title, state pill; opens the issue. */
+export function memberRow(slug: string, n: number, title: string, pill: HTMLElement, opts: { role?: string; dim?: boolean; live?: boolean } = {}): HTMLElement {
   return h(
     "button",
-    { class: `det-item${opts.dim ? " dim" : ""}${opts.live ? " live" : ""}`, title: "Issue öffnen", onclick: () => openIssue(n) },
+    { class: `det-item${opts.dim ? " dim" : ""}${opts.live ? " live" : ""}`, title: "Issue öffnen", onclick: () => openIssue(slug, n) },
     h("span", { class: "det-num" }, `#${n}`),
     h("span", { class: "det-item-t" }, opts.role ? h("span", { class: "det-role" }, opts.role) : null, title),
     pill,
@@ -249,18 +257,18 @@ export function prListEl(prs: PullRequest[], action?: (p: PullRequest) => HTMLEl
 
 // ---- issue details
 
-export async function openIssue(n: number): Promise<void> {
+export async function openIssue(slug: string, n: number): Promise<void> {
   const el = claimPanel(releaseIssue);
   el.classList.add("det");
-  if (shown !== n) resetTextTab();
+  if (shown !== n || issueSlug !== slug) resetTextTab();
   shown = n;
+  issueSlug = slug;
   detail = null;
   // what the board already knows shows at once; text and comments follow
   render(n);
-  const slug = state.slug;
   try {
     const d = await api<IssueDetail>(`/api/issue?slug=${encodeURIComponent(slug)}&n=${n}`);
-    if (shown === n && slug === state.slug) {
+    if (shown === n && slug === issueSlug) {
       detail = d;
       render(n);
     }
@@ -274,7 +282,7 @@ export async function openIssue(n: number): Promise<void> {
 
 function render(n: number): void {
   const el = ensurePanel();
-  const d = derive();
+  const d = projectView(issueSlug);
   const issue = d.issues.get(n);
   const title = issue?.title ?? detail?.title ?? `#${n}`;
   const url = issue?.url ?? detail?.url;
@@ -287,7 +295,7 @@ function render(n: number): void {
   fill(
     el,
     sheetHandle(),
-    headRow(`#${n}`, h("span", { class: "det-state" }), url ? { text: "GitHub", url } : null),
+    headRow(`#${n}`, h("span", { class: "det-tags" }, projectTag(issueSlug), h("span", { class: "det-state" })), url ? { text: "GitHub", url } : null),
     h(
       "div",
       { class: "det-body" },
@@ -304,12 +312,13 @@ function render(n: number): void {
 }
 
 function staticPart(n: number, d: IssueDetail): HTMLElement {
+  const slug = issueSlug;
   return textTabs({
     html: d.bodyHtml,
     empty: "Kein Text.",
     comments: d.comments,
     post: async (body) => {
-      const { comment } = await api<{ comment: Comment }>("/api/comment", { slug: state.slug, n, body });
+      const { comment } = await api<{ comment: Comment }>("/api/comment", { slug, n, body });
       if (shown !== n) return null;
       d.comments.push(comment);
       return comment;
@@ -329,7 +338,7 @@ function blockersSection(d: IssueDetail): HTMLElement | null {
       { class: "det-warn-title" },
       icon(ICON.lock, "sc-ico"),
       "Blockiert von",
-      ...d.blockedBy.map((b) => h("button", { class: "link mono", onclick: () => openIssue(b) }, `#${b}`)),
+      ...d.blockedBy.map((b) => h("button", { class: "link mono", onclick: () => openIssue(issueSlug, b) }, `#${b}`)),
     ),
     ...notes.map((note) => h("p", { class: "det-warn-note" }, note)),
     notes.length
@@ -405,7 +414,7 @@ export function commentList(all: Comment[], onCount: (n: number) => void): { el:
 export function renderLive(): void {
   if (shown === null || !live || !panel) return;
   const n = shown;
-  const d = derive();
+  const d = projectView(issueSlug);
   const issue = d.issues.get(n);
   const labels = issue?.labels ?? detail?.labels ?? [];
   const open = (issue?.state ?? detail?.state) !== "closed";
@@ -419,34 +428,35 @@ export function renderLive(): void {
     const g = grillBlock(d, n, false);
     fill(grillHost, g ? h("section", { class: "det-card", "aria-label": "Grillen" }, g) : null);
   }
-  const pulls = (state.board?.pulls ?? []).filter((p) => p.closes.includes(n));
+  const board = state.boards.get(d.slug);
+  const pulls = (board?.pulls ?? []).filter((p) => p.closes.includes(n));
   const minute = tr && tr.run.status !== "ended" ? Math.floor(Date.now() / 60_000) : 0;
-  const sig = JSON.stringify([labels, open, story, tr?.issue, tr?.run.branch, tr?.run.pr, tr?.run.issues.map((i) => i.n), where, state.board?.labels.length, pulls, issue?.parent, minute]);
+  const sig = JSON.stringify([labels, open, story, tr?.issue, tr?.run.branch, tr?.run.pr, tr?.run.issues.map((i) => i.n), where, board?.labels.length, pulls, issue?.parent, minute]);
   if (sig === liveSig) return;
   liveSig = sig;
   const stateEl = panel.querySelector(".det-state");
   if (stateEl) fill(stateEl, detPill(open ? "offen" : "geschlossen", open ? "green" : "purple"), story ? detPill("Story") : null);
-  fill(live, metaBlock(d, n), labelsBlock(n, labels), runBlock(n, d, where));
+  fill(live, metaBlock(d, n), labelsBlock(d.slug, n, labels), runBlock(n, d, where));
   if (prsHost) fill(prsHost, pulls.length ? detSection("Pull Requests", String(pulls.length), prListEl(pulls)) : null);
 }
 
-function metaBlock(d: Derived, n: number): HTMLElement {
+function metaBlock(d: ProjectView, n: number): HTMLElement {
   const issue = d.issues.get(n);
   const parent = issue?.parent ?? detail?.parent ?? null;
   const jira = issue?.jira ?? detail?.jira ?? null;
   const base = d.project?.jira.baseUrl?.replace(/\/+$/, "");
   return metaLine(
     parent
-      ? h("button", { class: "det-link", title: withoutKey(d.stories.get(parent) ?? "", jira), onclick: () => openIssue(parent) }, "Story ", h("span", { class: "mono" }, `#${parent}`))
+      ? h("button", { class: "det-link", title: withoutKey(d.stories.get(parent) ?? "", jira), onclick: () => openIssue(d.slug, parent) }, "Story ", h("span", { class: "mono" }, `#${parent}`))
       : null,
-    jira ? h("button", { class: "det-link key", title: "Ticket in „Tickets“ öffnen", onclick: () => hooks.openTicket(jira) }, jira) : null,
+    jira ? h("button", { class: "det-link key", title: "Ticket in „Tickets“ öffnen", onclick: () => hooks.openTicket(d.slug, jira) }, jira) : null,
     jira && base ? extLink("JIRA", `${base}/browse/${jira}`, "det-link") : null,
   );
 }
 
-function labelsBlock(n: number, labels: string[]): HTMLElement {
+function labelsBlock(slug: string, n: number, labels: string[]): HTMLElement {
   const pick = (e: Event) => {
-    const free = (state.board?.labels ?? []).filter((l) => !labels.includes(l.name));
+    const free = (state.boards.get(slug)?.labels ?? []).filter((l) => !labels.includes(l.name));
     const body = h("div", { class: "sc-menu" });
     let close = () => {};
     fill(
@@ -455,7 +465,7 @@ function labelsBlock(n: number, labels: string[]): HTMLElement {
         menuRow(ICON.plus, l.name, {
           run: () => {
             close();
-            editLabels(n, [l.name], []);
+            editLabels(slug, n, [l.name], []);
           },
         }),
       ),
@@ -463,7 +473,7 @@ function labelsBlock(n: number, labels: string[]): HTMLElement {
     );
     close = popover(e.currentTarget as Element, body, { title: h("header", { class: "sc-pop-title" }, h("b", {}, "Label hinzufügen"), h("span", { class: "sc-dim" }, `#${n}`)) });
   };
-  return h("div", { class: "det-labels" }, ...labels.map((l) => labelChip(l, () => editLabels(n, [], [l]))), addChip(pick));
+  return h("div", { class: "det-labels" }, ...labels.map((l) => labelChip(l, () => editLabels(slug, n, [], [l]))), addChip(pick));
 }
 
 function jumpToLog(server: string, run: string, n: number | null, path: string | null): void {
@@ -475,7 +485,7 @@ function jumpToLog(server: string, run: string, n: number | null, path: string |
 const PHASE_TONE: Readonly<Record<string, string>> = { building: "purple", reviewing: "cyan", merged: "green", failed: "red", "no-commits": "red" };
 
 /** In a run: phase, reason, branch with its PR and siblings, the logs. Only planned: where in the Laufplan. */
-function runBlock(n: number, d: Derived, where: string | null): HTMLElement | null {
+function runBlock(n: number, d: ProjectView, where: string | null): HTMLElement | null {
   const tr = d.runs.get(n);
   if (!tr) {
     if (!where) return null;
@@ -509,7 +519,7 @@ function runBlock(n: number, d: Derived, where: string | null): HTMLElement | nu
         )
       : null,
     siblings.length
-      ? h("p", { class: "det-cap det-siblings" }, "Mit auf dem Branch: ", ...siblings.flatMap((s, k) => [k ? " " : "", h("button", { class: "link", onclick: () => openIssue(s.n) }, `#${s.n}`)]))
+      ? h("p", { class: "det-cap det-siblings" }, "Mit auf dem Branch: ", ...siblings.flatMap((s, k) => [k ? " " : "", h("button", { class: "link", onclick: () => openIssue(d.slug, s.n) }, `#${s.n}`)]))
       : null,
     i.logs.length
       ? h(

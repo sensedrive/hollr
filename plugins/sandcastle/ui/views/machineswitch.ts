@@ -6,13 +6,14 @@
  * gate) and are never kept, cached or logged.
  */
 import { sc } from "../api";
-import { derive } from "../derive";
+import { projectView } from "../derive";
 import { fill, h, icon } from "../dom";
 import { ICON } from "../icons";
 import { checkSummary, copyRows, nextStep, SETUP_STEPS, type SetupStep, type SwitchTarget, sizeText, stepDone, switchTargets } from "../machine";
 import { planMove } from "../plan";
-import { errorText, hooks, projectOn, serverLabel, state } from "../state";
+import { errorText, hooks, projectOn, serverLabel, setQueue, state } from "../state";
 import type { CheckItem, SetupCheck, SetupFileInfo, SetupFilePath, SetupJob } from "../types";
+import { projectTag } from "./sidebar";
 
 type Mode = "pick" | "setup" | "done";
 /** what a view puts into the dialog body; null = nothing */
@@ -38,12 +39,11 @@ function jobLog(job: SetupJob | null, label: string): HTMLElement | null {
 }
 
 /**
- * `stories`: what waits on the source's tracks; `target`: set up this machine right away (a setup track's „Einrichten“);
- * `onDone`: shows the target in the Laufplan.
+ * The project `slug` on machine `source`: `stories`: what waits on its tracks; `target`: set up this machine right
+ * away (a setup track's „Einrichten“); `onDone`: shows the target in the Laufplan.
  */
-export function machineSwitchModal(source: string, opts: { stories: number; target?: string; onDone: (server: string) => void }): void {
-  const slug = state.slug;
-  const project = derive().project;
+export function machineSwitchModal(slug: string, source: string, opts: { stories: number; target?: string; onDone: (server: string) => void }): void {
+  const project = projectView(slug).project;
   const projectName = project?.name ?? slug;
   const defaultBranch = project?.defaultBranch ?? "main";
   let mode: Mode = "pick";
@@ -113,17 +113,15 @@ export function machineSwitchModal(source: string, opts: { stories: number; targ
       hooks.render();
       return;
     }
-    await hooks.reloadQueues();
-    const plan = derive().plan;
+    await hooks.reloadQueues(slug);
+    const plan = projectView(slug).plan;
     const from = plan.find((m) => m.server.id === source);
     const there = plan.find((m) => m.server.id === to);
     const m = from && there && planMove(from, there);
     if (!m) throw new Error("Auf den Spuren wartet nichts – es gibt nichts umzuziehen.");
     // the target first: a failure in between leaves the stories on both, never on none
-    const q1 = await sc.queueSet(to, slug, m.target);
-    if (slug === state.slug) state.queues.set(to, q1);
-    const q2 = await sc.queueSet(source, slug, m.source);
-    if (slug === state.slug) state.queues.set(source, q2);
+    setQueue(slug, to, await sc.queueSet(to, slug, m.target));
+    setQueue(slug, source, await sc.queueSet(source, slug, m.source));
     moved = m.stories;
     mode = "done";
     hooks.render();
@@ -216,7 +214,7 @@ export function machineSwitchModal(source: string, opts: { stories: number; targ
       state.machineProjects.set(target, list);
       if (!list.some((p) => p.slug === slug && !p.error))
         throw new Error(`${projectName} steht auf ${label(target)} noch nicht in der Projektliste – fehlt .lul-workr.json?`);
-      await hooks.reloadQueues();
+      await hooks.reloadQueues(slug);
       await moveQueue(target);
     });
 
@@ -553,7 +551,8 @@ export function machineSwitchModal(source: string, opts: { stories: number; targ
         h(
           "div",
           { class: "ms-head" },
-          h("div", { class: "ms-head-text" }, h("h2", { id: "ms-heading" }, title), sub),
+          // the setup's title names the project already
+          h("div", { class: "ms-head-text" }, h("h2", { id: "ms-heading" }, title, mode === "setup" ? null : projectTag(slug)), sub),
           h("button", { class: "btn ghost", type: "button", "aria-label": "Schließen", onclick: close }, "✕"),
         ),
         h("div", { class: "ms-body" }, ...(mode === "pick" ? pickView() : mode === "setup" ? setupView() : doneView())),

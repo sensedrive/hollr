@@ -787,7 +787,7 @@ async function gate(peer = false): Promise<number> {
       return 0;
     }
     case "sandcastle": {
-      // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queue-set|queue-add|queue-remove|preview|start|advance|track-stop|release|stop|grill-start|ticket-create|setup-*|branch-checkout(s)|upkeep-*}
+      // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queues|queue-set|queue-add|queue-remove|preview|start|advance|track-stop|release|stop|grill-start|ticket-create|setup-*|branch-checkout(s)|upkeep-*}
       try {
         const req = JSON.parse((await readStdinLine(256 * 1024)) || "{}") as SandcastleRequest;
         // op and slug only: setup-files-read answers and setup-files-write carries file contents (env secrets)

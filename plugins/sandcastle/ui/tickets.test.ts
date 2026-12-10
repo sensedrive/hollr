@@ -13,8 +13,7 @@ import {
   liveState,
   openChildren,
   prText,
-  statusColumn,
-  ticketColumns,
+  unifiedColumn,
 } from "./tickets";
 import type { JiraStatus, JiraTicket, PullRequest, PullState } from "./types";
 
@@ -52,25 +51,41 @@ const ticket = (key: string, extra: Partial<JiraTicket> = {}): JiraTicket => ({
 
 const member = (n: number, state: "open" | "closed" = "open", labels: string[] = []) => ({ n, title: `#${n}`, state, labels });
 
-describe("columns", () => {
-  test("Zu grillen before Selected, no Sandcastle column (the dock has the runs)", () => {
-    expect(ticketColumns(statuses, "Selected").map((c) => c.key)).toEqual(["s:Backlog", "grill", "s:Selected", "s:In Progress", "s:Testing", "s:Done"]);
+describe("unified columns (every project at once)", () => {
+  const states = { selected: "Selected", inProgress: "In Progress", testing: "Testing", done: "Done" };
+  const project = { states, statuses };
+  const story = { story: member(5), children: [] };
+
+  test("each ticket lands in one of the six by its project's states", () => {
+    const col = (extra: Partial<JiraTicket>) => unifiedColumn(ticket("A-1", extra), states);
+    expect(col({ status: "Backlog" })).toBe("backlog");
+    expect(col({ status: "Selected" })).toBe("grill");
+    expect(col({ status: "Selected", family: story })).toBe("selected");
+    expect(col({ status: "In Progress", category: "indeterminate" })).toBe("progress");
+    // a status of its own in the middle of the workflow is work in progress
+    expect(col({ status: "Review", category: "indeterminate" })).toBe("progress");
+    expect(col({ status: "Testing", category: "indeterminate" })).toBe("testing");
+    expect(col({ status: "Won't do", category: "done" })).toBe("done");
+    // without a testing state the project's testing status is just work in progress
+    expect(unifiedColumn(ticket("A-1", { status: "Testing", category: "indeterminate" }), { ...states, testing: null })).toBe("progress");
   });
-  test("without Selected: no grill column", () => {
-    expect(ticketColumns(statuses, null).map((c) => c.key)).toEqual(["s:Backlog", "s:Selected", "s:In Progress", "s:Testing", "s:Done"]);
-    expect(ticketColumns(statuses, "Gibt es nicht").map((c) => c.kind)).not.toContain("grill");
-  });
-  test("Selected without a story is still to grill", () => {
-    expect(statusColumn(ticket("A-1", { status: "Selected" }), "Selected")).toBe("grill");
-    expect(statusColumn(ticket("A-1", { status: "Selected", family: { story: member(5), children: [] } }), "Selected")).toBe("s:Selected");
-    expect(statusColumn(ticket("A-1", { status: "In Progress" }), "Selected")).toBe("s:In Progress");
-  });
-  test("drop target → status", () => {
-    const t = ticket("A-1", { status: "Backlog" });
-    expect(dropStatus("grill", t, "Selected")).toBe("Selected");
-    expect(dropStatus("s:Testing", t, "Selected")).toBe("Testing");
-    expect(dropStatus("s:Backlog", t, "Selected")).toBeNull();
-    expect(dropStatus("lane@m1", t, "Selected")).toBeNull();
+
+  test("a drop asks for the project's own status; none when it has none or the ticket is there", () => {
+    const working = ticket("A-1", { status: "In Progress", category: "indeterminate" });
+    expect(dropStatus("backlog", working, project)).toBe("Backlog");
+    expect(dropStatus("grill", working, project)).toBe("Selected");
+    expect(dropStatus("selected", working, project)).toBe("Selected");
+    expect(dropStatus("testing", working, project)).toBe("Testing");
+    expect(dropStatus("done", working, project)).toBe("Done");
+    expect(dropStatus("progress", working, project)).toBeNull();
+    // in „In Arbeit“ by its category: a drop there changes nothing
+    expect(dropStatus("progress", ticket("A-2", { status: "Review", category: "indeterminate" }), project)).toBeNull();
+    // Selected without a story sits in „Zu grillen“; „Ausgewählt“ is the same status
+    expect(dropStatus("selected", ticket("A-3", { status: "Selected" }), project)).toBeNull();
+    expect(dropStatus("testing", working, { states: { ...states, testing: null }, statuses })).toBeNull();
+    // Backlog: the first „new“ status that is not Selected
+    const own: JiraStatus[] = [{ name: "Selected", category: "new" }, { name: "To Do", category: "new" }, ...statuses.slice(2)];
+    expect(dropStatus("backlog", working, { states, statuses: own })).toBe("To Do");
   });
 });
 

@@ -3,8 +3,10 @@
  * mouse (pointer events, 5 px threshold) and touch (long press 350 ms, moving 8 px before that scrolls instead).
  * Cards carry `data-card="<n>"`, targets `data-column="<key>"`, a target's card list `data-list`.
  * A drop calls `onDrop(id, key, before)` with the card ids (`data-card`); `before` is the drop position in ordered
- * targets (null = end / unordered). A touch long press let go without moving calls `onHold(id)` instead (the card's
- * menu). Esc or letting go outside a target cancels; the click after a drag is swallowed (cf. desktop/src/lib/sortable.ts).
+ * targets (null = end / unordered). `accepts` narrows the targets of a card (others neither light up nor take it);
+ * `onStart`/`onEnd` frame a drag (the Laufplan fades what does not take the card). A touch long press let go without
+ * moving calls `onHold(id)` instead (the card's menu). Esc or letting go outside a target cancels; the click after a
+ * drag is swallowed (cf. desktop/src/lib/sortable.ts).
  */
 
 export interface DragOptions {
@@ -18,6 +20,12 @@ export interface DragOptions {
   lineLabel?(key: string, before: string | null): string;
   /** touch: long press released in place */
   onHold?(id: string): void;
+  /** whether target `key` takes card `id` (default: every target) */
+  accepts?(id: string, key: string): boolean;
+  /** a drag began (the clone hangs under the pointer) */
+  onStart?(id: string): void;
+  /** the drag is over (dropped or cancelled), before `onDrop` */
+  onEnd?(): void;
 }
 
 interface Active {
@@ -61,6 +69,7 @@ export function enableDrag(root: HTMLElement, opts: DragOptions): () => void {
     const dx = touch ? Math.min(x - rect.left, 40) : x - rect.left;
     const dy = touch ? -18 : y - rect.top;
     active = { id: card.dataset.card ?? "", card, clone, from, dx, dy, x, y, target: null, before: null, frame: 0 };
+    opts.onStart?.(active.id);
     move(x, y);
     active.frame = requestAnimationFrame(autoscroll);
   }
@@ -71,7 +80,10 @@ export function enableDrag(root: HTMLElement, opts: DragOptions): () => void {
     active.y = y;
     active.clone.style.transform = `translate(${x - active.dx}px, ${y - active.dy}px)`;
     const under = document.elementFromPoint(x, y);
-    const col = under && root.contains(under) ? columnOf(under) : null;
+    const over = under && root.contains(under) ? columnOf(under) : null;
+    const key = over?.dataset.column;
+    // the column it came from always takes it back (a reorder); others only when they accept it
+    const col = over && key && (key === active.from || (opts.accepts?.(active.id, key) ?? true)) ? over : null;
     if (col !== active.target) {
       active.target?.classList.remove("drop-target");
       col?.classList.add("drop-target");
@@ -123,6 +135,7 @@ export function enableDrag(root: HTMLElement, opts: DragOptions): () => void {
     a.card.classList.remove("drag-source");
     a.target?.classList.remove("drop-target");
     document.body.classList.remove("is-dragging");
+    opts.onEnd?.();
     // the click that follows the release must not open the card
     const swallow = (e: Event) => {
       e.stopPropagation();
@@ -147,6 +160,8 @@ export function enableDrag(root: HTMLElement, opts: DragOptions): () => void {
     if (e.pointerType === "touch" || e.button !== 0) return;
     const card = (e.target as Element).closest<HTMLElement>("[data-card]");
     if (!card || !root.contains(card) || !opts.canDrag(card.dataset.card ?? "")) return;
+    // the press must not start a text selection that the drag would then drag across the board (the click follows)
+    e.preventDefault();
     const sx = e.clientX;
     const sy = e.clientY;
     // once cancelled (Esc) the gesture stays dead until the button goes up

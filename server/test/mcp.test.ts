@@ -1189,6 +1189,7 @@ describe("hollr mcp", () => {
       "hollr_status",
       "list_jobs",
       "read_job",
+      "sandcastle_queues",
       "setup_check",
       "setup_files",
       "branch_checkouts",

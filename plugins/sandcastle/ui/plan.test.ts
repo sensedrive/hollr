@@ -3,7 +3,11 @@ import {
   applyPatch,
   dropIndex,
   fileSegments,
+  freeSlot,
+  insertStory,
+  interruptedOpen,
   linkNext,
+  machineBlocks,
   moveBetween,
   moveStory,
   nextKey,
@@ -266,4 +270,88 @@ test("readyLists: grilled tickets on no track; grill-only and empty selected one
   ];
   const r = readyLists(all, (n) => n === 3, "Selected");
   expect([r.ready.map((s) => [s.key, s.ns]), r.grill.map((s) => s.key), r.noStory.map((s) => s.key)]).toEqual([[["T-1", [1, 2]]], ["T-3"], ["T-4"]]);
+});
+
+describe("machine blocks (every project at once)", () => {
+  const servers = [server("workr"), server("mac"), server("build", false), server("new")];
+  // tendr: workr runs track 1 and has an empty stored track 2; mac and build only the implicit track „1“
+  const tendr = planMachines(
+    input({
+      statuses: new Map([["workr", statusOf([run([ri(421, "building")], "1")])]]),
+      queues: new Map([["workr", q([track("1", [[421, 422]]), track("2", [])])]]),
+    }),
+  );
+  // alpha: only on workr, one paused track with a story waiting; mac answered without it
+  const alpha = planMachines(
+    input({ slug: "o/alpha", servers: servers.slice(0, 2), checkout: (id) => id === "workr", queues: new Map([["workr", q([track("1", [[451]], { auto: false })])]]) }),
+  );
+  const blocks = machineBlocks(servers, [
+    { slug: "o/r", name: "tendr", plan: tendr },
+    { slug: "o/alpha", name: "alpha", plan: alpha },
+  ]);
+  const block = (id: string) => blocks.find((b) => b.server.id === id);
+
+  test("only real tracks, by project name then track; an implicit empty track is none", () => {
+    expect(blocks.map((b) => [b.server.id, b.state])).toEqual([
+      ["workr", "ok"],
+      ["mac", "ok"],
+      ["build", "offline"],
+      ["new", "ok"],
+    ]);
+    expect(block("workr")?.tracks.map((t) => [t.project, t.track.id, t.track.state])).toEqual([
+      ["alpha", "1", "paused"],
+      ["tendr", "1", "running"],
+      ["tendr", "2", "free"],
+    ]);
+    expect(block("mac")?.tracks).toEqual([]);
+    expect(block("build")?.tracks).toEqual([]);
+  });
+
+  test("„Frei“ per project: its free track (stored or implicit), else the next id; missing without a checkout", () => {
+    const free = (id: string) => block(id)?.free.map((f) => [f.project, f.target, f.missing]);
+    expect(free("workr")).toEqual([
+      ["alpha", { track: "2", exists: false }, false],
+      ["tendr", { track: "2", exists: true }, false],
+    ]);
+    expect(free("mac")).toEqual([
+      ["alpha", null, true],
+      ["tendr", { track: "1", exists: false }, false],
+    ]);
+    // „new“ answered without tendr (setup); alpha's plan has no such machine at all
+    expect(free("new")).toEqual([
+      ["alpha", null, true],
+      ["tendr", null, true],
+    ]);
+  });
+
+  test("an older gate takes no drop: no target, not missing", () => {
+    const [old] = planMachines(input({ servers: [server("workr")], queues: new Map([["workr", { order: [], tickets: {} }]]) }));
+    expect(freeSlot(old, "o/r", "tendr")).toEqual({ slug: "o/r", project: "tendr", target: null, missing: false, pending: false });
+  });
+
+  test("a machine whose project list has not answered: pending, not missing", () => {
+    // the plan leaves out a machine without the checkout whose list is not known (planMachines `known`)
+    const known = (id: string) => id !== "mac";
+    const plan = planMachines(input({ slug: "o/alpha", servers, checkout: (id) => id === "workr", known }));
+    const waiting = machineBlocks(servers, [{ slug: "o/alpha", name: "alpha", plan }], known);
+    expect(waiting.find((b) => b.server.id === "mac")?.free).toEqual([{ slug: "o/alpha", project: "alpha", target: null, missing: false, pending: true }]);
+    // a machine that answered without the project stays missing
+    expect(waiting.find((b) => b.server.id === "new")?.free.map((f) => [f.missing, f.pending])).toEqual([[true, false]]);
+  });
+
+  test("an interrupted halt names what it left open; other halts are none", () => {
+    expect(interruptedOpen({ reason: "Unterbrochen – offen: #3871 #3944 #3947", at: "" })).toEqual([3871, 3944, 3947]);
+    expect(interruptedOpen({ reason: "#5 fehlgeschlagen: tests rot", at: "" })).toBeNull();
+    expect(interruptedOpen(null)).toBeNull();
+  });
+
+  test("a „Frei“ drop onto a new track is one write: the machine's tracks plus the new one holding the story", () => {
+    const w = tendr[0] as PlanMachine;
+    const segs = insertStory([], { key: "T-419", ns: [451] }, 0);
+    expect(tracksPatch(w, { "3": { segments: segs } }, { add: "3" }).map((t) => [t.id, t.segments])).toEqual([
+      ["1", [[421, 422]]],
+      ["2", []],
+      ["3", [[451]]],
+    ]);
+  });
 });

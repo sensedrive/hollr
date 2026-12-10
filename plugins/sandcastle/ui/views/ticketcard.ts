@@ -2,7 +2,8 @@
  * Ticket cards of the „Tickets“ view (JIRA), drawn like the Laufplan's story cards (Recto sandcastle-tickets
  * „Kartenzustände“): a coloured head while something works or waits, key line, title, labels, the children bar,
  * a foot with progress, PR and how far the work is (live, in main), the place in the Laufplan and the drift boxes.
- * Cached per ticket key and rebuilt only when what they show changes; clicks go through the view via `data-card`.
+ * Cached per project and ticket key and rebuilt only when what they show changes; clicks go through the view via
+ * `data-card` (`cardId`: the project and the key – JIRA keys of two projects may meet).
  */
 import { h, icon } from "../dom";
 import type { GrillView } from "../grill";
@@ -10,6 +11,15 @@ import { ICON } from "../icons";
 import { type BuildLine, driftText, INFO_KINDS, initials, type LiveKind, liveState, typeIcon } from "../tickets";
 import type { DriftItem, JiraTicket } from "../types";
 import { grillBar } from "./grilling";
+import { projectTag } from "./sidebar";
+
+/** A card's `data-card`: the ticket's project and key. */
+export const cardId = (slug: string, key: string) => `${slug}\u0001${key}`;
+
+export function cardOf(id: string): { slug: string; key: string } {
+  const at = id.indexOf("\u0001");
+  return { slug: id.slice(0, at), key: id.slice(at + 1) };
+}
 
 /** A ticket's grill on its card: badge (`gegrillt ✓`, `gegrillt 4/7`, `wartet auf dich`, …), tone, where ("" = no line) and why it waits. */
 export interface CardGrill {
@@ -29,6 +39,8 @@ export interface CardHead {
 }
 
 export interface TicketCardInfo {
+  /** the ticket's project (its tag after the key) */
+  slug: string;
   t: JiraTicket;
   /** the children bar (`segs`) and the main PR */
   build: BuildLine;
@@ -64,10 +76,11 @@ const cache = new Map<string, { sig: string; el: HTMLElement }>();
 export function ticketCardEl(c: TicketCardInfo): HTMLElement {
   const t = c.t;
   const sig = JSON.stringify([t.summary, t.status, t.category, t.type, t.labels, t.assignee?.name, t.epic, t.drift, t.derived, t.inMain, t.released, t.prs, { ...c, t: null }]);
-  const hit = cache.get(t.key);
+  const id = cardId(c.slug, t.key);
+  const hit = cache.get(id);
   if (hit?.sig === sig) return hit.el;
   const el = build(c);
-  cache.set(t.key, { sig, el });
+  cache.set(id, { sig, el });
   return el;
 }
 
@@ -113,7 +126,7 @@ function build(c: TicketCardInfo): HTMLElement {
     "article",
     {
       class: `card tc${c.busy ? " locked" : ""}${t.category === "done" ? " is-done" : ""}`,
-      "data-card": t.key,
+      "data-card": cardId(c.slug, t.key),
       "data-tone": tone,
       tabindex: 0,
     },
@@ -129,18 +142,20 @@ function build(c: TicketCardInfo): HTMLElement {
         { class: "tc-key" },
         h("span", { class: "tc-type", title: t.type, "aria-label": t.type }, typeIcon(t.type)),
         h("span", { class: "tc-keytext" }, t.key),
-        kids && !c.head ? h("span", { class: "tc-kids" }, `${kids} ${kids === 1 ? "Kind" : "Kinder"}`) : null,
+        Object.assign(projectTag(c.slug), { className: "sc-ptag tc-ptag" }),
         h("span", { class: "tc-grow" }),
         c.grilled ? h("span", { class: "tc-grilled", title: "gegrillt" }, icon(ICON.check, "tc-ico")) : null,
         t.assignee ? h("span", { class: "avatar", title: t.assignee.name }, initials(t.assignee.name)) : null,
       ),
       h("div", { class: "tc-title" }, t.summary),
-      t.labels.length || t.epic
+      // the children count under the title (Recto sandcastle-alle-tickets: the key line carries the project tag)
+      t.labels.length || t.epic || (kids && !c.head)
         ? h(
             "div",
             { class: "tc-labels" },
             ...t.labels.map((l) => h("span", { class: "tc-label" }, l)),
             t.epic ? h("span", { class: "tc-label epic", title: t.epic.key }, `Epic ${t.epic.summary || t.epic.key}`) : null,
+            kids && !c.head ? h("span", { class: "tc-kids" }, `${kids} ${kids === 1 ? "Kind" : "Kinder"}`) : null,
           )
         : null,
       c.grill

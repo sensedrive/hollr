@@ -1,8 +1,9 @@
 /**
- * Sandcastle – head bar (project, Laufplan | Tickets | Versionen, live pills, drift counter, Wächter, reload), data
- * loading and polling. First paint comes from the cache of the last visit; every source (servers, each machine's
- * projects/status/queue file, the GitHub board, the JIRA board) then loads on its own and re-renders when it arrives –
- * nothing waits for the slowest machine. The Läufe/log screen is reached only from Story-Details („Logs“).
+ * Sandcastle – head bar (project chips, Laufplan | Tickets | Versionen, live pills, drift counter, Wächter, reload),
+ * data loading and polling for every visible project at once. First paint comes from the cache of the last visit;
+ * every source (servers, each machine's projects/status/queue files, each project's GitHub and JIRA board) then loads
+ * on its own and re-renders when it arrives – nothing waits for the slowest machine. The Läufe/log screen is reached
+ * only from Story-Details („Logs“).
  */
 import { writing } from "./actions";
 import { api, type HostTheme, hostEvents, hostTheme, initToken, peekClose, sc, servers } from "./api";
@@ -10,6 +11,8 @@ import { dragging } from "./drag";
 import { fill, h, icon, reconcile } from "./dom";
 import { readHash } from "./filter";
 import { dropOpen, keyProject, type OpenTarget, parseOpen, readOpen, ticketOfIssue } from "./grill";
+import { ICON } from "./icons";
+import { interruptedOpen } from "./plan";
 import {
   cacheGet,
   cacheSet,
@@ -17,15 +20,19 @@ import {
   hooks,
   laneServers,
   loadPrefs,
+  pickKey,
   prefGet,
   prefSet,
+  projectOn,
   projects,
   reloadMachineModels,
+  serverLabel,
+  setQueue,
   state,
   toast,
   type View,
+  visibleProjects,
 } from "./state";
-import { ICON } from "./icons";
 import { applyTheme } from "./theme";
 import type { BoardData, JiraBoardData, Project, QueueState, Server, Status } from "./types";
 import { activeTokens, filterBar, setQuery, toggleToken } from "./views/filterbar";
@@ -57,7 +64,13 @@ hostEvents.onShow = (view) => {
 };
 hostTheme().then(useTheme);
 
-const projectSelect = h("select", { class: "project", "aria-label": "Projekt" });
+// the project chips (Recto sandcastle-alle): their own row under the head bar, scrolling sideways, faded at the end
+const chips = h("div", { class: "pchips", role: "group", "aria-label": "Projekte" });
+const chipRow = h("div", { class: "pchips-row" }, chips);
+/** the fade at the row's end shows only while chips lie beyond it */
+const fadeChips = () => chipRow.classList.toggle("more", chips.scrollLeft + chips.clientWidth < chips.scrollWidth - 1);
+chips.addEventListener("scroll", fadeChips, { passive: true });
+addEventListener("resize", fadeChips);
 const planTab = h("button", { class: "tab", role: "radio", onclick: () => show("plan") }, "Laufplan");
 const ticketsTab = h("button", { class: "tab", role: "radio", onclick: () => show("tickets") }, "Tickets");
 const versionsTab = h("button", { class: "tab", role: "radio", onclick: () => show("versions") }, "Versionen");
@@ -81,10 +94,10 @@ const main = h("main", {}, planHost, ticketsWrap, runsHost, versionsHost);
 const guardEl = guardControl();
 
 document.body.append(
+  chipRow,
   h(
     "header",
     { class: "head" },
-    projectSelect,
     h("div", { class: "tabs", role: "radiogroup", "aria-label": "Ansicht" }, planTab, ticketsTab, versionsTab),
     h("span", { class: "grow" }),
     pills,
@@ -108,31 +121,43 @@ state.servers = cacheGet<Server[]>("servers") ?? [];
 state.localProjects = cacheGet<Project[]>("localProjects") ?? [];
 for (const [k, v] of Object.entries(cacheGet<Record<string, Project[]>>("machineProjects") ?? {})) state.machineProjects.set(k, v);
 for (const [k, v] of Object.entries(cacheGet<Record<string, Status>>("statuses") ?? {})) state.statuses.set(k, v);
+state.filter = prefGet<string[]>("projects") ?? [];
 const VIEWS: readonly View[] = ["plan", "tickets", "versions"];
 // the logs are a detour from Story-Details: a reopened page starts in the Laufplan
 state.view = VIEWS.find((v) => v === prefGet<View>("view")) ?? "plan";
-const REFRESH = "__refresh__";
 
-function useSlug(slug: string): void {
-  state.slug = slug;
-  state.board = cacheGet<BoardData>(`board.${slug}`);
-  state.jira = cacheGet<JiraBoardData>(`jira.${slug}`);
-  state.jiraError = null;
-  state.queues = new Map(Object.entries(cacheGet<Record<string, QueueState>>(`queues.${slug}`) ?? {}));
-  state.fresh.queues.clear();
-  prefSet("slug", slug);
-  clearTicketCards();
+/** A project's cached copies, the first time it is visible in this page. */
+function useCached(slug: string): void {
+  if (!state.boards.has(slug)) {
+    const board = cacheGet<BoardData>(`board.${slug}`);
+    if (board) state.boards.set(slug, board);
+  }
+  if (!state.jiras.has(slug)) {
+    const jira = cacheGet<JiraBoardData>(`jira.${slug}`);
+    if (jira) state.jiras.set(slug, jira);
+  }
+  if (!state.queues.has(slug)) for (const [server, q] of Object.entries(cacheGet<Record<string, QueueState>>(`queues.${slug}`) ?? {})) setQueue(slug, server, q);
 }
 
-function pickSlug(): void {
-  const list = projects();
-  const want = state.slug || prefGet<string>("slug") || "";
-  const slug = list.find((p) => p.slug === want)?.slug ?? list[0]?.slug ?? "";
-  if (slug === state.slug) return;
-  useSlug(slug);
-  loadBoard();
-  loadJira();
-  loadQueues();
+let visibleSig = "";
+/** The visible projects changed (a project list answered, the chips): their cached copies now, their data asked now. */
+function syncVisible(): void {
+  const slugs = visibleProjects().map((p) => p.slug);
+  const sig = slugs.join("\n");
+  if (sig === visibleSig) return;
+  visibleSig = sig;
+  for (const slug of slugs) useCached(slug);
+  tick(true);
+}
+
+/** The chips: the selected projects (empty: all). */
+function setFilter(slugs: string[]): void {
+  state.filter = slugs;
+  prefSet("projects", slugs);
+  closeSidebar();
+  clearTicketCards();
+  syncVisible();
+  hooks.render();
 }
 
 // ---- rendering (coalesced into one frame)
@@ -156,38 +181,70 @@ hooks.render = () => {
   });
 };
 
-let projectSig = "";
-function renderHead(): void {
+let chipsSig = "";
+function renderChips(): void {
   const list = projects();
-  const sig = JSON.stringify([list.map((p) => p.slug), state.slug]);
-  if (sig !== projectSig) {
-    projectSig = sig;
-    const names = list.map((p) => p.name);
-    fill(
-      projectSelect,
-      ...(list.length ? [] : [h("option", { value: "" }, "Projekte werden gesucht …")]),
-      ...list.map((p) => h("option", { value: p.slug }, names.indexOf(p.name) !== names.lastIndexOf(p.name) ? `${p.name} (${p.slug})` : p.name)),
-      h("option", { value: REFRESH }, "↻ Projekte neu suchen …"),
-    );
-    projectSelect.value = state.slug;
-  }
+  const sig = JSON.stringify([list.map((p) => [p.slug, p.name]), state.filter]);
+  if (sig === chipsSig) return;
+  chipsSig = sig;
+  const picked = new Set(visibleProjects().length === list.length ? [] : state.filter);
+  const names = list.map((p) => p.name);
+  const chip = (label: string, on: boolean, title: string, onclick: () => void) =>
+    h("button", { class: `pchip${on ? " on" : ""}`, "aria-pressed": String(on), title, onclick }, label);
+  fill(
+    chips,
+    ...(list.length
+      ? [
+          chip("Alle", !picked.size, "Alle Projekte zeigen", () => setFilter([])),
+          ...list.map((p) =>
+            chip(names.indexOf(p.name) !== names.lastIndexOf(p.name) ? `${p.name} (${p.slug})` : p.name, picked.has(p.slug), p.slug, () =>
+              setFilter(picked.has(p.slug) ? [...picked].filter((s) => s !== p.slug) : [...picked, p.slug]),
+            ),
+          ),
+        ]
+      : [h("span", { class: "pchip wait" }, "Projekte werden gesucht …")]),
+    h("button", { class: "pchip", title: "Projekte neu suchen", "aria-label": "Projekte neu suchen", onclick: rescanProjects }, "↻"),
+  );
+  fadeChips();
+}
+
+async function rescanProjects(): Promise<void> {
+  toast("Projekte werden neu gesucht …", "info");
+  await loadProjects(true);
+}
+
+function renderHead(): void {
+  renderChips();
   // live runs on every machine (all projects): „N laufen“, „N wartet auf dich“
   const live = state.servers.flatMap((s) => (state.statuses.get(s.id)?.runs ?? []).filter((r) => r.status !== "ended").map((r) => ({ s, r })));
   const waiting = live.filter((x) => x.r.status === "waiting");
   const running = live.length - waiting.length;
   const title = (list: typeof live) => list.map((x) => `${x.s.label}: ${x.r.project} · ${x.r.branch}`).join("\n");
+  // tracks the server stopped after a run ended without a word (a restart): „N unterbrochen“
+  const cut = visibleProjects().flatMap((p) =>
+    [...(state.queues.get(p.slug)?.entries() ?? [])].flatMap(([server, q]) =>
+      (q.tracks ?? []).filter((t) => interruptedOpen(t.halt)).map((t) => `${serverLabel(server)}: ${p.name} · Spur ${t.id}`),
+    ),
+  );
   reconcile(pills, [
     running ? h("span", { class: "mchip st-running", title: title(live.filter((x) => x.r.status !== "waiting")) }, `${running} ${running === 1 ? "läuft" : "laufen"}`) : null,
     waiting.length ? h("span", { class: "mchip st-waiting", title: title(waiting) }, h("span", { class: "chip-long" }, `${waiting.length} wartet auf dich`), h("span", { class: "chip-short" }, `${waiting.length} wartet`)) : null,
+    cut.length ? h("span", { class: "mchip st-interrupted", title: cut.join("\n") }, `${cut.length} unterbrochen`) : null,
   ].filter((x): x is HTMLElement => !!x));
-  // the drift counter: actionable drift items of the project's tickets
-  const drift = state.jira?.counts.drift ?? 0;
+  // the drift counter: actionable drift items of the visible projects' tickets
+  let drift = 0;
+  let driftTickets = 0;
+  for (const p of visibleProjects()) {
+    const counts = state.jiras.get(p.slug)?.counts;
+    drift += counts?.drift ?? 0;
+    driftTickets += counts?.tickets ?? 0;
+  }
   driftChip.hidden = !drift;
   driftChip.classList.toggle("on", activeTokens().some((t) => t.kind === "drift"));
   // phones: „⚠ 1“, the word only where there is room
   const driftWord = ` ${drift === 1 ? "Abweichung" : "Abweichungen"}`;
   if (driftChip.textContent !== `${drift}${driftWord}`) fill(driftChip, icon(ICON.alert, "drift-ico"), String(drift), h("span", { class: "wide-only" }, driftWord));
-  driftChip.title = `${state.jira?.counts.tickets ?? 0} Tickets mit Abweichungen zeigen (drift:)`;
+  driftChip.title = `${driftTickets} Tickets mit Abweichungen zeigen (drift:)`;
 }
 
 function show(view: View): void {
@@ -205,8 +262,8 @@ function show(view: View): void {
   ticketsWrap.hidden = view !== "tickets";
   runsHost.hidden = view !== "runs";
   versionsHost.hidden = view !== "versions";
-  // the Versionen matrix spans all projects: no project or Wächter there (design v36)
-  for (const el of [projectSelect, guardEl]) el.hidden = view === "versions";
+  // the Versionen matrix spans all projects: no project chips or Wächter there (design v36)
+  for (const el of [chipRow, guardEl]) el.hidden = view === "versions";
   if (view === "versions" || view === "runs") closeSidebar();
   hooks.render();
   tick(true);
@@ -216,27 +273,11 @@ hooks.show = (view: View) => {
   if (peek) askPeekEnd(true);
   show(view);
 };
-hooks.openTicket = (key: string) => {
+hooks.openTicket = (slug: string, key: string) => {
   if (!key) return;
   show("tickets");
-  openTicketSide(key);
+  openTicketSide(slug, key);
 };
-
-projectSelect.addEventListener("change", async () => {
-  if (projectSelect.value === REFRESH) {
-    projectSelect.value = state.slug;
-    toast("Projekte werden neu gesucht …", "info");
-    await loadProjects(true);
-    return;
-  }
-  closeSidebar();
-  useSlug(projectSelect.value);
-  hooks.render();
-  last.board = 0;
-  last.jira = 0;
-  last.queues = 0;
-  tick(true);
-});
 
 // ---- loading
 
@@ -255,14 +296,16 @@ async function once(key: string, fn: () => Promise<void>, quiet = false): Promis
 }
 
 const saveMap = <T>(key: string, m: Map<string, T>) => cacheSet(key, Object.fromEntries(m));
+const saveQueues = (slug: string) => saveMap(`queues.${slug}`, state.queues.get(slug) ?? new Map());
 
 async function loadServers(): Promise<void> {
   await once("servers", async () => {
     const list = await servers();
     // data of machines no longer paired (or ids from the other channel) would show as ghost lanes
     const ids = new Set(list.map((s) => s.id));
-    for (const m of [state.statuses, state.machineProjects, state.queues, state.statusErrors, state.machineModels, state.runSessionPicks])
+    for (const m of [state.statuses, state.machineProjects, state.statusErrors, state.machineModels, ...state.queues.values()])
       for (const k of m.keys()) if (!ids.has(k)) m.delete(k);
+    for (const k of state.runSessionPicks.keys()) if (!ids.has(k.split("\u0001")[0] ?? "")) state.runSessionPicks.delete(k);
     state.servers = list;
     cacheSet("servers", list);
     hooks.render();
@@ -283,9 +326,10 @@ async function loadMachineProjects(s: Server, refresh = false): Promise<void> {
       state.statusErrors.set(s.id, `Projekte: ${errorText(err)}`);
     }
     saveMap("machineProjects", state.machineProjects);
-    // this machine may have become a lane of the selected project
-    if (state.slug && !state.queues.has(s.id)) loadQueues();
-    pickSlug();
+    syncVisible();
+    // this machine may have become a lane of a visible project
+    const slugs = visibleProjects().map((p) => p.slug).filter((slug) => projectOn(s.id, slug));
+    if (slugs.some((slug) => !state.queues.get(slug)?.has(s.id))) loadMachineQueues(s, slugs);
     hooks.render();
   });
 }
@@ -296,7 +340,7 @@ async function loadProjects(refresh = false): Promise<void> {
     state.localProjects = list;
     state.localFresh = true;
     cacheSet("localProjects", list);
-    pickSlug();
+    syncVisible();
     hooks.render();
   });
   await Promise.all([local, ...state.servers.map((s) => loadMachineProjects(s, refresh))]);
@@ -336,83 +380,131 @@ async function loadMachineModels(s: Server): Promise<void> {
 }
 
 /** `full`: the reload button – the server fetches everything again (new labels, users), not only changed issues. */
-async function loadBoard(full = false): Promise<void> {
-  const slug = state.slug;
-  if (!slug) return;
+async function loadBoard(slug: string, full = false): Promise<void> {
   await once(`board:${slug}`, async () => {
-    const since = state.board?.etag ? `&since=${encodeURIComponent(state.board.etag)}` : "";
+    const etag = state.boards.get(slug)?.etag;
+    const since = etag ? `&since=${encodeURIComponent(etag)}` : "";
     const res = await api<BoardData | { same: true }>(`/api/board?slug=${encodeURIComponent(slug)}${since}${full ? "&refresh=1" : ""}`);
-    last.board = Date.now();
-    if (slug === state.slug) state.fresh.board = slug;
-    if (slug !== state.slug || "same" in res || writing() || dragging()) return;
-    state.board = res;
+    state.fresh.boards.add(slug);
+    if ("same" in res || writing() || dragging()) return;
+    state.boards.set(slug, res);
     cacheSet(`board.${slug}`, res);
     // the server refreshes a stale answer in the background: ask again soon
-    if (res.stale) last.board = Date.now() - 12_000;
+    if (res.stale) due.board.set(slug, Date.now() + 3000);
     hooks.render();
   });
 }
-hooks.reloadBoard = loadBoard;
+hooks.reloadBoard = (slug: string) => loadBoard(slug);
 
-/** The JIRA board with etag; `full` refetches JIRA (refresh=1). 409 jira-missing → the Tickets view says so. */
-async function loadJira(full = false): Promise<void> {
-  const slug = state.slug;
+/** slugs whose JIRA board was asked over the network since the page opened (a `:n` link then stops waiting) */
+const freshJira = new Set<string>();
+
+/** The project's JIRA board with etag; `full` refetches JIRA (refresh=1). 409 jira-missing → the Tickets view says so. */
+async function loadJira(slug: string, full = false): Promise<void> {
   const p = projects().find((x) => x.slug === slug);
-  if (!slug || !p?.jira.projectKey) return;
+  if (!p?.jira.projectKey) return;
   await once(
     `jira:${slug}`,
     async () => {
-      const since = state.jira?.etag ? `&since=${encodeURIComponent(state.jira.etag)}` : "";
+      const etag = state.jiras.get(slug)?.etag;
+      const since = etag ? `&since=${encodeURIComponent(etag)}` : "";
       try {
         const res = await api<JiraBoardData | { same: true }>(`/api/jira/board?slug=${encodeURIComponent(slug)}${since}${full ? "&refresh=1" : ""}`);
-        last.jira = Date.now();
         state.jiraMissing = false;
-        if (slug !== state.slug) return;
-        state.jiraError = null;
-        freshJira = slug;
+        state.jiraErrors.delete(slug);
+        freshJira.add(slug);
         if ("same" in res || writing() || dragging()) {
           hooks.render();
           return;
         }
-        state.jira = res;
+        state.jiras.set(slug, res);
         cacheSet(`jira.${slug}`, res);
-        if (res.stale) last.jira = Date.now() - 12_000;
+        if (res.stale) due.jira.set(slug, Date.now() + 3000);
       } catch (err) {
         const text = errorText(err);
         if (text === "jira-missing") {
           state.jiraMissing = true;
-          state.jira = null;
-        } else if (slug === state.slug) state.jiraError = text;
-        if (slug === state.slug) freshJira = slug;
+          state.jiras.clear();
+        } else state.jiraErrors.set(slug, text);
+        freshJira.add(slug);
       }
       hooks.render();
     },
     true,
   );
 }
-hooks.reloadJira = () => loadJira();
+hooks.reloadJira = (slug: string) => loadJira(slug);
 
-async function loadQueues(): Promise<void> {
-  const slug = state.slug;
+/** machines whose gate answered „Unbekannte Operation“ for `queues`: asked per project instead */
+const noQueuesOp = new Set<string>();
+
+/**
+ * The machine's queue files: every project's in one call (gate op `queues`), or – an older hollr – one call per
+ * project of `slugs` checked out there.
+ */
+async function loadMachineQueues(s: Server, slugs: readonly string[]): Promise<void> {
+  if (!s.online) return;
+  if (!noQueuesOp.has(s.id)) {
+    let old = false;
+    await once(
+      `queues:${s.id}`,
+      async () => {
+        try {
+          const all = await sc.queues(s.id);
+          if (writing() || dragging()) return;
+          for (const [slug, q] of Object.entries(all)) {
+            setQueue(slug, s.id, q);
+            state.fresh.queues.add(pickKey(s.id, slug));
+            saveQueues(slug);
+          }
+          hooks.render();
+        } catch (err) {
+          if (!errorText(err).includes("Unbekannte Operation")) throw err;
+          noQueuesOp.add(s.id);
+          old = true;
+        }
+      },
+      true,
+    );
+    if (!old) return;
+  }
   await Promise.all(
-    laneServers().map((s) =>
-      once(`queue:${s.id}:${slug}`, async () => {
-        const q = await sc.queue(s.id, slug);
-        if (slug !== state.slug || writing() || dragging()) return;
-        state.queues.set(s.id, q);
-        state.fresh.queues.add(s.id);
-        saveMap(`queues.${slug}`, state.queues);
-        hooks.render();
-      }, true),
-    ),
+    slugs
+      .filter((slug) => projectOn(s.id, slug))
+      .map((slug) =>
+        once(
+          `queue:${s.id}:${slug}`,
+          async () => {
+            const q = await sc.queue(s.id, slug);
+            if (writing() || dragging()) return;
+            setQueue(slug, s.id, q);
+            state.fresh.queues.add(pickKey(s.id, slug));
+            saveQueues(slug);
+            hooks.render();
+          },
+          true,
+        ),
+      ),
   );
-  last.queues = Date.now();
 }
-hooks.reloadQueues = loadQueues;
+hooks.reloadQueues = (slug: string) => Promise.all(laneServers(slug).map((s) => loadMachineQueues(s, [slug]))).then(() => {});
 
-// ---- polling: only what is visible, only while the page is visible
+// ---- polling: only what is visible, only while the page is visible; active projects often, the rest each minute
 
-const last = { servers: 0, projects: 0, status: 0, board: 0, jira: 0, queues: 0, guard: 0 };
+const last = { servers: 0, projects: 0, status: 0, guard: 0 };
+/** when each source is asked next: slug → time (board, jira), server or `pickKey(server, slug)` → time (queues) */
+const due = { board: new Map<string, number>(), jira: new Map<string, number>(), queues: new Map<string, number>() };
+
+/** Polled often: a selected project, or – with „Alle“ – one with a track or a live run on any machine. */
+function isActive(slug: string, picked: ReadonlySet<string>): boolean {
+  if (picked.size) return picked.has(slug);
+  for (const q of state.queues.get(slug)?.values() ?? []) if (q.tracks?.length || q.order.length) return true;
+  for (const st of state.statuses.values()) {
+    if (st.runs.some((r) => r.slug === slug && r.status !== "ended")) return true;
+    if (st.tracks?.some((t) => t.slug === slug && t.lock && !t.lock.endedAt)) return true;
+  }
+  return false;
+}
 
 function tick(force = false, full = false): void {
   if (document.hidden) return;
@@ -435,25 +527,44 @@ function tick(force = false, full = false): void {
     last.status = now;
     hooks.reloadStatus();
   }
-  const boardView = state.view === "plan" || state.view === "tickets";
-  if (boardView && (force || now - last.board >= 15_000)) {
-    last.board = now;
-    loadBoard(full);
+  if (state.view !== "plan" && state.view !== "tickets") {
+    if (state.view === "versions") loadVersionTools(force);
+    return;
   }
-  if (boardView && (force || now - last.jira >= 15_000)) {
-    last.jira = now;
-    loadJira(full);
-  }
-  if (boardView && (force || now - last.guard >= 30_000)) {
+  if (force || now - last.guard >= 30_000) {
     last.guard = now;
     loadGuard();
   }
-  // the Laufplan follows its tracks closely; Tickets only shows where a ticket is planned
-  if (boardView && (force || now - last.queues >= (state.view === "plan" ? 5000 : 15_000))) {
-    last.queues = now;
-    loadQueues();
+  const visible = visibleProjects().map((p) => p.slug);
+  const picked = new Set(visible.length === projects().length ? [] : state.filter);
+  const active = new Set(visible.filter((slug) => isActive(slug, picked)));
+  const every = (slug: string) => (active.has(slug) ? 15_000 : 60_000);
+  for (const slug of visible) {
+    if (force || now >= (due.board.get(slug) ?? 0)) {
+      due.board.set(slug, now + every(slug));
+      loadBoard(slug, full);
+    }
+    if (force || now >= (due.jira.get(slug) ?? 0)) {
+      due.jira.set(slug, now + every(slug));
+      loadJira(slug, full);
+    }
   }
-  if (state.view === "versions") loadVersionTools(force);
+  // the Laufplan follows its tracks closely; Tickets only shows where a ticket is planned
+  const fast = state.view === "plan" ? 5000 : 15_000;
+  for (const s of state.servers) {
+    const slugs = visible.filter((slug) => projectOn(s.id, slug));
+    if (!s.online || !slugs.length) continue;
+    if (!noQueuesOp.has(s.id)) {
+      if (force || now >= (due.queues.get(s.id) ?? 0)) {
+        due.queues.set(s.id, now + fast);
+        loadMachineQueues(s, slugs);
+      }
+      continue;
+    }
+    const ask = slugs.filter((slug) => force || now >= (due.queues.get(pickKey(s.id, slug)) ?? 0));
+    for (const slug of ask) due.queues.set(pickKey(s.id, slug), now + (active.has(slug) ? fast : 60_000));
+    if (ask.length) loadMachineQueues(s, ask);
+  }
 }
 
 /** Reload button / visibility return: everything now, projects re-scanned only on the button. */
@@ -482,25 +593,24 @@ document.addEventListener("visibilitychange", () => {
 // tapped ticket keys and #n in a session)
 
 let pendingOpen: OpenTarget | null = null;
-/** the project switch is decided once per link, as soon as projects are known */
-let openSwitched = false;
-/** slug whose JIRA board was asked over the network since the page opened (a `:n` link then stops waiting) */
-let freshJira = "";
+/** the link's project, decided once per link as soon as projects are known */
+let openSlug: string | null = null;
 
 function openTicket(t: OpenTarget): void {
   pendingOpen = t;
-  openSwitched = false;
+  openSlug = null;
   tryOpen();
 }
 
 /**
- * Switches to the link's project (`repo=` slug, else by JIRA project key, else stays) and opens its details once it
- * can. `:n` opens the JIRA ticket whose GitHub family holds n, any other issue in its own details (Tickets view).
+ * Narrows the chips to the link's project (`repo=` slug, else by JIRA project key, else the shown one) and opens its
+ * details once it can. `:n` opens the JIRA ticket whose GitHub family holds n, any other issue in its own details
+ * (Tickets view).
  */
 function tryOpen(): void {
   const t = pendingOpen;
   if (!t) return;
-  if (!openSwitched) {
+  if (openSlug === null) {
     const list = projects();
     if (!list.length) return;
     const key = t.key;
@@ -517,59 +627,55 @@ function tryOpen(): void {
       toast(`Projekt ${t.repo} gibt es auf diesem Rechner nicht.`);
       return;
     }
-    openSwitched = true;
-    if (target && target.slug !== state.slug) {
-      closeSidebar();
-      useSlug(target.slug);
-      last.board = 0;
-      last.jira = 0;
-      last.queues = 0;
-    }
+    openSlug = target?.slug ?? visibleProjects()[0]?.slug ?? "";
+    if (target && (state.filter.length !== 1 || state.filter[0] !== target.slug)) setFilter([target.slug]);
     // KEY:n opens the GitHub issue, `:n` decides below (ticket family or issue), KEY: the ticket – all in Tickets
     if (state.view !== "tickets") show("tickets");
     else tick(true);
   }
+  const slug = openSlug;
+  const jira = state.jiras.get(slug);
   if (t.n !== null && !t.key) {
     const n = t.n;
-    const key = state.jira ? ticketOfIssue(state.jira.tickets, n) : null;
+    const key = jira ? ticketOfIssue(jira.tickets, n) : null;
     if (key) {
       pendingOpen = null;
-      hooks.openTicket(key);
+      hooks.openTicket(slug, key);
       return;
     }
     // not in the cached families: wait for this page's own JIRA answer before falling back to the issue
-    const p = projects().find((x) => x.slug === state.slug);
-    if (p?.jira.projectKey && freshJira !== state.slug) return;
+    const p = projects().find((x) => x.slug === slug);
+    if (p?.jira.projectKey && !freshJira.has(slug)) return;
     pendingOpen = null;
-    openIssue(n);
+    openIssue(slug, n);
     return;
   }
   if (t.n !== null) {
     pendingOpen = null;
-    openIssue(t.n);
+    openIssue(slug, t.n);
     return;
   }
-  if (state.jira?.tickets.some((x) => x.key === t.key) && t.key) {
+  if (t.key && jira?.tickets.some((x) => x.key === t.key)) {
     pendingOpen = null;
-    hooks.openTicket(t.key);
+    hooks.openTicket(slug, t.key);
     return;
   }
-  const issue = state.board?.issues.find((i) => i.jira === t.key);
+  const issue = state.boards.get(slug)?.issues.find((i) => i.jira === t.key);
   if (issue) {
     pendingOpen = null;
-    openIssue(issue.number);
-  } else if (state.fresh.board === state.slug) {
+    openIssue(slug, issue.number);
+  } else if (state.fresh.boards.has(slug)) {
     pendingOpen = null;
     toast(`${t.key} ist in diesem Board nicht zu finden.`);
   }
 }
 
 // ---- Hollr's overlay (`peek=1`, the `peek` event): a ticket opened from a chat shows over it – only its details,
-// the frame's full width. The board stays underneath, hidden, and comes back as it was (project, view) when the
-// overlay ends; going to the board instead (`keep`) leaves the ticket open there.
+// the frame's full width. The board stays underneath, hidden, and comes back as it was (project chips, view) when
+// the overlay ends; going to the board instead (`keep`) leaves the ticket open there.
 
 /** the board as it was when the overlay began */
-let peek: { slug: string; view: View } | null = null;
+let peek: { filter: string[]; view: View } | null = null;
 /** the overlay's end was asked for (a jump into the board also closes the panel: one request) */
 let peekAsked = false;
 const peekEmpty = h("div", { class: "peek-empty" }, "Ticket wird geladen …");
@@ -578,7 +684,7 @@ document.body.append(peekEmpty);
 function startPeek(): void {
   // the board's own details stay out of the overlay (they don't come back with the board: their state is gone)
   if (!peek) closeSidebar();
-  peek ??= { slug: state.slug, view: state.view };
+  peek ??= { filter: [...state.filter], view: state.view };
   peekAsked = false;
   document.body.classList.add("peek");
 }
@@ -591,12 +697,7 @@ function endPeek(keep: boolean): void {
   if (keep) return;
   pendingOpen = null;
   closeSidebar();
-  if (was.slug && was.slug !== state.slug) {
-    useSlug(was.slug);
-    last.board = 0;
-    last.jira = 0;
-    last.queues = 0;
-  }
+  if (JSON.stringify(was.filter) !== JSON.stringify(state.filter)) setFilter(was.filter);
   show(was.view);
 }
 hostEvents.onPeek = (on, keep) => (on ? startPeek() : endPeek(keep));
@@ -629,7 +730,7 @@ if (showRuns || peekLink) {
   const rest = location.hash.replace(/^#/, "").split("&").filter((p) => p && p !== "show=runs" && p !== "peek=1").join("&");
   history.replaceState(null, "", location.pathname + location.search + (rest ? `#${rest}` : ""));
 }
-pickSlug();
+syncVisible();
 show(showRuns ? "runs" : state.view);
 if (initial) setQuery(initial);
 if (peekLink) startPeek();

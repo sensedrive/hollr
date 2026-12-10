@@ -2,21 +2,24 @@
  * Changes, all optimistic: the board shows the result at once, the network catches up; a failure rolls the local
  * state back and says why. GitHub (labels, open/closed) goes to this plugin's /api, the Laufplan (each machine's
  * queue file: tracks, flags, settings) to the machine's gate (`queue-set`, `advance`, `track-stop`), JIRA (status,
- * labels, drift) to /api/jira/* and /api/drift/apply. Only the user's own action puts a story into a track.
+ * labels, drift) to /api/jira/* and /api/drift/apply. Only the user's own action puts a story into a track. Every
+ * change names its project (`slug`): the board shows all of them at once.
  */
 import { api, sc } from "./api";
-import { derive } from "./derive";
+import { projectView } from "./derive";
 import {
   applyPatch,
   dropIndex,
   findStory,
   flagsPatch,
+  freeSlot,
   insertStory,
   linkNext,
   type MachineWrite,
   moveBetween,
   nextTrackId,
   type PlanMachine,
+  type PlanSegment,
   type PlanTrack,
   removeStory,
   type TrackChange,
@@ -24,49 +27,60 @@ import {
   unlink,
 } from "./plan";
 import { runConfigOn, sessionFields } from "./startmodels";
-import { currentProject, errorText, hooks, projectOn, state, toast } from "./state";
+import { errorText, hooks, pickKey, projectOn, projects, queueOf, serverLabel, setQueue, state, toast } from "./state";
 import { openChildren } from "./tickets";
 import type { AdvanceResult, Column, Issue, JiraTicket, QueueState, RunConfig, RunConfigPatch, StartOverride, TicketFlags } from "./types";
 
 interface Snapshot {
   issues: Issue[] | undefined;
-  queues: Map<string, QueueState>;
+  queues: Map<string, QueueState> | undefined;
   tickets: JiraTicket[] | undefined;
 }
 
-const snapshot = (): Snapshot => ({
-  issues: state.board?.issues.map((i) => ({ ...i, labels: [...i.labels] })),
-  queues: new Map([...state.queues].map(([k, v]) => [k, { ...v, order: [...v.order], tickets: { ...v.tickets } }])),
-  tickets: state.jira?.tickets.map((t) => ({ ...t, labels: [...t.labels] })),
-});
+/** What a change of the project may touch: its issues, queue files and tickets. */
+const snapshot = (slug: string): Snapshot => {
+  const queues = state.queues.get(slug);
+  return {
+    issues: state.boards.get(slug)?.issues.map((i) => ({ ...i, labels: [...i.labels] })),
+    queues: queues && new Map([...queues].map(([k, v]) => [k, { ...v, order: [...v.order], tickets: { ...v.tickets } }])),
+    tickets: state.jiras.get(slug)?.tickets.map((t) => ({ ...t, labels: [...t.labels] })),
+  };
+};
 
-function restore(s: Snapshot): void {
-  if (state.board && s.issues) state.board.issues = s.issues;
-  state.queues = s.queues;
-  if (state.jira && s.tickets) state.jira.tickets = s.tickets;
+function restore(slug: string, s: Snapshot): void {
+  const board = state.boards.get(slug);
+  if (board && s.issues) board.issues = s.issues;
+  if (s.queues) state.queues.set(slug, s.queues);
+  else state.queues.delete(slug);
+  const jira = state.jiras.get(slug);
+  if (jira && s.tickets) jira.tickets = s.tickets;
 }
 
-/** Replaces one ticket in the JIRA board data (answer of a write). */
-export function putTicket(ticket: JiraTicket): void {
-  if (!state.jira) return;
-  const i = state.jira.tickets.findIndex((t) => t.key === ticket.key);
-  if (i >= 0) state.jira.tickets[i] = ticket;
-  else state.jira.tickets.push(ticket);
+/** Replaces one ticket in the project's JIRA board data (answer of a write). */
+export function putTicket(slug: string, ticket: JiraTicket): void {
+  const jira = state.jiras.get(slug);
+  if (!jira) return;
+  const i = jira.tickets.findIndex((t) => t.key === ticket.key);
+  if (i >= 0) jira.tickets[i] = ticket;
+  else jira.tickets.push(ticket);
 }
 
-const ticketOf = (key: string) => state.jira?.tickets.find((t) => t.key === key);
+const ticketOf = (slug: string, key: string) => state.jiras.get(slug)?.tickets.find((t) => t.key === key);
 
-/** Replaces one issue in the board data (answer of a write). */
-export function putIssue(issue: Issue): void {
-  if (!state.board) return;
-  const i = state.board.issues.findIndex((x) => x.number === issue.number);
-  if (i >= 0) state.board.issues[i] = issue;
-  else state.board.issues.unshift(issue);
+/** Replaces one issue in the project's board data (answer of a write). */
+export function putIssue(slug: string, issue: Issue): void {
+  const board = state.boards.get(slug);
+  if (!board) return;
+  const i = board.issues.findIndex((x) => x.number === issue.number);
+  if (i >= 0) board.issues[i] = issue;
+  else board.issues.unshift(issue);
 }
+
+const projectOf = (slug: string) => projects().find((p) => p.slug === slug);
 
 /** The label/state rules of src/board.ts movePlan, applied locally. */
-function applyMove(issue: Issue, to: Column): void {
-  const p = derive().project;
+function applyMove(slug: string, issue: Issue, to: Column): void {
+  const p = projectOf(slug);
   if (!p) return;
   const { queue, grill } = p.labels;
   const drop = (l: string | null) => {
@@ -97,17 +111,17 @@ const unknownOp = (err: unknown) => errorText(err).includes("Unbekannte Operatio
 /** Runs a queue file write and keeps its answer; failures name the machine. */
 async function machineWrite(server: string, slug: string, write: () => Promise<QueueState>): Promise<void> {
   const q = await write().catch((err) => {
-    throw new Error(`Laufplan auf ${state.servers.find((s) => s.id === server)?.label ?? server}: ${errorText(err)}`);
+    throw new Error(`Laufplan auf ${serverLabel(server)}: ${errorText(err)}`);
   });
-  if (slug === state.slug) state.queues.set(server, q);
+  setQueue(slug, server, q);
 }
 
 let busy = 0;
 /** Writes in flight: polls must not overwrite the optimistic state with an older answer. */
 export const writing = () => busy > 0;
 
-async function optimistic(apply: () => void, remote: () => Promise<void>): Promise<boolean> {
-  const before = snapshot();
+async function optimistic(slug: string, apply: () => void, remote: () => Promise<void>): Promise<boolean> {
+  const before = snapshot(slug);
   apply();
   hooks.render();
   busy++;
@@ -115,7 +129,7 @@ async function optimistic(apply: () => void, remote: () => Promise<void>): Promi
     await remote();
     return true;
   } catch (err) {
-    restore(before);
+    restore(slug, before);
     toast(errorText(err));
     return false;
   } finally {
@@ -125,17 +139,17 @@ async function optimistic(apply: () => void, remote: () => Promise<void>): Promi
 }
 
 /** Labels by hand (GitHub only – a label never puts an issue into a track). */
-export function editLabels(n: number, add: string[], remove: string[]): Promise<boolean> {
-  const issue = derive().issues.get(n);
+export function editLabels(slug: string, n: number, add: string[], remove: string[]): Promise<boolean> {
+  const issue = state.boards.get(slug)?.issues.find((i) => i.number === n);
   if (!issue) return Promise.resolve(false);
-  const slug = state.slug;
   return optimistic(
+    slug,
     () => {
       issue.labels = [...issue.labels.filter((l) => !remove.includes(l)), ...add.filter((l) => !issue.labels.includes(l))];
     },
     async () => {
       const { issue: fresh } = await api<{ issue: Issue }>("/api/labels", { slug, n, add, remove });
-      putIssue(fresh);
+      putIssue(slug, fresh);
     },
   );
 }
@@ -143,52 +157,50 @@ export function editLabels(n: number, add: string[], remove: string[]): Promise<
 // ---- JIRA tickets
 
 /** Moves a ticket to another JIRA status (by target status name). */
-export function transitionTicket(key: string, to: string): Promise<boolean> {
-  const t = ticketOf(key);
+export function transitionTicket(slug: string, key: string, to: string): Promise<boolean> {
+  const t = ticketOf(slug, key);
   if (!t || t.status === to) return Promise.resolve(false);
-  const slug = state.slug;
-  const category = state.jira?.statuses.find((s) => s.name === to)?.category ?? t.category;
+  const category = state.jiras.get(slug)?.statuses.find((s) => s.name === to)?.category ?? t.category;
   return optimistic(
+    slug,
     () => {
       t.status = to;
       t.category = category;
     },
     async () => {
       const { ticket } = await api<{ ticket: JiraTicket }>("/api/jira/transition", { slug, key, to });
-      if (slug === state.slug) putTicket(ticket);
+      putTicket(slug, ticket);
     },
   );
 }
 
-
 /** Labels on the JIRA ticket; the server takes a label written here off the ticket's GitHub issues. */
-export function editTicketLabels(key: string, add: string[], remove: string[]): Promise<boolean> {
-  const t = ticketOf(key);
+export function editTicketLabels(slug: string, key: string, add: string[], remove: string[]): Promise<boolean> {
+  const t = ticketOf(slug, key);
   if (!t) return Promise.resolve(false);
-  const slug = state.slug;
   const done = optimistic(
+    slug,
     () => {
       t.labels = [...t.labels.filter((l) => !remove.includes(l)), ...add.filter((l) => !t.labels.includes(l))];
     },
     async () => {
       const { ticket } = await api<{ ticket: JiraTicket }>("/api/jira/labels", { slug, key, add, remove });
-      if (slug === state.slug) putTicket(ticket);
+      putTicket(slug, ticket);
     },
   );
   // GitHub may have lost the same label: fetch it once polls may write again
   done.then((ok) => {
-    if (ok) hooks.reloadBoard();
+    if (ok) hooks.reloadBoard(slug);
   });
   return done;
 }
 
 /** „Angleichen“: product labels from GitHub into the ticket and off GitHub, JIRA status forward. */
-export async function applyTicketDrift(key: string): Promise<boolean> {
-  const slug = state.slug;
+export async function applyTicketDrift(slug: string, key: string): Promise<boolean> {
   busy++;
   try {
     const { ticket } = await api<{ ticket: JiraTicket }>("/api/drift/apply", { slug, key });
-    if (slug === state.slug) putTicket(ticket);
+    putTicket(slug, ticket);
     toast(`${key} angeglichen`, "info");
     return true;
   } catch (err) {
@@ -197,7 +209,7 @@ export async function applyTicketDrift(key: string): Promise<boolean> {
   } finally {
     busy--;
     // GitHub lost labels: fetch it fresh now that polls may write again
-    hooks.reloadBoard();
+    hooks.reloadBoard(slug);
     hooks.render();
   }
 }
@@ -208,14 +220,14 @@ export async function applyTicketDrift(key: string): Promise<boolean> {
  * Queue files of one or two machines (target first: a failure in between leaves a story on both, never on none) and
  * the queue label of the issues: into the plan the files come before the label, out of it the label first.
  */
-function planWrite(writes: MachineWrite[], labelIn: Issue[] = [], labelOut: Issue[] = []): Promise<boolean> {
-  const slug = state.slug;
-  const move = async (i: Issue, to: Column) => putIssue((await api<{ issue: Issue }>("/api/move", { slug, n: i.number, to })).issue);
+function planWrite(slug: string, writes: MachineWrite[], labelIn: Issue[] = [], labelOut: Issue[] = []): Promise<boolean> {
+  const move = async (i: Issue, to: Column) => putIssue(slug, (await api<{ issue: Issue }>("/api/move", { slug, n: i.number, to })).issue);
   return optimistic(
+    slug,
     () => {
-      for (const w of writes) state.queues.set(w.server, applyPatch(state.queues.get(w.server), w.patch));
-      for (const i of labelIn) applyMove(i, "queue");
-      for (const i of labelOut) applyMove(i, "backlog");
+      for (const w of writes) setQueue(slug, w.server, applyPatch(queueOf(slug, w.server), w.patch));
+      for (const i of labelIn) applyMove(slug, i, "queue");
+      for (const i of labelOut) applyMove(slug, i, "backlog");
     },
     async () => {
       for (const i of labelOut) await move(i, "backlog");
@@ -225,19 +237,21 @@ function planWrite(writes: MachineWrite[], labelIn: Issue[] = [], labelOut: Issu
   );
 }
 
-function find(server: string, track: string): { machine: PlanMachine; track: PlanTrack } | null {
-  const machine = derive().plan.find((m) => m.server.id === server);
+const machineOf = (slug: string, server: string) => projectView(slug).plan.find((m) => m.server.id === server);
+
+function find(slug: string, server: string, track: string): { machine: PlanMachine; track: PlanTrack } | null {
+  const machine = machineOf(slug, server);
   const t = machine?.tracks.find((x) => x.id === track);
   return machine && t ? { machine, track: t } : null;
 }
 
 /** Writes one machine's tracks with some of them changed. */
-const writeTracks = (m: PlanMachine, changes: Record<string, TrackChange>, opts?: { drop?: string; add?: string }) =>
-  planWrite([{ server: m.server.id, patch: { tracks: tracksPatch(m, changes, opts) } }]);
+const writeTracks = (slug: string, m: PlanMachine, changes: Record<string, TrackChange>, opts?: { drop?: string; add?: string }) =>
+  planWrite(slug, [{ server: m.server.id, patch: { tracks: tracksPatch(m, changes, opts) } }]);
 
-/** Why nothing can be planned on the machine now, null when it can. */
-function blocked(m: PlanMachine): string | null {
-  const project = currentProject()?.name ?? "Das Projekt";
+/** Why nothing of the project can be planned on the machine now, null when it can. */
+function blocked(slug: string, m: PlanMachine): string | null {
+  const project = projectOf(slug)?.name ?? slug;
   if (m.state === "setup") return `Erst ${project} auf ${m.server.label} einrichten.`;
   if (m.old) return `hollr auf ${m.server.label} aktualisieren – erst dann lassen sich dort Spuren planen.`;
   return null;
@@ -247,14 +261,13 @@ function blocked(m: PlanMachine): string | null {
  * The settings a start uses: the machine's own (queue file), else the project's defaults. Where no agent is pinned,
  * the one every start fills in – the machine's build-agent model (Settings › Modelle), else the project's default.
  */
-export function runConfigOf(server: string): RunConfig {
-  return runConfigOn(state.queues.get(server)?.config, projectOn(server) ?? currentProject(), state.machineModels.get(server) ?? null);
+export function runConfigOf(slug: string, server: string): RunConfig {
+  return runConfigOn(queueOf(slug, server)?.config, projectOn(server, slug) ?? projectOf(slug), state.machineModels.get(server) ?? null);
 }
 
-/** The Lauf-Sitzung pick waiting for the machine's next start of the shown repo („Lauf einstellen“); null: none. */
-export function runSessionOf(server: string): StartOverride | null {
-  const pick = state.runSessionPicks.get(server);
-  return pick && pick.slug === state.slug ? pick : null;
+/** The Lauf-Sitzung pick waiting for the machine's next start of the project („Lauf einstellen“); null: none. */
+export function runSessionOf(slug: string, server: string): StartOverride | null {
+  return state.runSessionPicks.get(pickKey(server, slug)) ?? null;
 }
 
 /**
@@ -262,15 +275,14 @@ export function runSessionOf(server: string): StartOverride | null {
  * any. A hollr from before that op starts nothing: its tracks say „hollr aktualisieren“ from then on. Null when the
  * call failed (the toast says why).
  */
-export async function advanceTrack(server: string, track: string, force = false): Promise<AdvanceResult | null> {
-  const slug = state.slug;
-  const label = state.servers.find((s) => s.id === server)?.label ?? server;
+export async function advanceTrack(slug: string, server: string, track: string, force = false): Promise<AdvanceResult | null> {
+  const label = serverLabel(server);
   busy++;
   try {
-    const pick = runSessionOf(server);
+    const pick = runSessionOf(slug, server);
     const r = await sc.advance(server, slug, track, force, sessionFields(state.machineModels.get(server) ?? null, pick));
     // the pick was for this start
-    if (r.started && pick) state.runSessionPicks.delete(server);
+    if (r.started && pick) state.runSessionPicks.delete(pickKey(server, slug));
     if (!r.started && r.reason && r.reason !== "leer")
       toast(r.reason === "busy" ? `Auf dieser Spur von ${label} läuft schon ein Lauf.` : `${label}: ${r.reason}`, "info");
     return r;
@@ -282,58 +294,101 @@ export async function advanceTrack(server: string, track: string, force = false)
     return null;
   } finally {
     busy--;
-    await Promise.all([hooks.reloadStatus(), hooks.reloadQueues()]);
+    await Promise.all([hooks.reloadStatus(), hooks.reloadQueues(slug)]);
   }
 }
 
 /** A story dropped on a free track starts right away; „Rückgängig“ (8 s) stops it and puts it back to „Bereit“. */
-async function startNow(server: string, track: string, key: string): Promise<void> {
-  const r = await advanceTrack(server, track);
+async function startNow(slug: string, server: string, track: string, key: string): Promise<void> {
+  const r = await advanceTrack(slug, server, track);
   if (!r?.started) return;
-  const label = state.servers.find((s) => s.id === server)?.label ?? server;
-  toast(`${key} startet auf ${label}`, "info", { label: "Rückgängig", run: () => undoStart(server, track, key) });
+  toast(`${key} startet auf ${serverLabel(server)}`, "info", { label: "Rückgängig", run: () => undoStart(slug, server, track, key) });
 }
 
-async function undoStart(server: string, track: string, key: string): Promise<void> {
+async function undoStart(slug: string, server: string, track: string, key: string): Promise<void> {
   try {
-    await sc.trackStop(server, state.slug, track);
+    await sc.trackStop(server, slug, track);
   } catch (err) {
     toast(errorText(err));
     return;
   }
   await hooks.reloadStatus();
-  const hit = find(server, track);
-  if (!hit) return;
+  if (!find(slug, server, track)) return;
   // the stopped run's segment is waiting again (no live run): take the story out
-  await removeFromPlan(server, track, key);
+  await removeFromPlan(slug, server, track, key);
+}
+
+/**
+ * The story's open children not planned yet as its own segment before `before` on a track of the machine – an
+ * existing one (`segs`: its segments) or a new one written with it (`segs` null) – with the queue label; on a free
+ * track it starts at once.
+ */
+async function placeStory(slug: string, key: string, m: PlanMachine, track: string, segs: readonly PlanSegment[] | null, before: string | null, free: boolean): Promise<boolean> {
+  const why = blocked(slug, m);
+  if (why) {
+    toast(why, "info");
+    return false;
+  }
+  const v = projectView(slug);
+  const t = ticketOf(slug, key);
+  if (!v.project) return false;
+  const ns = t ? openChildren(t).filter((n) => !v.trackOf.has(n)) : [];
+  if (!ns.length) {
+    toast(t?.family.children.length ? `${key} ist schon eingeplant.` : `${key} hat keine offenen Kinder auf GitHub – erst grillen.`, "info");
+    return false;
+  }
+  const story = { key, ns, title: t?.summary ?? key };
+  const next = insertStory(segs ?? [], story, dropIndex(segs ?? [], before));
+  const queue = v.project.labels.queue;
+  const relabel = ns.map((n) => v.issues.get(n)).filter((i): i is Issue => !!i && !i.labels.includes(queue));
+  const tracks = tracksPatch(m, { [track]: { segments: next } }, segs ? {} : { add: track });
+  if (!(await planWrite(slug, [{ server: m.server.id, patch: { tracks } }], relabel))) return false;
+  if (free) await startNow(slug, m.server.id, track, key);
+  return true;
 }
 
 /**
  * A story onto a track before story `before` (null: the end): its open children not planned yet as their own
  * segment, with the queue label. On a free track it starts at once.
  */
-export async function planStory(key: string, server: string, track: string, before: string | null = null): Promise<boolean> {
-  const d = derive();
-  const hit = find(server, track);
-  const t = ticketOf(key);
-  if (!hit || !d.project) return false;
-  const why = blocked(hit.machine);
-  if (why) {
-    toast(why, "info");
-    return false;
+export function planStory(slug: string, key: string, server: string, track: string, before: string | null = null): Promise<boolean> {
+  const hit = find(slug, server, track);
+  if (!hit) return Promise.resolve(false);
+  return placeStory(slug, key, hit.machine, track, hit.track.segments, before, hit.track.state === "free");
+}
+
+/** The project's „Frei“ target on the machine with its PlanMachine and the track there if it exists (the implicit
+ *  „1“ or a free stored one); null after a toast saying why nothing can start there. */
+function freeTarget(slug: string, server: string): { m: PlanMachine; id: string; track: PlanTrack | undefined } | null {
+  const m = machineOf(slug, server);
+  const project = projectOf(slug)?.name ?? slug;
+  const slot = freeSlot(m, slug, project);
+  if (slot.missing || !m) {
+    toast(`${project} fehlt auf ${serverLabel(server)} – einrichten`, "info");
+    return null;
   }
-  const ns = t ? openChildren(t).filter((n) => !d.trackOf.has(n)) : [];
-  if (!ns.length) {
-    toast(t?.family.children.length ? `${key} ist schon eingeplant.` : `${key} hat keine offenen Kinder auf GitHub – erst grillen.`, "info");
-    return false;
+  const id = slot.target?.track;
+  if (!id) {
+    toast(blocked(slug, m) ?? `hollr auf ${m.server.label} aktualisieren.`, "info");
+    return null;
   }
-  const free = hit.track.state === "free";
-  const segs = insertStory(hit.track.segments, { key, ns, title: t?.summary ?? key }, dropIndex(hit.track.segments, before));
-  const queue = d.project.labels.queue;
-  const relabel = ns.map((n) => d.issues.get(n)).filter((i): i is Issue => !!i && !i.labels.includes(queue));
-  if (!(await planWrite([{ server, patch: { tracks: tracksPatch(hit.machine, { [track]: { segments: segs } }) } }], relabel))) return false;
-  if (free) await startNow(server, track, key);
-  return true;
+  return { m, id, track: m.tracks.find((t) => t.id === id) };
+}
+
+/**
+ * The „Frei“ drop from „Bereit“: the story onto the project's free track of the machine – a new one, written with the
+ * story in one `queue-set`, when it has none – and started at once.
+ */
+export function planOnFree(slug: string, key: string, server: string): Promise<boolean> {
+  const hit = freeTarget(slug, server);
+  return hit ? placeStory(slug, key, hit.m, hit.id, hit.track?.segments ?? null, null, true) : Promise.resolve(false);
+}
+
+/** A planned story dragged onto „Frei“: onto that free track (or a new one) and started at once. */
+export function moveOnFree(slug: string, key: string, from: TrackRef, server: string): Promise<boolean> {
+  const hit = freeTarget(slug, server);
+  if (!hit) return Promise.resolve(false);
+  return hit.track ? moveStoryTo(slug, key, from, { server, track: hit.id }, null) : moveToNewTrack(slug, key, from, server);
 }
 
 export interface TrackRef {
@@ -341,12 +396,12 @@ export interface TrackRef {
   track: string;
 }
 
-/** A waiting story to another place on its track or onto any other track (its test flags move along). */
-export async function moveStoryTo(key: string, from: TrackRef, to: TrackRef, before: string | null): Promise<boolean> {
-  const source = find(from.server, from.track);
-  const target = find(to.server, to.track);
+/** A waiting story to another place on its track or onto any other track of the project (its test flags move along). */
+export async function moveStoryTo(slug: string, key: string, from: TrackRef, to: TrackRef, before: string | null): Promise<boolean> {
+  const source = find(slug, from.server, from.track);
+  const target = find(slug, to.server, to.track);
   if (!source || !target) return false;
-  const why = blocked(target.machine);
+  const why = blocked(slug, target.machine);
   if (why) {
     toast(why, "info");
     return false;
@@ -354,84 +409,85 @@ export async function moveStoryTo(key: string, from: TrackRef, to: TrackRef, bef
   const writes = moveBetween({ machine: source.machine, track: from.track }, { machine: target.machine, track: to.track }, key, before);
   if (!writes) return false;
   const free = (to.server !== from.server || to.track !== from.track) && target.track.state === "free";
-  const ok = await planWrite(writes);
-  if (ok && free) await startNow(to.server, to.track, key);
+  const ok = await planWrite(slug, writes);
+  if (ok && free) await startNow(slug, to.server, to.track, key);
   return ok;
 }
 
-/** „＋ Weitere Spur“: a new empty track on the machine; its id. */
-export async function addTrack(server: string): Promise<string | null> {
-  const m = derive().plan.find((x) => x.server.id === server);
+/** „＋ Weitere Spur“: a new empty track of the project on the machine; its id. */
+export async function addTrack(slug: string, server: string): Promise<string | null> {
+  const m = machineOf(slug, server);
   if (!m) return null;
-  const why = blocked(m);
+  const why = blocked(slug, m);
   if (why) {
     toast(why, "info");
     return null;
   }
   const id = nextTrackId(m);
-  return (await writeTracks(m, {}, { add: id })) ? id : null;
+  return (await writeTracks(slug, m, {}, { add: id })) ? id : null;
 }
 
 /** „Auf andere Spur › Neue Spur auf …“: a new track on that machine with the story in it. */
-export async function moveToNewTrack(key: string, from: TrackRef, server: string): Promise<boolean> {
-  const id = await addTrack(server);
-  return id !== null && moveStoryTo(key, from, { server, track: id }, null);
+export async function moveToNewTrack(slug: string, key: string, from: TrackRef, server: string): Promise<boolean> {
+  const id = await addTrack(slug, server);
+  return id !== null && moveStoryTo(slug, key, from, { server, track: id }, null);
 }
 
 /** „Spur entfernen“: an empty, idle extra track goes away. */
-export function removeTrack(server: string, track: string): Promise<boolean> {
-  const hit = find(server, track);
+export function removeTrack(slug: string, server: string, track: string): Promise<boolean> {
+  const hit = find(slug, server, track);
   if (!hit || hit.track.segments.length || hit.track.run) return Promise.resolve(false);
-  return writeTracks(hit.machine, {}, { drop: track });
+  return writeTracks(slug, hit.machine, {}, { drop: track });
 }
 
 /** „Mit nächster verbinden“: one run, one PR. */
-export function linkStory(server: string, track: string, key: string): Promise<boolean> {
-  const hit = find(server, track);
+export function linkStory(slug: string, server: string, track: string, key: string): Promise<boolean> {
+  const hit = find(slug, server, track);
   const segs = hit && linkNext(hit.track.segments, key);
-  return hit && segs ? writeTracks(hit.machine, { [track]: { segments: segs } }) : Promise.resolve(false);
+  return hit && segs ? writeTracks(slug, hit.machine, { [track]: { segments: segs } }) : Promise.resolve(false);
 }
 
 /** „Trennen“: every story of the group its own run again. */
-export function unlinkGroup(server: string, track: string, index: number): Promise<boolean> {
-  const hit = find(server, track);
+export function unlinkGroup(slug: string, server: string, track: string, index: number): Promise<boolean> {
+  const hit = find(slug, server, track);
   const segs = hit && unlink(hit.track.segments, index);
-  return hit && segs ? writeTracks(hit.machine, { [track]: { segments: segs } }) : Promise.resolve(false);
+  return hit && segs ? writeTracks(slug, hit.machine, { [track]: { segments: segs } }) : Promise.resolve(false);
 }
 
 /** „Aus dem Plan nehmen“: the story's waiting issues lose the queue label and leave the track (flags too). */
-export function removeFromPlan(server: string, track: string, key: string): Promise<boolean> {
-  const d = derive();
-  const hit = find(server, track);
-  const story = hit && findStory(hit.track.segments, key)?.story;
-  if (!hit || !story) return Promise.resolve(false);
-  const issues = story.ns.map((n) => d.issues.get(n)).filter((i): i is Issue => !!i);
-  const tickets = Object.fromEntries(story.ns.filter((n) => hit.machine.queue?.tickets[String(n)]).map((n) => [String(n), null]));
-  const patch = { tracks: tracksPatch(hit.machine, { [track]: { segments: removeStory(hit.track.segments, key) } }), ...(Object.keys(tickets).length ? { tickets } : {}) };
-  return planWrite([{ server, patch }], [], issues);
+export function removeFromPlan(slug: string, server: string, track: string, key: string): Promise<boolean> {
+  const v = projectView(slug);
+  const machine = v.plan.find((m) => m.server.id === server);
+  const t = machine?.tracks.find((x) => x.id === track);
+  const story = t && findStory(t.segments, key)?.story;
+  if (!machine || !t || !story) return Promise.resolve(false);
+  const issues = story.ns.map((n) => v.issues.get(n)).filter((i): i is Issue => !!i);
+  const tickets = Object.fromEntries(story.ns.filter((n) => machine.queue?.tickets[String(n)]).map((n) => [String(n), null]));
+  const patch = { tracks: tracksPatch(machine, { [track]: { segments: removeStory(t.segments, key) } }), ...(Object.keys(tickets).length ? { tickets } : {}) };
+  return planWrite(slug, [{ server, patch }], [], issues);
 }
 
 /** Testserver / Testnotiz / Video of a story (every issue of it on that machine). */
-export function setStoryFlags(server: string, ns: number[], flags: TicketFlags): Promise<boolean> {
-  return planWrite([{ server, patch: { tickets: flagsPatch(ns, flags) } }]);
+export function setStoryFlags(slug: string, server: string, ns: number[], flags: TicketFlags): Promise<boolean> {
+  return planWrite(slug, [{ server, patch: { tickets: flagsPatch(ns, flags) } }]);
 }
 
 /** „Anhalten“ (false) / „Doch weiter“ (true): whether the track starts its next segment when the run ends. */
-export function setAuto(server: string, track: string, auto: boolean): Promise<boolean> {
-  const hit = find(server, track);
-  return hit ? writeTracks(hit.machine, { [track]: { auto } }) : Promise.resolve(false);
+export function setAuto(slug: string, server: string, track: string, auto: boolean): Promise<boolean> {
+  const hit = find(slug, server, track);
+  return hit ? writeTracks(slug, hit.machine, { [track]: { auto } }) : Promise.resolve(false);
 }
 
 /** „▷ Fortsetzen“: on again, the halt cleared, and the next segment started now (also after a failed run). */
-export async function resume(server: string, track: string): Promise<void> {
-  const hit = find(server, track);
-  if (hit && (await writeTracks(hit.machine, { [track]: { auto: true, halt: null } }))) await advanceTrack(server, track, true);
+export async function resume(slug: string, server: string, track: string): Promise<void> {
+  const hit = find(slug, server, track);
+  if (hit && (await writeTracks(slug, hit.machine, { [track]: { auto: true, halt: null } }))) await advanceTrack(slug, server, track, true);
 }
 
 /** „Lauf stoppen“: Ctrl-C into the track's run. */
-export async function stopTrack(server: string, track: string): Promise<void> {
+export async function stopTrack(slug: string, server: string, track: string): Promise<void> {
   try {
-    await sc.trackStop(server, state.slug, track);
+    await sc.trackStop(server, slug, track);
     toast("Lauf gestoppt", "info");
   } catch (err) {
     toast(errorText(err));
@@ -443,6 +499,6 @@ export async function stopTrack(server: string, track: string): Promise<void> {
  * The machine's run settings for this project („So baut …“), from its next start on; null: none of its own – the
  * project's defaults. Without an agent none is pinned.
  */
-export function saveConfig(server: string, config: RunConfigPatch | null): Promise<boolean> {
-  return planWrite([{ server, patch: { config } }]);
+export function saveConfig(slug: string, server: string, config: RunConfigPatch | null): Promise<boolean> {
+  return planWrite(slug, [{ server, patch: { config } }]);
 }

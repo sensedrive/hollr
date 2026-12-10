@@ -4,14 +4,14 @@
  * unbekannt“).
  */
 import { hasHost, openSession } from "../api";
-import type { Derived } from "../derive";
+import type { ProjectView } from "../derive";
 import { fill, fmtDate, h, icon } from "../dom";
 import { advisorOptions, GRILL_STATUS_TEXT, GRILL_STEP_COUNT, GRILL_STEP_LABELS, type GrillView, grillView, isLiveGrill, modeText } from "../grill";
 import { isStarting, startGrill } from "../grillqueue";
 import { ICON } from "../icons";
 import { since } from "../model";
 import { advisorStart, NO_ADVISOR } from "../startmodels";
-import { currentProject, hooks, laneServers, prefGet, reloadMachineModels, serverLabel, state } from "../state";
+import { hooks, laneServers, prefGet, reloadMachineModels, serverLabel, state } from "../state";
 import type { Family, Grill, MachineModels, Server } from "../types";
 import { type ModelPick, modelPart, newModelPick } from "./modelpick";
 import type { CardGrill } from "./ticketcard";
@@ -45,7 +45,7 @@ function defaultServer(list: Server[]): string | null {
   return online.find((s) => s.id === want)?.id ?? online[0]?.id ?? null;
 }
 
-const advisorChoices = () => advisorOptions(currentProject()?.agents ?? [], prefGet<string[]>("grillAdvisors") ?? []);
+const advisorChoices = (d: Pick<ProjectView, "project">) => advisorOptions(d.project?.agents ?? [], prefGet<string[]>("grillAdvisors") ?? []);
 
 /** The 7-step bar: done/skipped green, current blue (orange when it waits for the human), rest grey; unknown hollow. */
 export function grillBar(v: GrillView): HTMLElement {
@@ -60,9 +60,9 @@ export const grillPill = (v: GrillView) =>
 /** The pause reason of a waiting grill, as its own line. */
 export const grillReason = (v: GrillView) => (v.status === "waiting" && v.reason ? h("p", { class: "grill-hint grill-reason" }, v.reason) : null);
 
-/** The grill issue's family for a grill of the shown project (other projects: no artifacts known here). */
-export function familyOf(d: Pick<Derived, "families">, g: Pick<Grill, "slug" | "n">): Family | undefined {
-  return g.slug === state.slug && g.n !== null ? d.families.get(g.n) : undefined;
+/** The grill issue's family when the grill belongs to the project `d` shows (other projects: no artifacts known there). */
+export function familyOf(d: Pick<ProjectView, "slug" | "families">, g: Pick<Grill, "slug" | "n">): Family | undefined {
+  return g.slug === d.slug && g.n !== null ? d.families.get(g.n) : undefined;
 }
 
 function sessionButton(server: string, g: Grill, primary: boolean, small = false): HTMLElement {
@@ -85,8 +85,8 @@ function sessionButton(server: string, g: Grill, primary: boolean, small = false
  * Card badge of grill issue n. `artifactsOnly`: a ticket finished by its artifacts shows „gegrillt ✓“ even when no
  * machine knows its grill.
  */
-export function cardGrill(d: Derived, n: number, artifactsOnly = false): CardGrill | undefined {
-  if (isStarting(n)) return { badge: "startet …", tone: "running", where: "Grill startet …" };
+export function cardGrill(d: ProjectView, n: number, artifactsOnly = false): CardGrill | undefined {
+  if (isStarting(d.slug, n)) return { badge: "startet …", tone: "running", where: "Grill startet …" };
   const tg = d.grills.get(n);
   if (!tg && !artifactsOnly) return undefined;
   const v = grillView(tg?.grill ?? null, d.families.get(n));
@@ -98,18 +98,19 @@ export function cardGrill(d: Derived, n: number, artifactsOnly = false): CardGri
 // ---- details panel block (Recto sandcastle-details: the grill state inside the „Nächster Schritt“ card)
 
 /** What the block shows; the panel rebuilds it only when this changes (choices live in `form`). `startable`: offer the start part. */
-export function grillBlockSig(d: Derived, n: number, startable: boolean): string {
+export function grillBlockSig(d: ProjectView, n: number, startable: boolean): string {
   const tg = d.grills.get(n);
   // a live grill shows „seit 12 Min.“: once a minute is enough (the start form never ticks, a half-typed advisor stays)
   const tick = tg && isLiveGrill(tg.grill) ? Math.floor(Date.now() / 60_000) : 0;
-  return JSON.stringify([startable, tg, d.families.get(n), isStarting(n), laneServers().map((s) => [s.id, s.online]), advisorChoices(), hasHost(), tick]);
+  const known = state.servers.filter((s) => state.machineProjects.has(s.id)).map((s) => s.id);
+  return JSON.stringify([startable, tg, d.families.get(n), isStarting(d.slug, n), laneServers(d.slug).map((s) => [s.id, s.online]), known, advisorChoices(d), hasHost(), tick]);
 }
 
 /**
  * The grill part of a details card: a live (or finished) grill with its progress and session, or – `startable` and
  * nothing live – the start form (machine, „Grillen“ / „Auto-Grillen“, advisor). null: nothing to show.
  */
-export function grillBlock(d: Derived, n: number, startable: boolean): HTMLElement | null {
+export function grillBlock(d: ProjectView, n: number, startable: boolean): HTMLElement | null {
   const tg = d.grills.get(n);
   const live = tg && isLiveGrill(tg.grill) ? tg : null;
   if (!startable && !tg) return null;
@@ -120,7 +121,7 @@ export function grillBlock(d: Derived, n: number, startable: boolean): HTMLEleme
     return el;
   }
   if (tg && view) el.append(h("p", { class: "grill-hint" }, `Letzter Grill auf ${serverLabel(tg.server)}: ${GRILL_STATUS_TEXT[view.status]} · ${view.text}`));
-  el.append(...startPart(n));
+  el.append(...startPart(d, n));
   return el;
 }
 
@@ -162,11 +163,15 @@ function grillFacts(server: string, g: Grill, v: GrillView): HTMLElement[] {
   return out.filter((x): x is HTMLElement => !!x);
 }
 
-function machineChooser(list: Server[], chosen: string | null, onPick: (id: string) => void): HTMLElement {
+/**
+ * The machines to grill on: those with the project checked out; below them, quiet, every paired machine that lacks
+ * it („<Rechner>: <projekt> nicht ausgecheckt“, Recto sandcastle-alle-tickets „Ticket-Details“).
+ */
+function machineChooser(list: Server[], missing: Server[], project: string, chosen: string | null, onPick: (id: string) => void): HTMLElement {
   return h(
     "fieldset",
     { class: "grill-field" },
-    h("legend", { class: "det-cap" }, "Rechner"),
+    h("legend", { class: "det-cap" }, "Rechner", missing.length ? h("span", { class: "grill-only" }, ` · nur wo ${project} ausgecheckt ist`) : null),
     h(
       "div",
       { class: "grill-segments" },
@@ -176,6 +181,7 @@ function machineChooser(list: Server[], chosen: string | null, onPick: (id: stri
         return h("label", { class: "grill-segment" }, radio, h("span", {}, s.online ? s.label : `${s.label} · offline`));
       }),
     ),
+    ...missing.map((s) => h("span", { class: "grill-missing" }, h("span", { class: "grill-missing-dot", "aria-hidden": "true" }), `${s.label}: ${project} nicht ausgecheckt`)),
   );
 }
 
@@ -185,8 +191,8 @@ const ADVISOR_HINT = "Gegenprüfung durch ein zweites Modell – nur beim Auto-G
  * Advisor select (the machine's own advisor and „ohne“ – or only „ohne“ where it has none –, project models, recent
  * ones, „Anderes Modell …“ with a field) bound to `form`.
  */
-function advisorField(id: string, m: MachineModels | null): HTMLElement {
-  const choices = advisorChoices();
+function advisorField(id: string, m: MachineModels | null, d: Pick<ProjectView, "project">): HTMLElement {
+  const choices = advisorChoices(d);
   const start = advisorStart(prefGet<string>("grillAdvisor"), m);
   form.advisor ??= start.value;
   // „ohne“ as a choice of its own exists only next to a machine's advisor; elsewhere it is the first choice
@@ -219,19 +225,22 @@ const GRILL_ROWS = [
   { role: "autoGrill", label: "Auto-Grillen" },
 ] as const;
 
-function startPart(n: number): HTMLElement[] {
-  const list = laneServers();
+function startPart(d: ProjectView, n: number): HTMLElement[] {
+  const list = laneServers(d.slug);
+  // paired machines whose project list is known and lacks this one (an unknown list says nothing)
+  const missing = state.servers.filter((s) => state.machineProjects.has(s.id) && !list.includes(s));
+  const project = d.project?.name ?? d.slug;
   form.server = defaultServer(list);
-  const starting = isStarting(n);
+  const starting = isStarting(d.slug, n);
   const none = !form.server;
   const start = async (mode: "interactive" | "auto") => {
     if (!form.server) return;
     // the pick was for this start
-    if (await startGrill(form.server, n, mode, form.advisor ?? "", form.models.pick)) form.models = newModelPick();
+    if (await startGrill(d.slug, form.server, n, mode, form.advisor ?? "", form.models.pick)) form.models = newModelPick();
   };
   const machine = () => (form.server ? (state.machineModels.get(form.server) ?? null) : null);
   const models = h("fieldset", { class: "grill-field" });
-  let advisor = advisorField("grill-advisor", machine());
+  let advisor = advisorField("grill-advisor", machine(), d);
   const paintModels = () => {
     const m = machine();
     models.hidden = !m;
@@ -242,7 +251,7 @@ function startPart(n: number): HTMLElement[] {
   };
   const paint = () => {
     paintModels();
-    const next = advisorField("grill-advisor", machine());
+    const next = advisorField("grill-advisor", machine(), d);
     advisor.replaceWith(next);
     advisor = next;
   };
@@ -251,12 +260,12 @@ function startPart(n: number): HTMLElement[] {
   paintModels();
   return [
     list.length
-      ? machineChooser(list, form.server, (id) => {
+      ? machineChooser(list, missing, project, form.server, (id) => {
           form.server = id;
           askModels(id);
           paint();
         })
-      : h("p", { class: "grill-hint" }, "Kein gekoppelter Rechner hat dieses Projekt ausgecheckt."),
+      : h("p", { class: "grill-hint" }, `Kein gekoppelter Rechner hat ${project} ausgecheckt.`),
     models,
     h(
       "div",
@@ -294,7 +303,7 @@ export function grillLog(el: HTMLElement, server: string, g: Grill | undefined, 
     fill(el, back, h("p", { class: "rn-gone" }, "Grill nicht mehr da."));
     return;
   }
-  const issue = g.slug === state.slug && g.n !== null ? state.board?.issues.find((i) => i.number === g.n) : undefined;
+  const issue = g.slug && g.n !== null ? state.boards.get(g.slug)?.issues.find((i) => i.number === g.n) : undefined;
   const waiting = v.status === "waiting";
   const pane = g.pane;
   const answer = pane && hasHost() && isLiveGrill(g) ? () => openSession(server, pane) : null;

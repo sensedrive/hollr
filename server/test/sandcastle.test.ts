@@ -610,6 +610,15 @@ describe("queue", () => {
     );
   });
 
+  test("queues: every checked-out project's queue in one answer, each as `queue` reads it; a broken project is left out", async () => {
+    const { queues } = (await sandcastle({ op: "queues" }, base)) as {
+      queues: Record<string, unknown>;
+    };
+    expect(queues[SLUG]).toEqual(await sandcastle({ op: "queue", slug: SLUG }, base));
+    expect(queues["acme/other"]).toEqual({ order: [], tickets: {}, ...lane });
+    expect(Object.keys(queues).sort()).toEqual(["acme/bund", "acme/other", SLUG].sort());
+  });
+
   test("queue-add / queue-remove change only what they name; concurrent changes merge; a stale lock is broken", async () => {
     const dir = join(shop, ".git", "hollr-sandcastle");
     const q = join(dir, "queue.json");

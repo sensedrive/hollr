@@ -1,17 +1,17 @@
 /**
  * Quick filter above both board modes: the top-level terms of the query (query.ts) as chips – a click switches one
  * off and on, × deletes it –, the text being typed in the input, autocomplete from the cached labels/assignees/stories
- * (Tickets: JIRA labels, assignees, epics), a row of frequent ones plus `drift:` to toggle with one tap, a syntax help
- * and saved filters per project. `/` focuses, Tab completes, Backspace on an empty input drops the last chip, Esc
- * clears.
+ * (Tickets: JIRA labels, assignees, epics of every visible project), a row of frequent ones plus `drift:` to toggle
+ * with one tap, a syntax help and saved filters. `/` focuses, Tab completes, Backspace on an empty input drops the
+ * last chip, Esc clears.
  */
 import { copyText, fill, h, icon, isNarrow } from "../dom";
-import { derive } from "../derive";
 import { type SuggestSource, type Suggestion, suggest, type Token, tokenText, writeHash } from "../filter";
-import { jiraLink } from "../jira";
+import { type JiraLink, jiraLink } from "../jira";
 import { activeTokens as activeOf, canonical, combine, exprText, isOpen, parse, serializeTerms, type Term, tokensOf, typedWord, unfinished } from "../query";
 import { ICON } from "../icons";
-import { hooks, prefGet, prefSet, state, toast } from "../state";
+import { hooks, prefGet, prefSet, state, toast, visibleProjects } from "../state";
+import type { Project } from "../types";
 import { statusText, ticketFacets, typeIcon } from "../tickets";
 
 let committed: Term[] = [];
@@ -182,19 +182,20 @@ function clearAll(): void {
 /** Suggestions and the one-tap row of the Tickets view (JIRA). */
 function source(): (SuggestSource & { quick: string[]; typeCounts?: [string, number][] }) | null {
   const top = (m: Map<string, number>, n: number) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k]) => k);
-  const drift = state.jira?.counts.drift ? ["drift:"] : [];
-  const j = state.jira;
-  if (!j) return null;
-  const f = ticketFacets(j.tickets);
+  const jiras = visibleProjects().flatMap((p) => state.jiras.get(p.slug) ?? []);
+  if (!jiras.length) return null;
+  const drift = jiras.some((j) => j.counts.drift) ? ["drift:"] : [];
+  const tickets = jiras.flatMap((j) => j.tickets);
+  const f = ticketFacets(tickets);
   return {
     labels: [...f.labels.keys()].sort((a, b) => a.localeCompare(b, "de")),
     assignees: [...f.assignees].map(([login, a]) => ({ login, name: a.name })),
     stories: [...f.epics].map(([key, summary]) => ({ number: key, title: summary })),
     types: [...f.types.keys()],
-    statuses: j.statuses.map((s) => statusText(s.name)),
+    statuses: [...new Set(jiras.flatMap((j) => j.statuses.map((s) => statusText(s.name))))],
     versions: [
       ...new Set(
-        j.tickets
+        tickets
           .flatMap((t) => (t.released ? [t.released, ...t.released.later] : []))
           .sort((a, b) => b.at.localeCompare(a.at))
           .map((r) => r.version),
@@ -462,11 +463,16 @@ interface SavedFilter {
   query: string;
 }
 
-const savedAll = () => prefGet<Record<string, SavedFilter[]>>("savedFilters") ?? {};
-const savedList = () => savedAll()[state.slug] ?? [];
+/** Saved filters are global (the chips choose the projects); an older per-project list is read as one. */
+function savedList(): SavedFilter[] {
+  const stored = prefGet<SavedFilter[] | Record<string, SavedFilter[]>>("savedFilters");
+  if (Array.isArray(stored)) return stored;
+  const byName = new Map(Object.values(stored ?? {}).flat().map((f) => [f.name.toLowerCase(), f]));
+  return [...byName.values()];
+}
 
 function storeSaved(list: SavedFilter[]): void {
-  prefSet("savedFilters", { ...savedAll(), [state.slug]: list });
+  prefSet("savedFilters", list);
 }
 
 const savedBtn = h(
@@ -510,7 +516,7 @@ function renderSaved(): void {
       {
         class: "qf-item",
         role: "menuitem",
-        disabled: !query || !state.slug,
+        disabled: !query,
         title: query ? query : "Erst einen Filter eingeben",
         onclick: () => {
           naming = true;
@@ -581,23 +587,53 @@ savedBtn.addEventListener("click", () => {
   togglePop(savedPop, savedBtn);
 });
 
+/** The visible projects with a JIRA address, by their JIRA project key (the part of a ticket key before the dash). */
+function jiraProjects(): Map<string, Project["jira"]> {
+  const out = new Map<string, Project["jira"]>();
+  for (const p of visibleProjects()) if (p.jira.baseUrl && p.jira.projectKey) out.set(p.jira.projectKey, p.jira);
+  return out;
+}
+
+/**
+ * The visible tickets as JIRA links, one per JIRA site: a site with one project opens its board, several projects
+ * of one site share one search over all their keys.
+ */
+function jiraLinks(visibleKeys: (string | null)[]): JiraLink[] {
+  const byKey = jiraProjects();
+  const sites = new Map<string, { cfgs: Set<Project["jira"]>; keys: string[] }>();
+  for (const key of visibleKeys) {
+    const cfg = key ? byKey.get(key.split("-")[0] ?? "") : undefined;
+    if (!key || !cfg?.baseUrl) continue;
+    const site = sites.get(cfg.baseUrl) ?? { cfgs: new Set(), keys: [] };
+    site.cfgs.add(cfg);
+    site.keys.push(key);
+    sites.set(cfg.baseUrl, site);
+  }
+  return [...sites.values()].flatMap(({ cfgs, keys }) => {
+    const [first] = cfgs;
+    if (!first) return [];
+    const link = jiraLink(cfgs.size === 1 ? first : { ...first, projectKey: null, boardId: null }, keys);
+    return link ? [link] : [];
+  });
+}
+
 async function copyJira(visibleKeys: (string | null)[], visibleCount: number): Promise<void> {
-  const p = derive().project;
-  if (!p?.jira.baseUrl) return;
-  const link = jiraLink(p.jira, visibleKeys);
-  if (!link) {
+  const links = jiraLinks(visibleKeys);
+  if (!links.length) {
     toast("Keines der sichtbaren Tickets hat einen JIRA-Schlüssel.", "info");
     return;
   }
-  const missing = visibleCount - link.keys.length;
-  const extra = missing > 0 ? [`${missing} ohne JIRA-Schlüssel fehlen`] : [];
-  const msg = `Link kopiert – ${link.keys.length} ${link.keys.length === 1 ? "Ticket" : "Tickets"}${extra.length ? ` (${extra.join("; ")})` : ""}`;
-  if (await copyText(link.url)) {
+  const n = links.reduce((sum, l) => sum + l.keys.length, 0);
+  const missing = visibleCount - n;
+  const extra = [missing > 0 ? `${missing} ohne JIRA-Adresse fehlen` : "", links.length > 1 ? `${links.length} Links, einer je JIRA` : ""].filter(Boolean);
+  const msg = `Link kopiert – ${n} ${n === 1 ? "Ticket" : "Tickets"}${extra.length ? ` (${extra.join("; ")})` : ""}`;
+  const text = links.map((l) => l.url).join("\n");
+  if (await copyText(text)) {
     fallback.hidden = true;
     toast(msg, "info");
   } else {
     // no clipboard at all: show the link selected for manual copying
-    const field = h("input", { class: "grow mono", readonly: true, value: link.url });
+    const field = h("input", { class: "grow mono", readonly: true, value: links.map((l) => l.url).join(" ") });
     fill(fallback, field, h("button", { class: "btn", onclick: () => { fallback.hidden = true; } }, "Schließen"));
     fallback.hidden = false;
     field.select();
@@ -643,9 +679,9 @@ export function filterBar(getVisible: () => { keys: (string | null)[]; count: nu
   return {
     el,
     update() {
-      const p = derive().project;
-      jiraBtn.disabled = !p?.jira.baseUrl;
-      jiraBtn.title = p?.jira.baseUrl ? "JQL mit den JIRA-Schlüsseln aller sichtbaren Tickets kopieren" : "Für dieses Projekt ist keine JIRA-Adresse eingerichtet";
+      const any = jiraProjects().size > 0;
+      jiraBtn.disabled = !any;
+      jiraBtn.title = any ? "JQL mit den JIRA-Schlüsseln aller sichtbaren Tickets kopieren" : "Für die gezeigten Projekte ist keine JIRA-Adresse eingerichtet";
       renderQuick();
       countEl.textContent = count();
       // with chips the field is no longer empty: no hint

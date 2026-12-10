@@ -3203,6 +3203,15 @@ export async function sandcastle(req: SandcastleRequest, deps: Deps = {}): Promi
     }
     case "queue":
       return readQueue(projectBySlug(await projectCache(deps), req.slug).gitCommonDir);
+    case "queues": {
+      // every project's queue file of this machine in one call (the board shows all projects at once)
+      const { projects } = await projectCache(deps);
+      return {
+        queues: Object.fromEntries(
+          projects.filter((p) => !p.error).map((p) => [p.slug, readQueue(p.gitCommonDir)]),
+        ),
+      };
+    }
     case "queue-set": {
       const project = projectBySlug(await projectCache(deps), req.slug);
       const config = req.config;

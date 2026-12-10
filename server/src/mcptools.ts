@@ -1487,6 +1487,16 @@ export const TOOLS: ToolDef[] = [
     run: (a, ctx) => ctx.gate("sandcastle", { op: "queue", slug: a.slug }),
   }),
   tool({
+    name: "sandcastle_queues",
+    group: "sandcastle",
+    title: "Sandcastle queues",
+    description:
+      "Every project's queue on this machine in one call, by project slug (each as sandcastle_queue returns it).",
+    input: z.object({}),
+    readOnly: true,
+    run: (_, ctx) => ctx.gate("sandcastle", { op: "queues" }),
+  }),
+  tool({
     name: "sandcastle_queue_add",
     group: "sandcastle",
     title: "Add to Sandcastle queue",
@@ -2053,6 +2063,7 @@ export const GATE_SURFACE: Record<GateCommand, GateCover> = {
       "sandcastle_status",
       "sandcastle_log",
       "sandcastle_queue",
+      "sandcastle_queues",
       "sandcastle_queue_add",
       "sandcastle_queue_remove",
       "sandcastle_queue_set",

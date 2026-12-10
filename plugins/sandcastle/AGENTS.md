@@ -12,6 +12,9 @@
   - `sandcastle-laeufe`, `-laeufe-2`, `-laeufe-iphone`: Läufe und Logs
   - `sandcastle-versionen`: Versionen (states of a cell, lanes); `-2`, `-3`, `-iphone`: „Einrichten & Aktualisieren“ –
     each cell's next step, the plan strip and sheet, the migrate preview, a running and a failed plan
+  - `sandcastle-alle`, `-alle-tickets`, `-alle-iphone`: every project at once (#14) – project chips instead of the
+    project select, the Laufplan grouped by machine with „Frei“ per machine, „Bereit“ grouped by project, unified
+    ticket columns, Läufe of all projects; they supersede the single-project head of the pages above
   Every visible change goes into these pages first, then into `ui/` to match the frames. Logic without a visual
   effect may be built in parallel.
   Keep each page under 450 KB (Recto stops editing a page above 527 KB); start a `-N` page instead.
@@ -81,10 +84,10 @@ start the machine makes by itself (the next segment of a track) does not get it.
 | sandcastle-neu-4 | Lauf einstellen · Modelle | gebaut (the machine's build-agent model is one more choice under the „omp“ chip, „<Modell> · Vorgabe dieses Rechners“, and the form's start while no agent is pinned; it pins nothing – „Übernehmen“ stores an agent only when the user picked one here or one was stored, so parallelism or „Nach dem PR“ alone let the run follow a later change of the setting, and the defaults entirely store no config; a pinned model that happens to be the machine's is listed by its plain name; the track's line reads „omp · <Modell> · n parallel“) |
 | sandcastle-neu-4 | Lauf einstellen · Sitzung für diesen Start | gebaut (a toast confirms the pick on „Übernehmen“; „Befehl anzeigen“ adds „Lauf-Sitzung“ and „Bau-Agenten“ as the gate's `preview` resolved them; the popover moves up when it grows) |
 | sandcastle-neu-4 | iPhone · Maschine einstellen · Modelle | gebaut |
-| sandcastle-tickets | Tickets · Übersicht | gebaut (Abweichung: Backlog and Done are folded only as an example; in the app the user folds columns, saved per project) |
+| sandcastle-tickets | Tickets · Übersicht | gebaut (Abweichung: Backlog and Done are folded only as an example; in the app the user folds columns, saved once for all projects – the columns are the unified ones of `sandcastle-alle-tickets`) |
 | sandcastle-tickets | Tickets · Filter und gespeicherte Filter | gebaut |
 | sandcastle-tickets | Tickets · Ziehen zwischen Spalten | gebaut (Abweichung: drop hint without arrow icon; the source column does not light up) |
-| sandcastle-tickets | Tickets · Karten-Menü | gebaut (Abweichung: the „Zu grillen“ row has no target status on the right) |
+| sandcastle-tickets | Tickets · Karten-Menü | gebaut (Abweichung: every row names the status it sets on the right, „kein Status“ greyed out where the card's project has none) |
 | sandcastle-tickets | Tickets · Kartenzustände | gebaut (Abweichung: a live grill shows the machine in the head and „Schritt 3/7 · …“ in the foot) |
 | sandcastle-tickets-2 | Tickets · Hell | gebaut |
 | sandcastle-tickets-2 | iPhone · Tickets | gebaut |
@@ -131,3 +134,15 @@ start the machine makes by itself (the next segment of a track) does not get it.
 | sandcastle-versionen-3 | Versionen · PRs offen · Hell | gebaut |
 | sandcastle-versionen-iphone | iPhone · Einrichten & Aktualisieren | gebaut (Abweichung: the project name has its own line, pill and button below it) |
 | sandcastle-versionen-iphone | iPhone · Plan läuft | gebaut |
+| sandcastle-alle | Alle Projekte · Laufplan | gebaut (Abweichung: this machine's block comes first, as everywhere on the board; the interrupted note says „hörte ohne Meldung auf – meist ein Neustart“ – the server ends a killed session the same way; no fade at the lanes' right edge; the chip row ends with „↻“, which scans the machines for projects again (the old select's last entry); a machine whose project list has not answered says „Projekte auf <Rechner> werden geladen …“ in „Frei“) |
+| sandcastle-alle | Alle Projekte · Gefiltert | gebaut |
+| sandcastle-alle | Alle Projekte · Ziehen | gebaut |
+| sandcastle-alle | Alle Projekte · Lauf einstellen | gebaut (Abweichung: the subtitle says „für jede Spur von <projekt> auf <rechner>“ – the settings are stored per project and machine; a paused track keeps „angehalten“ and „▷ Fortsetzen“, no „▷ Starten“) |
+| sandcastle-alle-tickets | Alle Projekte · Tickets | gebaut (Abweichung: a column the card's project has no status for is no drop target and says „<projekt> hat dafür keinen Status“; the JIRA link covers every visible project – one link per JIRA site, the toast says „N Links, einer je JIRA“ when there are several) |
+| sandcastle-alle-tickets | Alle Projekte · Tickets · Hell | gebaut |
+| sandcastle-alle-tickets | Alle Projekte · Ticket-Details | gebaut |
+| sandcastle-alle-tickets | Alle Projekte · Läufe | gebaut (Abweichung: an interrupted track comes from its halt in the queue file, so its card shows no reason in the head and no in-work segment once the machine no longer lists the run; filtered, the bar's subtitle reads „alle Maschinen · <projekte>“) |
+| sandcastle-alle-iphone | iPhone · Alle Projekte · Laufplan | gebaut (Abweichung: no „＋ Spur“ in the strip – „Frei“ does it; the head keeps pills, then tabs) |
+| sandcastle-alle-iphone | iPhone · Alle Projekte · Bereit | gebaut |
+| sandcastle-alle-iphone | iPhone · Alle Projekte · Auf Maschine ziehen | gebaut (Abweichung: no „Loslassen …“ banner, as decided before) |
+| sandcastle-alle-iphone | iPhone · Alle Projekte · Tickets | gebaut |

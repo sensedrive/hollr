@@ -10,7 +10,7 @@
 import { tools } from "../api";
 import { fill, h, icon } from "../dom";
 import { ICON } from "../icons";
-import { errorText, hooks, state, toast } from "../state";
+import { errorText, hooks, projectOn, state, toast } from "../state";
 import type { Project, Server, ToolState } from "../types";
 import type { CellStep } from "../upkeep";
 import { lendUpdate, loadUpkeep, migratePull, planStrip, startedSig, stepCell, toolsChanged, upkeepView } from "./upkeep";
@@ -366,7 +366,6 @@ export function renderVersions(): void {
   if (!root) return;
   const ms = machines();
   const rows = versionRows(state.machineProjects);
-  const projectOn = (server: string, slug: string) => state.machineProjects.get(server)?.find((p) => p.slug === slug && !p.error);
   const lanes: Lane[] = ms.map((m) => {
     const cells = rows.map((r) => cellState(projectOn(m.server.id, r.slug), m));
     const t = tool(m.server.id);

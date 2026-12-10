@@ -1,6 +1,6 @@
 /**
- * Pure logic of the Laufplan (Recto `sandcastle-neu*`, contract v2 „Spuren“): every machine with its run tracks of
- * the selected repo, each track an ordered list of segments – a segment is one run and one PR, the children of one
+ * Pure logic of the Laufplan (Recto `sandcastle-neu*`, `sandcastle-alle*`, contract v2 „Spuren“): every machine with
+ * a project's run tracks, each track an ordered list of segments – a segment is one run and one PR, the children of one
  * story or of several linked ones – the „Bereit“ list, and the edits (move a story within a track or to any other
  * track, link it with the next, split a group, take it out, add or drop a track), each returning the machine's
  * `queue-set` payload. Tracks hold only what the queue files say (a legacy `order` shows as track „1“) plus the
@@ -376,8 +376,8 @@ export interface TrackChange {
 
 /**
  * The machine's whole `tracks` list for `queue-set` with some tracks changed (`changes` by id), one dropped
- * (`drop`) or one new empty one (`add`). An implicit track („1“ without a stored list, or a migrated legacy order)
- * is written once anything changes on the machine.
+ * (`drop`) or one new one (`add`, with `changes[add].segments` if given, else empty). An implicit track („1“ without
+ * a stored list, or a migrated legacy order) is written once anything changes on the machine.
  */
 export function tracksPatch(m: Pick<PlanMachine, "tracks">, changes: Record<string, TrackChange>, opts: { drop?: string; add?: string } = {}): TrackPatch[] {
   const out: TrackPatch[] = m.tracks
@@ -386,8 +386,87 @@ export function tracksPatch(m: Pick<PlanMachine, "tracks">, changes: Record<stri
       const c = changes[t.id] ?? {};
       return { id: t.id, segments: fileSegments(c.segments ?? t.segments), auto: c.auto ?? t.auto, ...(c.halt === null ? { halt: null } : {}) };
     });
-  if (opts.add) out.push({ id: opts.add, segments: [], auto: true });
+  if (opts.add) out.push({ id: opts.add, segments: fileSegments(changes[opts.add]?.segments ?? []), auto: true });
   return out;
+}
+
+// ---- every project at once: the Laufplan by machine
+
+/** One real track of a project on the machine. */
+export interface BlockTrack {
+  slug: string;
+  /** the project's name */
+  project: string;
+  machine: PlanMachine;
+  track: PlanTrack;
+}
+
+/** Where a story of the project dropped on the machine's „Frei“ goes. */
+export interface FreeSlot {
+  slug: string;
+  project: string;
+  /** the project's free track there (`exists`: stored or implicit, else a new one is written with the story); null:
+   *  the machine's hollr predates tracks, the project is missing there, or its project list has not answered yet */
+  target: { track: string; exists: boolean } | null;
+  /** the project is not checked out there */
+  missing: boolean;
+  /** the machine's project list has not answered yet: whether the project is there is not known */
+  pending: boolean;
+}
+
+/** A machine with every visible project's real tracks and one „Frei“ slot per visible project. */
+export interface MachineBlock {
+  server: Server;
+  state: "ok" | "offline";
+  tracks: BlockTrack[];
+  free: FreeSlot[];
+}
+
+const BUSY: Readonly<Partial<Record<TrackState, true>>> = { running: true, waiting: true, halted: true };
+
+/** A track worth a column: stored, running, holding stories or halted (an implicit empty track „1“ is not). */
+const isRealTrack = (t: PlanTrack) => t.stored || !!t.run || t.segments.length > 0 || !!BUSY[t.state];
+
+/**
+ * The „Frei“ slot of a project on a machine (`machine`: its PlanMachine there, undefined when the machine has none;
+ * `known`: the machine's project list answered): missing without a checkout, pending while that is not known yet;
+ * the first free empty track (an implicit „1“ counts, not stored = `exists: false`), else the next track id, to be
+ * written with the story.
+ */
+export function freeSlot(machine: PlanMachine | undefined, slug: string, project: string, known = true): FreeSlot {
+  if (!machine && !known) return { slug, project, target: null, missing: false, pending: true };
+  if (!machine || machine.state === "setup") return { slug, project, target: null, missing: true, pending: false };
+  if (machine.old) return { slug, project, target: null, missing: false, pending: false };
+  const free = machine.tracks.find((t) => t.state === "free" && !t.segments.length);
+  return { slug, project, target: free ? { track: free.id, exists: free.stored } : { track: nextTrackId(machine), exists: false }, missing: false, pending: false };
+}
+
+/** Every machine (in the order given) with the projects' real tracks, by project name and track, and their „Frei“. */
+export function machineBlocks(
+  servers: readonly Server[],
+  projects: readonly { slug: string; name: string; plan: readonly PlanMachine[] }[],
+  known: (server: string) => boolean = () => true,
+): MachineBlock[] {
+  const byName = [...projects].sort((a, b) => a.name.localeCompare(b.name, "de") || a.slug.localeCompare(b.slug));
+  return servers.map((server) => {
+    const tracks: BlockTrack[] = [];
+    const free: FreeSlot[] = [];
+    for (const p of byName) {
+      const machine = p.plan.find((m) => m.server.id === server.id);
+      for (const track of machine?.tracks ?? []) if (isRealTrack(track)) tracks.push({ slug: p.slug, project: p.name, machine: machine as PlanMachine, track });
+      free.push(freeSlot(machine, p.slug, p.name, known(server.id)));
+    }
+    return { server, state: server.online ? "ok" : "offline", tracks, free };
+  });
+}
+
+/**
+ * The halt the server writes when a run stopped without a word (server `sandcastle.ts` ends its lock „unterbrochen“,
+ * `laufplan.ts` haltReason „Unterbrochen – offen: #12 #13“): the issues it left open; null for any other halt.
+ */
+export function interruptedOpen(halt: Track["halt"] | null | undefined): number[] | null {
+  if (!halt || !/^Unterbrochen\b/.test(halt.reason)) return null;
+  return [...(halt.reason.split("offen:")[1] ?? "").matchAll(/#(\d+)/g)].map((m) => Number(m[1]));
 }
 
 /** The same test flags on every issue of a story. */
