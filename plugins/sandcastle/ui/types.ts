@@ -145,7 +145,10 @@ export interface ModelList {
 /** `settings` `get` with `omp: true` */
 export interface MachineModels {
   settings: MachineSettings;
+  /** omp's models whose quota lasts (hollr ≥ 0.73 offers no used-up ones) */
   omp?: ModelList;
+  /** what a session without a model starts with on the machine (hollr ≥ 0.73); absent: omp's own default */
+  auto?: string | null;
 }
 
 /** The model and level a user picked for one start, on top of the machine's setting; "" = not picked. */

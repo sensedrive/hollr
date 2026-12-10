@@ -35,13 +35,23 @@ import {
 } from "./grills";
 import { type Flow, flowLive, flowPr, readFlows } from "./flows";
 import { parseEntry } from "./sessionlog";
+import { closePane } from "./close";
 import { type Agent, execHerdr, Herdr, newChat, promptWhenReady } from "./herdr";
-import { checkModelChoice, listModels, type ModelList, RUN_MODEL_RE } from "./models";
+import {
+  checkModelChoice,
+  fallbackOverlay,
+  listModels,
+  type ModelLimit,
+  type ModelList,
+  ompConfig,
+  RUN_MODEL_RE,
+  sessionModel,
+} from "./models";
 import { which } from "./tools";
 import { satisfies } from "./semver";
 import { loadSettings, type ModelRole } from "./settings";
 import { labelOrigin, loadSpaceState, recordTidy, type SpaceOrigin } from "./spaceorigins";
-import { groupOf, herdrSpaces, manageSpace } from "./spaces";
+import { groupOf, herdrSpaces, manageSpace, usageLimits } from "./spaces";
 import { planTidy, type PrState, prKey, runStartLabel, type TidyPlan } from "./spacetidy";
 import {
   autopilotTracks,
@@ -305,6 +315,8 @@ export interface Deps {
   agents?: Agent[] | null;
   /** false: never start a `gh pr list` */
   prLookup?: boolean;
+  /** closes the session of a track's previous run when the next one starts (default: herdr, close.ts) */
+  closeSession?: (pane: string) => Promise<unknown>;
   /** opens the omp session for `start` / `grill-start` / `ticket-create` (default: herdr) and returns its pane;
    *  `agent`: the model and thinking level it starts with (omp's `--model` / `--thinking`) */
   startSession?: (
@@ -314,6 +326,10 @@ export interface Deps {
     origin: SpaceOrigin,
     agent?: SessionAgent,
   ) => Promise<string>;
+  /** the providers' usage limits: which models' quota is used up (default: `omp usage`, cached 2 min) */
+  usage?: () => Promise<ModelLimit[]>;
+  /** omp's own config: its default model and whether it has a default fallback chain (default: config.yml) */
+  ompConfig?: () => { defaultModel: string | null; ownChain: boolean };
   /** omp's models and thinking levels for a chosen model or effort (default: `omp models`, cached) */
   ompModels?: () => ModelList;
   /** brings the main checkout up to its upstream before a grill (default: git); returns why not */
@@ -2399,11 +2415,13 @@ async function ghQueued(p: Project): Promise<number[] | null> {
 }
 
 /** The model and thinking level a session Hollr starts begins with; absent = omp's defaults. `env`: extra
- *  environment of the session (a run's `SANDCASTLE_THINKING` for the loop it starts). */
+ *  environment of the session (a run's `SANDCASTLE_THINKING` for the loop it starts); `config`: an omp config
+ *  overlay with the fallback chain for when the model's quota runs out (models.ts fallbackOverlay). */
 export interface SessionAgent {
   model?: string;
   level?: string;
   env?: Record<string, string>;
+  config?: string;
 }
 
 async function heardSession(
@@ -2427,7 +2445,7 @@ async function heardSession(
       ...(agent.model ? { model: agent.model } : {}),
       ...(agent.level ? { level: agent.level } : {}),
     },
-    { env: agent.env },
+    { env: agent.env, ...(agent.config ? { args: [`--config=${agent.config}`] } : {}) },
   );
   await promptWhenReady(herdr, pane, prompt);
   return pane;
@@ -2533,7 +2551,7 @@ async function previewRun(req: SandcastleRequest, deps: Deps) {
     queueMode,
     order,
     scope,
-    session: sessionAgent(req, deps, "sandcastleSession"),
+    session: (({ config: _, ...s }) => s)(await sessionAgent(req, deps, "sandcastleSession")),
     agents: { agent: cfg.agent, provider: cfg.provider, model: cfg.model, thinking },
   };
 }
@@ -2542,7 +2560,7 @@ async function startRun(req: SandcastleRequest, deps: Deps) {
   const cache = await projectCache(deps);
   const project = projectBySlug(cache, req.slug);
   validateConfig(runConfigOf(req.config, project).config, project);
-  const session = sessionAgent(req, deps, "sandcastleSession");
+  const session = await sessionAgent(req, deps, "sandcastleSession");
   const release = takeStartLock();
   try {
     const [agents, procs] = await Promise.all([
@@ -2712,7 +2730,7 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
         }
       : // no choice of the board's own; a stored one without an agent is filled in the same way (runConfigOf)
         { test: "none" };
-    const session = sessionAgent(req, deps, "sandcastleSession");
+    const session = await sessionAgent(req, deps, "sandcastleSession");
     const planned = await planRun(
       project,
       { op: "advance", slug: project.slug, config },
@@ -2752,6 +2770,13 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
       t.ran = { at: startedAt, order: segment, pane };
       t.halt = null;
     });
+    // the run before, still sitting in its session (blocked on an error, idle after a stop): it is over – its pane
+    // goes, so old sessions do not pile up on the machine. A session still working is left alone.
+    const old = last?.lock.pane;
+    if (old && old !== pane && agents?.some((a) => a.pane === old && a.status !== "working"))
+      await (deps.closeSession ?? ((p: string) => closePane(execHerdr, p)))(old).catch((err) =>
+        log("sandcastle", `alte Sitzung ${old} nicht geschlossen: ${err instanceof Error ? err.message : err}`),
+      );
     return { started: true, pane };
   } finally {
     release();
@@ -2821,7 +2846,7 @@ async function startGrill(
   // an auto-grill that names no advisor consults this machine's (Settings › Modelle); null asks for none
   if (g.mode === "auto" && (req.advisor === undefined || req.advisor === ""))
     g.advisor = loadSettings().advisor;
-  const agent = sessionAgent(req, deps, g.mode === "auto" ? "autoGrill" : "grill");
+  const agent = await sessionAgent(req, deps, g.mode === "auto" ? "autoGrill" : "grill");
   const ticket = g.n !== null ? `#${g.n}` : (g.key ?? "");
   const release = takeStartLock(
     `grill-start-${sha1(`${project.slug}${g.n !== null ? `#${g.n}` : `|${g.key}`}`).slice(0, 12)}.lock`,
@@ -2899,20 +2924,35 @@ async function listGrills(req: SandcastleRequest, deps: Deps): Promise<{ grills:
   return { grills: slug === null ? grills : grills.filter((g) => g.slug === slug) };
 }
 
-/** The model and thinking level of the omp session a request starts: its own `model` / `effort`; absent, this
- *  machine's setting for the role (Settings › Modelle); null, omp's default even where a setting exists. Checked
- *  against omp's list on this machine, which is asked only when one is set. */
-function sessionAgent(
+/**
+ * The model and thinking level of the omp session a request starts: its own `model` / `effort`; absent, this
+ * machine's setting for the role (Settings › Modelle); null or unset, omp's configured default while its quota
+ * lasts, else the best model whose quota lasts (models.ts sessionModel) – never omp's own pick, which may be a
+ * provider whose quota is used up. A chosen model is checked against omp's list. Unless omp's config has a default
+ * fallback chain of its own, the session gets one (an overlay), so it moves on when its model's quota runs out.
+ */
+async function sessionAgent(
   req: SandcastleRequest,
   deps: Deps,
   role: Exclude<ModelRole, "sandcastleAgents">,
-): SessionAgent {
+): Promise<SessionAgent> {
   const own = loadSettings().models[role];
   const model = req.model === undefined || req.model === "" ? own.model : req.model;
   const level = req.effort === undefined || req.effort === "" ? own.level : req.effort;
-  if (model === null && level === null) return {};
   const list = (deps.ompModels ?? (() => listModels("omp")))();
-  return checkModelChoice(list, { model, level });
+  const chosen = checkModelChoice(list, { model, level });
+  const [limits, omp] = await Promise.all([
+    (deps.usage ?? (async () => (await usageLimits()).limits))().catch((): ModelLimit[] => []),
+    (deps.ompConfig ?? (() => ompConfig()))(),
+  ]);
+  const pick = sessionModel(list, limits, chosen.model ?? null, omp.defaultModel);
+  const config = omp.ownChain ? null : fallbackOverlay(pick.fallbacks, join(stateDir(), "omp"));
+  const lvl = chosen.level ?? pick.level;
+  return {
+    ...(pick.model ? { model: pick.model } : {}),
+    ...(lvl ? { level: lvl } : {}),
+    ...(config ? { config } : {}),
+  };
 }
 
 /** A run's session with the build agents' thinking level for the loop it starts (lul-workr's engine reads
@@ -2983,7 +3023,7 @@ async function createTicket(
     throw new Error(`Die Beschreibung ist zu lang (höchstens ${DESCRIPTION_MAX} Zeichen).`);
   if (!project.jira.projectKey)
     throw new Error(`${project.name} hat kein JIRA-Projekt in .lul-workr.json (/lul-workr-setup).`);
-  const agent = sessionAgent(req, deps, "ticket");
+  const agent = await sessionAgent(req, deps, "ticket");
   // the skill researches the code: it should see what is on the server, not a stale main
   const note = await (deps.fastForward ?? fastForward)(project.root);
   const label = ticketLabel(description);

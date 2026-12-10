@@ -54,7 +54,14 @@ import { toLang } from "./i18n";
 import { runLive } from "./live";
 import { linksForCwd, paneCwd } from "./links";
 import { LOG_FILE, log } from "./log";
-import { listModels, switchCommand } from "./models";
+import {
+  availableModels,
+  listModels,
+  type ModelList,
+  ompConfig,
+  sessionModel,
+  switchCommand,
+} from "./models";
 import { type SettingsRequest, settings } from "./settings";
 import { peerChecksBody, peerRefuses } from "./mcptools";
 import { findTool, type ToolCliIo, toolCommand, toolsCommand } from "./toolcli";
@@ -153,6 +160,14 @@ import { type JobsRequest, serverJobs } from "./serverjobs";
 import { type WorktreesRequest, worktrees } from "./worktrees";
 
 export const VERSION = "0.72.0";
+
+/** The providers' limits now (omp usage, cached 2 min); none when omp can't say. */
+const usage = () => usageLimits().then((r) => r.limits, () => []);
+
+/** omp's models a picker offers: only those whose quota lasts (models.ts availableModels). */
+async function usableModels(list: ModelList): Promise<ModelList> {
+  return list.kind === "omp" ? { ...list, models: availableModels(list.models, await usage()) } : list;
+}
 
 const PANE_RE = /^[\w-]+:[\w-]+$/;
 
@@ -677,7 +692,7 @@ async function gate(peer = false): Promise<number> {
     case "models":
       // pane slot carries the kind here: models omp [refresh]
       try {
-        json(listModels(pane, rest[0] === "refresh"));
+        json(await usableModels(listModels(pane, rest[0] === "refresh")));
       } catch (err) {
         json({ error: err instanceof Error ? err.message : String(err) });
       }
@@ -780,7 +795,13 @@ async function gate(peer = false): Promise<number> {
             "gate",
             `settings set ${[...Object.keys(req.models ?? {}), ...(req.advisor !== undefined ? ["advisor"] : [])].join(",")}`,
           );
-        json(settings(req));
+        if (req.op === "get" && req.omp === true) {
+          // the pickers offer only models whose quota lasts; `auto`: what a session without a model starts with
+          const raw = listModels("omp");
+          const omp = await usableModels(raw);
+          const reply = settings(req, () => omp);
+          json({ ...reply, auto: sessionModel(raw, await usage(), null, ompConfig().defaultModel).model ?? null });
+        } else json(settings(req));
       } catch (err) {
         json({ error: err instanceof Error ? err.message : String(err) });
       }

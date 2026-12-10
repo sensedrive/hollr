@@ -214,6 +214,116 @@ export function listModels(kind: string, refresh = false): ModelList {
   return { ...list, fast: fastModel(list.models) };
 }
 
+// ---- what a session Hollr starts itself runs on: omp's models, minus those whose quota is used up
+
+/** One provider limit as `omp usage` reports it (spaces.ts usageLimits): `id` names the meter, `tier` a model
+ *  family it alone counts (Anthropic's „Fable“). */
+export interface ModelLimit {
+  provider: string;
+  id?: string;
+  tier?: string;
+  label: string;
+  status?: string;
+}
+
+/** Cursor bills its own models („Cursor Models“, meter `…-auto`) apart from the others („Other Models“, `…-api`). */
+const CURSOR_OWN = /^(composer|cursor-|default$|auto$)/;
+
+/** Whether a limit counts the model: its provider's, narrowed by a tier or Cursor's two meters. */
+function counts(limit: ModelLimit, model: ModelOption): boolean {
+  if (limit.provider !== model.group) return false;
+  const part = model.id.slice(model.id.lastIndexOf("/") + 1).toLowerCase();
+  if (limit.tier) return part.includes(limit.tier.toLowerCase());
+  if (limit.provider === "cursor" && limit.id?.endsWith("-auto")) return CURSOR_OWN.test(part);
+  if (limit.provider === "cursor" && limit.id?.endsWith("-api")) return !CURSOR_OWN.test(part);
+  return true;
+}
+
+/**
+ * The models whose quota is not used up: a model is out while one of its meters is exhausted on every account that
+ * reports it (omp moves to another account of the provider by itself).
+ */
+export function availableModels(models: readonly ModelOption[], limits: readonly ModelLimit[]): ModelOption[] {
+  return models.filter((m) => {
+    const meters = new Map<string, boolean>();
+    for (const l of limits) {
+      if (!counts(l, m)) continue;
+      const key = `${l.id ?? l.label}\u0001${l.tier ?? ""}`;
+      meters.set(key, (meters.get(key) ?? true) && l.status === "exhausted");
+    }
+    return ![...meters.values()].some(Boolean);
+  });
+}
+
+/** Models a session can drive a skill with: chat models, not the fast class (Haiku, mini, nano, flash). */
+const sessionClass = (m: ModelOption) => {
+  const part = m.id.slice(m.id.lastIndexOf("/") + 1);
+  return !SPECIAL.test(part) && !/haiku|(^|[-_ ])(mini|nano)\b|flash/i.test(`${part} ${m.name}`);
+};
+
+/** `provider/id`, the id alone, or its part after the provider, as the list names it. */
+function inList(models: readonly ModelOption[], want: string): ModelOption | undefined {
+  const lower = want.toLowerCase();
+  const part = (id: string) => id.slice(id.lastIndexOf("/") + 1).toLowerCase();
+  return models.find((m) => m.id === want) ?? models.find((m) => m.id.toLowerCase() === lower) ?? models.find((m) => part(m.id) === lower);
+}
+
+export interface SessionModel {
+  /** what the session starts with; undefined when omp lists nothing usable (it then picks itself) */
+  model?: string;
+  /** the thinking level omp's configured default carries (`…:high`), when that default is the pick */
+  level?: string;
+  /** where omp goes when `model` hits a usage limit mid-run: the next usable models, other meters first */
+  fallbacks: string[];
+}
+
+/**
+ * The model of a session Hollr starts (grill, ticket, the session driving a Sandcastle run): the one asked for,
+ * else omp's configured default (`modelRoles.default`) while its quota lasts, else the best usable one in the list's
+ * order (Anthropic, OpenAI Codex, …, newest and biggest first). Never left to omp's own pick: that may be a provider
+ * whose quota is used up (a Cursor-billed Opus stopped every run on workr).
+ */
+export function sessionModel(list: ModelList, limits: readonly ModelLimit[], asked: string | null, ompDefault: string | null): SessionModel {
+  const usable = availableModels(list.models, limits).filter(sessionClass);
+  const [defaultId = "", defaultLevel] = (ompDefault ?? "").split(/:(?=[a-z]+$)/);
+  const preferred = asked ? undefined : defaultId ? inList(usable, defaultId) : undefined;
+  const model = asked ?? preferred?.id ?? usable[0]?.id;
+  // one per provider first, so a used-up provider does not take the whole chain down with it
+  const rest = usable.filter((m) => m.id !== model);
+  const firsts = rest.filter((m, i) => rest.findIndex((x) => x.group === m.group) === i);
+  const fallbacks = [...firsts, ...rest.filter((m) => !firsts.includes(m))].slice(0, 3).map((m) => m.id);
+  return { ...(model ? { model } : {}), ...(preferred && defaultLevel ? { level: defaultLevel } : {}), fallbacks };
+}
+
+/** omp's own config (`~/.omp/agent/config.yml`): its default model and whether it sets a default fallback chain. */
+export function ompConfig(file = join(homedir(), ".omp", "agent", "config.yml")): { defaultModel: string | null; ownChain: boolean } {
+  try {
+    const cfg = Bun.YAML.parse(readFileSync(file, "utf8")) as {
+      modelRoles?: { default?: unknown };
+      retry?: { fallbackChains?: { default?: unknown } };
+    } | null;
+    const def = cfg?.modelRoles?.default;
+    return { defaultModel: typeof def === "string" && def ? def : null, ownChain: cfg?.retry?.fallbackChains?.default !== undefined };
+  } catch {
+    return { defaultModel: null, ownChain: false };
+  }
+}
+
+/**
+ * An omp config overlay (`--config=<file>`) with the session's fallback chain; written once per chain under `dir`.
+ * Null without fallbacks.
+ */
+export function fallbackOverlay(fallbacks: readonly string[], dir: string): string | null {
+  if (!fallbacks.length) return null;
+  const text = `# written by hollr: where a session goes when its model's quota runs out\nretry:\n  fallbackChains:\n    default:\n${fallbacks.map((m) => `      - ${m}\n`).join("")}`;
+  const file = join(dir, `omp-fallback-${Bun.hash(text).toString(36)}.yml`);
+  if (!existsSync(file)) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, text);
+  }
+  return file;
+}
+
 const SAFE = /^[\w./:@+-]{1,120}$/;
 /** what a Sandcastle run config (`custom` agent) and its skill line accept as a model */
 export const RUN_MODEL_RE = /^[\w.:/-]{1,80}$/;

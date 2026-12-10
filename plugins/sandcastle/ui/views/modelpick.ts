@@ -31,7 +31,7 @@ export function modelPart(m: MachineModels, rows: { role: SessionRole; label?: s
         const mark = choiceMark(c);
         return [
           r.label ? h("span", { class: "mdl-role" }, r.label) : null,
-          h("span", { class: "mdl-val" }, h("span", {}, choiceText(c, m.omp)), mark ? h("span", { class: `mdl-mark${c.source === "start" ? " start" : ""}` }, mark) : null),
+          h("span", { class: "mdl-val" }, h("span", {}, choiceText(c, m.omp, m.auto)), mark ? h("span", { class: `mdl-mark${c.source === "start" ? " start" : ""}` }, mark) : null),
         ];
       }),
     );

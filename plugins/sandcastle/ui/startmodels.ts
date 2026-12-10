@@ -57,9 +57,14 @@ export function modelName(model: string, omp?: ModelList): string {
   return hit?.name ?? model;
 }
 
-/** „Claude Opus 5.5 · Thinking high“, „omp-Standard · Thinking high“, „omp-Standard“ */
-export function choiceText(c: Pick<StartChoice, "model" | "level">, omp?: ModelList): string {
-  return [c.model ? modelName(c.model, omp) : OMP_DEFAULT, c.level ? `Thinking ${c.level}` : ""].filter(Boolean).join(" · ");
+/**
+ * „Claude Opus 5.5 · Thinking high“, „omp-Standard · Thinking high“, „omp-Standard“. `auto`: the model the machine
+ * starts a session without one on (its omp default while the quota lasts, else the best usable one) – „automatisch:
+ * GPT-6.1 Sol“ instead of omp-Standard.
+ */
+export function choiceText(c: Pick<StartChoice, "model" | "level">, omp?: ModelList, auto?: string | null): string {
+  const model = c.model ? modelName(c.model, omp) : auto ? `automatisch: ${modelName(auto, omp)}` : OMP_DEFAULT;
+  return [model, c.level ? `Thinking ${c.level}` : ""].filter(Boolean).join(" · ");
 }
 
 export const choiceMark = (c: StartChoice) => (c.source === "start" ? START_MARK : c.source === "machine" ? MACHINE_MARK : "");
@@ -85,7 +90,7 @@ function readSettings(reply: unknown): ModelsAnswer {
   if (!reply || typeof reply !== "object") return null;
   const r = reply as Partial<MachineModels> & { error?: unknown };
   if (r.error === "not_allowed") return "no-gate";
-  return r.settings?.models ? { settings: r.settings, ...(r.omp ? { omp: r.omp } : {}) } : null;
+  return r.settings?.models ? { settings: r.settings, ...(r.omp ? { omp: r.omp } : {}), ...(r.auto ? { auto: r.auto } : {}) } : null;
 }
 
 /**

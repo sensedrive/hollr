@@ -70,6 +70,13 @@ describe("what a start form shows for a machine and mode", () => {
     expect(choiceMark(c)).toBe("");
   });
 
+  test("a machine that names its automatic model shows it instead of omp-Standard; a set model wins", () => {
+    const auto = "anthropic/claude-opus-5-5";
+    expect(choiceText(startChoice(m, grillRole("auto")), m.omp, auto)).toBe("automatisch: Claude Opus 5.5");
+    expect(choiceText(startChoice(m, "sandcastleSession"), m.omp, auto)).toBe("automatisch: Claude Opus 5.5 · Thinking xhigh");
+    expect(choiceText(startChoice(m, "grill"), m.omp, "openai-codex/gpt-5.5")).toBe("Claude Opus 5.5 · Thinking high");
+  });
+
   test("a level alone keeps omp's model", () => {
     const c = startChoice(m, "sandcastleSession");
     expect(choiceText(c, m.omp)).toBe("omp-Standard · Thinking xhigh");

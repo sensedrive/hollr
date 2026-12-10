@@ -411,6 +411,10 @@ export interface UsageLimit {
   provider: string;
   /** which account (redacted org/email), several accounts per provider are common */
   account: string;
+  /** the meter (`cursor:usd:individual-api`); a model counts against it by models.ts availableModels */
+  id?: string;
+  /** a model family only this limit counts (Anthropic's „fable“) */
+  tier?: string;
   label: string;
   window: string;
   used: number; // 0..1
@@ -457,7 +461,9 @@ export async function usageLimits(
         provider: string;
         metadata?: { orgName?: string; email?: string; accountId?: string };
         limits?: Array<{
+          id?: string;
           label?: string;
+          scope?: { tier?: string };
           window?: { label?: string; resetsAt?: number };
           amount?: { usedFraction?: number };
           status?: string;
@@ -483,6 +489,8 @@ export async function usageLimits(
         limits.push({
           provider: report.provider,
           account,
+          ...(l.id ? { id: l.id } : {}),
+          ...(l.scope?.tier ? { tier: l.scope.tier } : {}),
           label: l.label ?? report.provider,
           window: l.window?.label ?? "",
           used: Math.max(0, Math.min(1, l.amount.usedFraction)),

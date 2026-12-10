@@ -91,7 +91,17 @@ const agent = (pane: string, cwd: string, status = "working"): Agent => ({
 });
 
 // labels: herdr's tab/workspace labels – never ask the real herdr; lulWorkr: never run the machine's lul-workr
-const base: Deps = { prLookup: false, procs: [], agents: [], labels: new Map(), lulWorkr: "1.1.0" };
+// no quota used up and no omp config of the machine: a session without a model gets the list's first usable one
+const base: Deps = {
+  prLookup: false,
+  procs: [],
+  agents: [],
+  labels: new Map(),
+  lulWorkr: "1.1.0",
+  ompModels: () => ({ kind: "omp", models: [], levels: [...OMP_LEVELS], levelName: "Thinking", canSwitch: true }),
+  usage: async () => [],
+  ompConfig: () => ({ defaultModel: null, ownChain: true }),
+};
 const status = async (deps: Deps = {}) =>
   (await sandcastle({ op: "status" }, { ...base, ...deps })) as {
     runs: Run[];
@@ -1023,6 +1033,7 @@ describe("tracks (Spuren)", () => {
   const started: { label: string; prompt: string; pane: string }[] = [];
   const asked: number[][] = [];
   const sent: [string, string[]][] = [];
+  const closed: string[] = [];
   let prior = "";
   const deps: Deps = {
     ...base,
@@ -1040,6 +1051,7 @@ describe("tracks (Spuren)", () => {
       return pane;
     },
     sendKeys: async (p, k) => void sent.push([p, k]),
+    closeSession: async (p) => void closed.push(p),
   };
   const advance = async (track: string, extra: Partial<SandcastleRequest> = {}) =>
     (await sandcastle({ op: "advance", slug: SLUG, track, ...extra }, deps)) as {
@@ -1212,6 +1224,24 @@ describe("tracks (Spuren)", () => {
     await expect(sandcastle({ op: "track-stop", slug: SLUG, track: "1" }, deps)).rejects.toThrow(
       "kein Lauf",
     );
+  });
+
+  test("a restart closes the previous run's session once it sits idle or blocked, never a working one", async () => {
+    // the stopped run's session still waits on an error (a used-up model): the new start takes its place
+    const blocked: Deps = {
+      ...deps,
+      agents: panes.map((p) => agent(p, shop, p === "w8:p4" ? "blocked" : "working")),
+    };
+    const restart = await sandcastle({ op: "advance", slug: SLUG, track: "1", force: true }, blocked);
+    expect(restart).toEqual({ started: true, pane: "w8:p5" });
+    expect(closed).toEqual(["w8:p4"]);
+    // a session that still works is left alone
+    await sandcastle({ op: "track-stop", slug: SLUG, track: "1" }, deps);
+    expect(await advance("1", { force: true })).toEqual({ started: true, pane: "w8:p6" });
+    expect(closed).toEqual(["w8:p4"]);
+    await sandcastle({ op: "track-stop", slug: SLUG, track: "1" }, deps);
+    // the panes are the later tests' again
+    started.length -= 2;
   });
 
   test("autopilot: at most one start per step, only tracks with auto", async () => {
@@ -1531,7 +1561,6 @@ describe("grills", () => {
     origin?: string;
     agent?: { model?: string; level?: string };
   }[] = [];
-  let modelLists = 0;
   const deps: Deps = {
     ...base,
     agents: [agent("w5:p1", shop, "blocked")],
@@ -1548,7 +1577,6 @@ describe("grills", () => {
     },
     fastForward: async () => null,
     ompModels: () => {
-      modelLists++;
       return {
         kind: "omp",
         models: [
@@ -1617,10 +1645,12 @@ describe("grills", () => {
     expect(sessions).toHaveLength(0);
 
     const { grill } = await start({ n: 41, key: "SHOP-41", mode: "auto", advisor: "gpt-5.5" });
+    // no model chosen: not omp's own pick, the first model omp lists whose quota lasts
     expect(sessions[0]).toEqual({
       cwd: shop,
       label: "Auto-Grill SHOP-41 · #41",
       prompt: "/skill:lul-workr-auto-grill-jira-ticket SHOP-41 --advisor=gpt-5.5",
+      agent: { model: "anthropic/claude-opus-5-5" },
     });
     expect(grill).toMatchObject({
       id: "acme/shop#41",
@@ -1667,8 +1697,6 @@ describe("grills", () => {
     );
     await start({ n: 41, mode: "auto" }, { ...deps, agents: [] });
     expect(sessions).toHaveLength(3);
-    // no model or effort chosen: omp's list is never asked
-    expect(modelLists).toBe(0);
   });
 
   test("grill-start: a JIRA key alone, with the chosen model and effort for the session", async () => {
@@ -1727,7 +1755,7 @@ describe("grills", () => {
       cwd: shop,
       label: "Auto-Grill SHOP-51",
       prompt: "/skill:lul-workr-auto-grill-jira-ticket SHOP-51 --advisor=gpt-5.5",
-      agent: { level: "xhigh" },
+      agent: { model: "anthropic/claude-opus-5-5", level: "xhigh" },
     });
   });
 
@@ -1860,12 +1888,13 @@ describe("grills", () => {
         ).agents.thinking;
       expect(await agentsOf(opus)).toBe("medium");
       expect(await agentsOf(gpt)).toBeNull();
-      // null asks for omp's default although the machine has a setting; an empty string counts as absent
+      // null asks for omp's default although the machine has a setting – resolved to a usable model; an empty
+      // string counts as absent
       const sessionOf = async (extra: Record<string, unknown>) =>
         ((await sandcastle({ op: "preview", slug: SLUG, ...extra }, run)) as { session: unknown })
           .session;
-      expect(await sessionOf({ model: null, effort: null })).toEqual({});
-      expect(await sessionOf({ model: null })).toEqual({ level: "low" });
+      expect(await sessionOf({ model: null, effort: null })).toEqual({ model: opus });
+      expect(await sessionOf({ model: null })).toEqual({ model: opus, level: "low" });
       expect(await sessionOf({ model: "", effort: "" })).toEqual({ model: gpt, level: "low" });
 
       // a stored run config without an agent stays unpinned: it follows the machine's model, level included
@@ -1908,6 +1937,7 @@ describe("grills", () => {
         cwd: shop,
         label: "Auto-Grill SHOP-65",
         prompt: "/skill:lul-workr-auto-grill-jira-ticket SHOP-65",
+        agent: { model: opus },
       });
 
       // a model omp no longer offers is refused before any session opens

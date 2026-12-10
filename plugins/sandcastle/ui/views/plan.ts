@@ -1366,7 +1366,7 @@ function settingsPopover(slug: string, server: string, track: string, anchor: El
     const pick = sessionFields(m, session.pick);
     if (m && (pick.model || pick.effort)) {
       state.runSessionPicks.set(pickKey(server, slug), { model: pick.model ?? "", effort: pick.effort ?? "" });
-      toast(`Nächster Start von ${projectName(slug)} auf ${label}: Lauf-Sitzung mit ${choiceText(startChoice(m, "sandcastleSession", session.pick), m.omp)}`, "info");
+      toast(`Nächster Start von ${projectName(slug)} auf ${label}: Lauf-Sitzung mit ${choiceText(startChoice(m, "sandcastleSession", session.pick), m.omp, m.auto)}`, "info");
     } else state.runSessionPicks.delete(pickKey(server, slug));
     close();
   }

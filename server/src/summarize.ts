@@ -5,7 +5,8 @@
  * No session is saved, no tools, no project context; the text is never logged.
  */
 import { tmpdir } from "node:os";
-import { bin, fastModel, listModels, startArgs } from "./models";
+import { availableModels, bin, fastModel, listModels, startArgs } from "./models";
+import { usageLimits } from "./spaces";
 
 export type SummaryLength = "kurz" | "mittel";
 
@@ -116,7 +117,9 @@ export async function summarize(req: SummarizeRequest): Promise<SummarizeResult>
   const claude = Bun.which(bin("claude"));
   try {
     if (omp) {
-      const model = req.model || fastModel(listModels("omp").models);
+      // only a model whose quota lasts: a used-up one fails the summary (Cursor-billed models on workr)
+      const limits = req.model ? [] : await usageLimits().then((r) => r.limits, () => []);
+      const model = req.model || fastModel(availableModels(listModels("omp").models, limits));
       if (!model) return { error: "no_model" };
       const summary = await run(
         [
