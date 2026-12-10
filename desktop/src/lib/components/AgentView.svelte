@@ -1005,7 +1005,7 @@
       {:else}
         <div class="termwrap">
           {#if chat && timeline}<TimeStrip {timeline} {working} agent={agentName} onPick={showMessage} />{/if}
-          <TerminalView bind:this={term} {server} pane={pane.pane} {onLink}
+          <TerminalView bind:this={term} {server} pane={pane.pane} {onLink} asking={waitingForUser}
             overview={settings.chatOverview || jumpList.length > 0} notes={jumpList} onNoteMenu={openNoteMenu} />
           {#if error}<div class="warnline"><Icon name="⚠" size={15} /> {error}</div>{/if}
         </div>

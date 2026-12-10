@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "bun:test";
-import { findLinks, keySequence, linksAt, reconnectDelay, TermSession, type TermBackend, type TermEvent, type TermLine, type TermPhase } from "./terminal";
+import { ESC_CONFIRM_MS, findLinks, guardEsc, keySequence, linksAt, reconnectDelay, TermSession, type TermBackend, type TermEvent, type TermLine, type TermPhase } from "./terminal";
 
 /** A backend whose starts answer when the test says so. */
 function fakeBackend() {
@@ -359,5 +359,17 @@ describe("linksAt", () => {
     expect(at(40, full, 1).map((l) => l.url)).toEqual(["https://example.com/" + "b".repeat(20)]);
     const short = [{ text: "https://example.com/short" }, { text: "word" }];
     expect(at(40, short, 1).map((l) => l.url)).toEqual(["https://example.com/short"]);
+  });
+});
+
+describe("guardEsc", () => {
+  test("without an open question every Esc goes through", () => {
+    expect(guardEsc(false, 0, 1000)).toEqual({ send: true, heldAt: 0 });
+  });
+  test("an open question: the first Esc is held back, a second soon after goes through, a late one is held again", () => {
+    const first = guardEsc(true, 0, 1000);
+    expect(first).toEqual({ send: false, heldAt: 1000 });
+    expect(guardEsc(true, first.heldAt, 1000 + ESC_CONFIRM_MS)).toEqual({ send: true, heldAt: 0 });
+    expect(guardEsc(true, first.heldAt, 1001 + ESC_CONFIRM_MS)).toEqual({ send: false, heldAt: 1001 + ESC_CONFIRM_MS });
   });
 });

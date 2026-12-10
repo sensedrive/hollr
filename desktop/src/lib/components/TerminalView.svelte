@@ -14,7 +14,7 @@
   import { gate } from "../api";
   import type { JumpNote } from "../jumpNotes.svelte";
   import TermMinimap from "./TermMinimap.svelte";
-  import { findLinks, keySequence, linksAt, TermSession, type TermEnd, type TermPhase } from "../terminal";
+  import { ESC_CONFIRM_MS, findLinks, guardEsc, keySequence, linksAt, TermSession, type TermEnd, type TermPhase } from "../terminal";
   import { findPaths, pathHref } from "../paths";
   import { findIssues, type LinkInfo } from "../issueLinks";
   import { paneLinks } from "../paneLinks";
@@ -23,12 +23,15 @@
   import { palette } from "../appearance.svelte";
   import { terminalTheme } from "../theme";
 
-  let { server, pane, onLink, overview = false, notes = [], onNoteMenu }: {
+  let { server, pane, onLink, overview = false, notes = [], onNoteMenu, asking = false }: {
     server: string; pane: string; onLink?: (href: string) => void;
     /** the overview at the right edge (scrollback in miniature, jump notes as bands) */
     overview?: boolean;
     notes?: JumpNote[];
     onNoteMenu?: (note: JumpNote, x: number, y: number) => void;
+    /** the agent waits for an answer: a lone Esc would abort its whole turn (omp drops the question with it) –
+     *  it takes a second Esc */
+    asking?: boolean;
   } = $props();
 
   const mac = navigator.platform.includes("Mac");
@@ -38,6 +41,8 @@
   /** a pasted file that could not be uploaded */
   let pasteError = $state("");
   let uploading = $state(0);
+  /** when a guarded Esc was held back (terminal.ts guardEsc); the hint shows until it lapses */
+  let escHeldAt = $state(0);
   let term: Terminal | undefined;
   // the app's palette, also when it changes later (system light/dark, Settings › Design). omp draws with its dark
   // theme's own 24-bit colours (the pane is the same one herdr shows in your terminal): on a light background xterm
@@ -178,6 +183,17 @@
       x.attachCustomKeyEventHandler((e) => {
         if (e.type !== "keydown") return true;
         const key = e.key.toLowerCase();
+        // an open question: a stray Esc (leaving a view, closing a menu) must not end the agent's turn
+        if (e.key === "Escape" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+          const g = guardEsc(asking, escHeldAt, Date.now());
+          escHeldAt = g.heldAt;
+          if (!g.send) {
+            setTimeout(() => {
+              if (escHeldAt === g.heldAt) escHeldAt = 0;
+            }, ESC_CONFIRM_MS);
+            return false;
+          }
+        }
         // Shift+Enter: a new line instead of sending – ESC+CR, the newline omp's and Claude Code's editors
         // take from terminals without the kitty keyboard protocol (xterm.js sends a plain CR otherwise)
         if (e.key === "Enter" && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -611,6 +627,8 @@
       <div class="pill" role="status"><span class="spin"></span> {t("Lädt hoch …")}</div>
     {:else if pasteError}
       <div class="pill" role="alert">{pasteError}</div>
+    {:else if escHeldAt}
+      <div class="pill" role="status">{t("Esc bricht die offene Frage ab – zum Abbrechen nochmal Esc")}</div>
     {/if}
     {#if phase.kind === "connecting"}
       <div class="center"><span class="spin"></span>{t("Verbinde …")}</div>

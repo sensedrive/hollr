@@ -1123,6 +1123,23 @@ describe("tracks (Spuren)", () => {
         ["2", [11], null],
       ],
     );
+    // track 2's session sits idle once its turn ended (an interrupt, a cancelled question): after its first
+    // minute the run waits for you instead of running
+    const runOf = async (state: string, after: number) =>
+      (
+        (await sandcastle(
+          { op: "status" },
+          {
+            ...deps,
+            now: Date.now() + after,
+            agents: panes.map((p) => agent(p, shop, p === "w8:p2" ? state : "working")),
+          },
+        )) as { runs: { pane: string | null; status: string }[] }
+      ).runs.find((r) => r.pane === "w8:p2")?.status;
+    expect(await runOf("done", 120_000)).toBe("waiting");
+    expect(await runOf("idle", 120_000)).toBe("waiting");
+    expect(await runOf("done", 10_000)).toBe("running");
+    expect(await runOf("working", 120_000)).toBe("running");
     // the legacy machine lock is not taken; #77 (queue label, in no track) reached nothing
     expect((await status({ agents: deps.agents })).lock).toBeNull();
     const queue = readQueue(join(shop, ".git"));

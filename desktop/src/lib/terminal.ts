@@ -252,6 +252,21 @@ const NAMED: Record<string, string> = {
 };
 const ARROWS: Record<string, string> = { up: "A", down: "B", right: "C", left: "D" };
 
+/** How long a held-back Esc waits for its confirming second press. */
+export const ESC_CONFIRM_MS = 2000;
+
+/**
+ * An Esc typed into the terminal while the agent waits for an answer: a lone Esc there aborts the agent's whole
+ * turn and drops the question with it (omp: "Ask input was cancelled") – easily a stray key meant for the app. The
+ * first one is held back (`send: false`, `heldAt` = now); a second within ESC_CONFIRM_MS goes through. Without an
+ * open question every Esc goes through.
+ */
+export function guardEsc(asking: boolean, heldAt: number, now: number): { send: boolean; heldAt: number } {
+  if (!asking) return { send: true, heldAt: 0 };
+  if (heldAt && now - heldAt <= ESC_CONFIRM_MS) return { send: true, heldAt: 0 };
+  return { send: false, heldAt: now };
+}
+
 /**
  * A herdr key name (the composer's key menu: "esc", "up", "ctrl+c", "shift+tab", "y" …) as the bytes
  * a terminal sends for it. `appCursor`: the app switched the arrows to application mode (ESC O A).

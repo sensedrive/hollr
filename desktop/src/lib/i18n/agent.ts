@@ -154,6 +154,7 @@ export default {
   // composer: snippets, "@" files, attachments
   "Prompt-Bausteine": "Prompt snippets",
   "Hochladen fehlgeschlagen: {e}": "Upload failed: {e}",
+  "Esc bricht die offene Frage ab – zum Abbrechen nochmal Esc": "Esc ends the open question – press Esc again to cancel it",
   "Datei anhängen (auch einfügen oder hierher ziehen)": "Attach a file (or paste / drop it here)",
   "Datei anhängen": "Attach file",
   "Lädt hoch …": "Uploading …",

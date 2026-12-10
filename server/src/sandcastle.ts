@@ -1902,9 +1902,19 @@ function buildRun(a: RunInput): Run {
   // the skill said it is through (flow outcome, run-end event, the board's lock closed): what the session does
   // afterwards – waiting for another PR, answering follow-ups – is no longer this run
   const through = !!a.flow?.outcome || !!progress?.runEnd || !!a.lock?.endedAt;
+  // the board's run whose own session sits idle (its turn ended – interrupted, an error, a cancelled question)
+  // while no loop works: nothing moves until someone answers there, so it waits for you rather than runs. The
+  // first minute is the session starting up.
+  const stuck =
+    (lockPane?.status === "idle" || lockPane?.status === "done") &&
+    !!a.lock &&
+    a.now - Date.parse(a.lock.startedAt) > 60_000;
   if (alive) status = blocked ? "waiting" : "running";
   else if (a.lockActive)
-    status = blocked ? "waiting" : (flowStatus ?? (progress?.loop ? "loop-ended" : "running"));
+    status =
+      blocked || stuck
+        ? "waiting"
+        : (flowStatus ?? (progress?.loop ? "loop-ended" : "running"));
   else if (flowStatus) status = blocked ? "waiting" : flowStatus;
   else if (busy && !through) status = blocked ? "waiting" : "loop-ended";
   else status = "ended";
