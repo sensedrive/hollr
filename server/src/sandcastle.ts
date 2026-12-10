@@ -285,8 +285,8 @@ export interface SandcastleRequest {
   mode?: unknown;
   advisor?: unknown;
   /** start / advance / grill-start / ticket-create: the omp model (id or name from `models omp`) and thinking
-   *  level of the session they open; absent: this machine's setting for it (settings.ts), else omp's default;
-   *  null: omp's default even where a setting exists */
+   *  level of the session they open; absent: this machine's setting for it (settings.ts), else automatic
+   *  (sessionAgent); null: automatic even where a setting exists */
   model?: unknown;
   effort?: unknown;
   /** ticket-create: the raw description `/skill:lul-workr-jira-ticket` turns into a ticket */

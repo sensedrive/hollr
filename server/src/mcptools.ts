@@ -137,7 +137,7 @@ const ompModel = model
   .nullable()
   .optional()
   .describe(
-    "omp model for the session: its id (anthropic/claude-opus-5-5) or name (claude-opus-5-5), see list_models kind omp. Left out: this machine's setting (get_settings), else omp's default; null: omp's default even where a setting exists",
+    "omp model for the session: its id (anthropic/claude-opus-5-5) or name (claude-opus-5-5), see list_models kind omp. Left out: this machine's setting (get_settings), else automatic – omp's configured default while its quota lasts, else the best model whose quota lasts (get_settings `auto`); null: automatic even where a setting exists",
   );
 const effort = z
   .enum(OMP_LEVELS)
@@ -1220,7 +1220,7 @@ export const TOOLS: ToolDef[] = [
     group: "server",
     title: "Settings",
     description:
-      "This machine's settings: the omp model and thinking level per role that Hollr starts its own sessions with when a call names none – grill, autoGrill, ticket (jira_ticket_create), sandcastleSession (the session that drives a run), sandcastleAgents (the run's build agents when its config names no agent: custom omp with this model) – and the auto-grill advisor. A null model or level means omp's default (sandcastleAgents: the project's default agent). `omp: true` adds omp's models and thinking levels to choose from.",
+      "This machine's settings: the omp model and thinking level per role that Hollr starts its own sessions with when a call names none – grill, autoGrill, ticket (jira_ticket_create), sandcastleSession (the session that drives a run), sandcastleAgents (the run's build agents when its config names no agent: custom omp with this model) – and the auto-grill advisor. A null model means automatic: omp's configured default while its quota lasts, else the best model whose quota lasts (sandcastleAgents: the project's default agent); a null level means omp's default. `omp: true` adds omp's models whose quota lasts and thinking levels to choose from, and `auto`: the model a session without one starts with now.",
     input: z.object({ omp: z.boolean().default(false) }),
     readOnly: true,
     run: (a, ctx) => ctx.gate("settings", { op: "get", omp: a.omp }),
