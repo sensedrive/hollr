@@ -1,14 +1,17 @@
 /**
- * „Läufe und Logs“ (Recto `sandcastle-laeufe`, `sandcastle-laeufe-iphone`), reached from the Laufplan's Story-Details
- * „Logs“ with „‹ Laufplan“ back. Left one box per machine: its live runs as cards in the Laufplan's look (running /
- * waiting with „Antworten“), „frei“ with „Einplanen“, a lock without a run with „Lauf freigeben“, and „Frühere
- * Läufe“ folded; the grills of all machines in their own folded box. Right the selected run: head (key, state,
+ * „Läufe und Logs“ (Recto `sandcastle-laeufe`, `sandcastle-laeufe-iphone`, `sandcastle-alle-tickets` „Alle Projekte ·
+ * Läufe“), reached from the Laufplan's Story-Details „Logs“ with „‹ Laufplan“ back. Only the projects the chips show.
+ * Left one box per machine: a track the machine cut off („Unterbrochen“, what it left open, „▷ Fortsetzen“), its live
+ * runs as cards in the Laufplan's look (running / waiting with „Antworten“), each with its project tag, „frei“ with
+ * „Einplanen“, a lock without a run with „Lauf freigeben“, and „Frühere Läufe“ folded; the grills of all machines in
+ * their own folded box. Right the selected run: head (key, project tag, state,
  * title, meta, „Sitzung öffnen“), the waiting banner, and two tabs – „Ablauf“ („Was passiert gerade“, the 7 steps
  * with the loop's progress, the tickets) and „Log“ (a terminal pane over every log file of the run, following the
  * tail live until you scroll up). A selected grill shows its 7 steps the same way. Narrow: the list alone; tapping
  * opens the detail full screen. Machines, head, Ablauf and log are cached and rebuilt only when what they show
  * changed, so the polls never reset an open fold or a scrolled log.
  */
+import { resume } from "../actions";
 import { hasHost, openExternal, openSession, sc } from "../api";
 import { projectView } from "../derive";
 import { type ChildInfo, type ChildStatus, childLabel, childSegment, childStatus, isWorking, ROLE_LABEL, rolesText, withoutKey, workGroups } from "../dock";
@@ -17,11 +20,12 @@ import { grillFamilies, grillView, isLiveGrill, modeText } from "../grill";
 import { ICON } from "../icons";
 import { since } from "../model";
 import { storyKeyOf } from "../plan";
-import { errorText, hooks, projectOn, serverLabel, state, toast, visibleProjects } from "../state";
+import { errorText, hooks, projectOn, projects, queueOf, serverLabel, state, toast, visibleProjects } from "../state";
 import { blindRun, clearText, currentStation, finishedCount, loopPosition, type Station, tally, timeline } from "../timeline";
 import type { Family, Grill, LogFile, Run, Server } from "../types";
 import { familyOf, grillBar, grillLog, grillPill, grillReason } from "./grilling";
 import { type StepRow, stepList, waitBanner } from "./runparts";
+import { projectTag } from "./sidebar";
 
 const ERROR_LINE = /\b(error|errors|fail(?:ed|ure|s)?|fehler|fehlgeschlagen|exception|panic|traceback|denied|fatal)\b|✗|✖|ERR!|exit code [1-9]|\b137\b/i;
 const CMD_LINE = /^\s*(?:\$|❯)\s/;
@@ -68,6 +72,11 @@ const machineEls = new Map<string, { el: HTMLElement; sig: string }>();
 /** machines whose „Frühere Läufe“ are unfolded / whose „Lauf freigeben“ asks for confirmation */
 const earlierOpen = new Set<string>();
 const confirming = new Set<string>();
+/** halted tracks whose „▷ Fortsetzen“ is on its way (`server␁slug␁track`) */
+const resuming = new Set<string>();
+/** the chips: whether a run or grill of this project shows (`null` slug: an older hollr, matched by name) */
+let shows: (slug: string | null, name: string | null) => boolean = () => true;
+let barSub: HTMLElement;
 
 interface LogState {
   server: string;
@@ -142,6 +151,7 @@ export function runsView(): HTMLElement {
   const pane = h("div", { class: "rn-pane" }, runPane, grillPane, emptyPane);
   root = h("div", { class: "runs" }, list, pane);
   backBtn = h("button", { class: "btn ghost rn-btn", onclick: back }, icon(ICON.chevLeft, "rn-ico"), "Läufe");
+  barSub = h("span", { class: "rn-bar-sub" }, "alle Maschinen und Projekte");
   outer = h(
     "div",
     { class: "runs-wrap" },
@@ -151,7 +161,7 @@ export function runsView(): HTMLElement {
       h("button", { class: "btn ghost rn-btn", onclick: () => hooks.show("plan") }, icon(ICON.chevLeft, "rn-ico"), "Laufplan"),
       h("span", { class: "rn-bar-sep", "aria-hidden": "true" }),
       h("b", {}, "Läufe und Logs"),
-      h("span", { class: "rn-bar-sub" }, "alle Maschinen und Projekte"),
+      barSub,
     ),
     root,
   );
@@ -176,6 +186,86 @@ const ago = (iso: string | null) => {
 /** What the projects' boards answered last: run titles, children and blockers come from the run's own project. */
 const boardTags = () => [...state.boards].map(([slug, b]) => [slug, b.etag, state.jiras.get(slug)?.etag]);
 
+/** The chips' filter: every project with „Alle“ (or when none of the chosen exists any more), else the chosen. */
+function chipFilter(): (slug: string | null, name: string | null) => boolean {
+  const vis = visibleProjects();
+  if (vis.length === projects().length) return () => true;
+  const slugs = new Set(vis.map((p) => p.slug));
+  const names = new Set(vis.map((p) => p.name));
+  return (slug, name) => (slug ? slugs.has(slug) : !!name && names.has(name));
+}
+
+/** The run's project tag (a run of an older hollr has no slug: its name). */
+const runTag = (r: Run) => (r.slug ? projectTag(r.slug) : h("span", { class: "sc-ptag" }, r.project));
+
+/** Project tag, key(s) and title of a run card; `fallback` stands in for an unknown title. */
+function storyEl(tag: HTMLElement, key: string, title: string | null, fallback: string): HTMLElement {
+  return h(
+    "span",
+    { class: "sc-run-story" },
+    h("span", { class: "rn-run-keys" }, tag, key ? h("span", { class: "sc-key" }, key) : null),
+    h("span", { class: "sc-story-title" }, title ?? fallback),
+  );
+}
+
+/** A run card's button behaviour: click, Enter and Space select it. */
+function cardAttrs(on: boolean, pick: () => void): Record<string, string | number | EventListener> {
+  return {
+    role: "button",
+    tabindex: 0,
+    "aria-pressed": String(on),
+    onclick: pick,
+    onkeydown: (e: Event) => {
+      const k = (e as KeyboardEvent).key;
+      if (e.target === e.currentTarget && (k === "Enter" || k === " ")) {
+        e.preventDefault();
+        pick();
+      }
+    },
+  };
+}
+
+/** A track the machine cut off („unterbrochen“, a restart): it halted with „Unterbrochen – offen: …“ and waits for
+ *  „▷ Fortsetzen“. Its run may be gone from the machine's list (no log within a day) – the queue file still says it. */
+interface Halt {
+  slug: string;
+  track: string;
+  reason: string;
+  /** what the run left open */
+  open: number[];
+  /** the issues the run had */
+  order: number[];
+  endedAt: string | null;
+  /** the track's newest run while the machine still reports it */
+  run: Run | null;
+}
+
+/** The cut-off tracks of the shown projects on a machine; `runs`: the machine's runs the chips show. */
+function haltsOn(server: string, runs: readonly Run[]): Halt[] {
+  const locks = state.statuses.get(server)?.tracks ?? [];
+  const end = (x: Run) => Date.parse(x.endedAt ?? x.startedAt ?? "") || 0;
+  return visibleProjects().flatMap((p) =>
+    (queueOf(p.slug, server)?.tracks ?? []).flatMap((t): Halt[] => {
+      if (!t.halt || !/^unterbrochen\b/i.test(t.halt.reason)) return [];
+      const mine = runs.filter((r) => r.track?.slug === p.slug && r.track.id === t.id).sort((a, b) => end(b) - end(a));
+      if (mine.some((r) => r.status !== "ended")) return [];
+      const run = mine[0] ?? null;
+      const lock = locks.find((l) => l.slug === p.slug && l.id === t.id)?.lock;
+      return [
+        {
+          slug: p.slug,
+          track: t.id,
+          reason: t.halt.reason,
+          open: [...(t.halt.reason.split("offen:")[1] ?? "").matchAll(/#(\d+)/g)].map((m) => Number(m[1])),
+          order: t.ran?.order ?? t.segments[0] ?? [],
+          endedAt: run?.endedAt ?? lock?.endedAt ?? t.halt.at,
+          run,
+        },
+      ];
+    }),
+  );
+}
+
 /** slug → its grill issues' families, built once per call site. */
 function familiesBySlug(): (slug: string) => Map<number, Family> {
   const cache = new Map<string, Map<number, Family>>();
@@ -189,20 +279,20 @@ function familiesBySlug(): (slug: string) => Map<number, Family> {
   };
 }
 
-/** The run's story: its JIRA key(s) and the story title (its project's board); `null` title: none known (the
- *  head then names project and branch). */
-function storyOf(r: Run): { key: string; title: string | null } {
-  // a run without a repo (older hollr) has no board to name its story from
-  const slug = r.slug ?? "";
+/** The story of a run's issues: its JIRA key(s) and the story title (its project's board); `null` title: none known
+ *  (the head then names project and branch). `named`: the ticket the run was started for. */
+function storyFor(slug: string, ns: readonly number[], named: string | null): { key: string; title: string | null } {
   const tickets = state.jiras.get(slug)?.tickets ?? [];
   const keyOf = storyKeyOf({ tickets, issues: projectView(slug).issues });
-  const keys = [...new Set(r.issues.map((i) => keyOf(i.n)).filter((k) => !k.startsWith("#")))];
-  const named = r.flow?.ticket ?? r.config.scope;
+  const keys = [...new Set(ns.map((n) => keyOf(n)).filter((k) => !k.startsWith("#")))];
   if (!keys.length && named && /^[A-Z][A-Z0-9]*-\d+$/.test(named)) keys.push(named);
   const ticket = tickets.find((t) => t.key === keys[0]);
   const title = ticket ? withoutKey(ticket.summary, ticket.key) : null;
   return { key: keys.join(" · "), title: title && keys.length > 1 ? `${title} + ${keys.length - 1} weitere` : title };
 }
+
+// a run without a repo (older hollr) has no board to name its story from
+const storyOf = (r: Run) => storyFor(r.slug ?? "", r.issues.map((i) => i.n), r.flow?.ticket ?? r.config.scope);
 
 /** Where each ticket of the run stands, as the Laufplan shows it. */
 function kidsOf(r: Run): ChildInfo[] {
@@ -272,7 +362,8 @@ function machineSig(s: Server): string {
     state.statusErrors.get(s.id),
     state.selection,
     boardTags(),
-    visibleProjects().some((p) => projectOn(s.id, p.slug)),
+    visibleProjects().map((p) => [p.slug, !!projectOn(s.id, p.slug), queueOf(p.slug, s.id)?.tracks?.map((t) => t.halt)]),
+    [...resuming].filter((k) => k.startsWith(`${s.id}\u0001`)),
     earlierOpen.has(s.id),
     confirming.has(s.id),
     hasHost(),
@@ -287,22 +378,39 @@ function machineEl(s: Server): HTMLElement {
   if (hit?.sig === sig) return hit.el;
   const status = state.statuses.get(s.id);
   const err = state.statusErrors.get(s.id);
-  const runs = [...(status?.runs ?? [])].sort((a, b) => Date.parse(b.startedAt ?? "0") - Date.parse(a.startedAt ?? "0"));
+  const runs = (status?.runs ?? []).filter((r) => shows(r.slug, r.project)).sort((a, b) => Date.parse(b.startedAt ?? "0") - Date.parse(a.startedAt ?? "0"));
   // live runs in track order (Spur 1, Spur 2, then runs without a track), like the Laufplan's columns
   const live = runs.filter((r) => r.status !== "ended").sort((a, b) => (a.track?.id ?? "~").localeCompare(b.track?.id ?? "~", "de", { numeric: true }));
-  const earlier = runs.filter((r) => r.status === "ended");
+  // a cut-off track stays up top with „▷ Fortsetzen“ instead of under „Frühere Läufe“
+  const halts = haltsOn(s.id, runs);
+  const earlier = runs.filter((r) => r.status === "ended" && !halts.some((x) => x.run === r));
   const waiting = live.some((r) => r.status === "waiting");
-  const st = !s.online ? "offline" : !status ? "loading" : waiting ? "waiting" : live.length ? "running" : status.lock ? "locked" : "free";
+  const st = !s.online
+    ? "offline"
+    : !status
+      ? "loading"
+      : waiting
+        ? "waiting"
+        : live.length
+          ? "running"
+          : status.lock
+            ? "locked"
+            : halts.length
+              ? "interrupted"
+              : "free";
+  const cut = `${halts.length} unterbrochen`;
   const stText = {
     offline: "offline",
     loading: err ? "Fehler" : "lädt …",
     waiting: "wartet auf dich",
-    running: live.length > 1 ? `${live.length} laufen` : "läuft",
+    running: live.length > 1 ? `${live.length} laufen` : `${live.length} läuft`,
     locked: "gesperrt",
+    interrupted: cut,
     free: "frei",
   }[st];
   const body = [
     err ? h("p", { class: "error small" }, err) : null,
+    ...halts.map((x) => haltCard(s, x)),
     ...live.flatMap((r) => [runCard(s, r), status?.lock && r.source === "hollr" ? releaseControl(s.id) : null]),
     !live.length && status?.lock ? h("div", { class: "rn-lock" }, h("p", {}, `Sperre: ${String(status.lock.project ?? "?")} – kein laufender Lauf`), releaseControl(s.id)) : null,
     st === "free" ? freeBlock(s) : null,
@@ -313,11 +421,11 @@ function machineEl(s: Server): HTMLElement {
     h(
       "header",
       { class: "rn-machine-head" },
-      h("span", { class: "sc-dot", "data-state": st === "running" || st === "waiting" || st === "free" ? st : "" }),
+      h("span", { class: "sc-dot", "data-state": st === "running" || st === "waiting" || st === "free" || st === "interrupted" ? st : "" }),
       h("b", { class: "rn-machine-name" }, s.label),
       status && status.machine.host !== s.label ? h("span", { class: "sc-dim rn-host" }, status.machine.host) : null,
       h("span", { class: "sc-grow" }),
-      h("span", { class: "sc-state", "data-state": st === "locked" ? "waiting" : st }, stText),
+      h("span", { class: "sc-state", "data-state": st === "locked" ? "waiting" : st }, halts.length && st !== "interrupted" && s.online ? `${stText} · ${cut}` : stText),
     ),
     body.length ? h("div", { class: "rn-machine-body" }, ...body) : null,
     earlier.length ? earlierEl(s, earlier) : null,
@@ -340,20 +448,7 @@ function runCard(s: Server, r: Run): HTMLElement {
   const reply = waiting ? answer(s.id, r) : null;
   return h(
     "article",
-    {
-      class: `sc-run rn-run${waiting ? " waiting" : ""}${on ? " on" : ""}`,
-      role: "button",
-      tabindex: 0,
-      "aria-pressed": String(on),
-      onclick: pick,
-      onkeydown: (e: Event) => {
-        const k = (e as KeyboardEvent).key;
-        if (e.target === e.currentTarget && (k === "Enter" || k === " ")) {
-          e.preventDefault();
-          pick();
-        }
-      },
-    },
+    { class: `sc-run rn-run${waiting ? " waiting" : ""}${on ? " on" : ""}`, ...cardAttrs(on, pick) },
     h(
       "span",
       { class: "sc-run-head" },
@@ -367,7 +462,7 @@ function runCard(s: Server, r: Run): HTMLElement {
         waiting ? `seit ${since(r.agent?.at ?? r.startedAt) || "?"}` : r.startedAt && Date.now() - Date.parse(r.startedAt) >= 60_000 ? since(r.startedAt) : "jetzt",
       ),
     ),
-    h("span", { class: "sc-run-story" }, h("span", { class: "sc-key" }, key ? `${r.project} · ${key}` : r.project), h("span", { class: "sc-story-title" }, title ?? (r.branch || "–"))),
+    storyEl(runTag(r), key, title, r.branch || "–"),
     kids.length && !blind ? kidBar(kids) : null,
     waiting ? h("span", { class: "sc-question" }, icon(ICON.message, "sc-ico"), h("span", {}, r.agent?.say || "Der Agent wartet auf deine Antwort.")) : null,
     h(
@@ -394,6 +489,81 @@ function runCard(s: Server, r: Run): HTMLElement {
             "Antworten",
           )
         : null,
+    ),
+  );
+}
+
+/** A track the machine cut off (drawing „Alle Projekte · Läufe“): what it left open and „▷ Fortsetzen“; its run opens
+ *  on the right while the machine still reports it. */
+function haltCard(s: Server, halt: Halt): HTMLElement {
+  const r = halt.run;
+  const sel = state.selection;
+  const on = !!r && sel?.server === s.id && sel.run === r.id;
+  const kids = r ? kidsOf(r) : [];
+  const { key, title } = r ? storyOf(r) : storyFor(halt.slug, halt.order, null);
+  // without the run: what is not open any more is merged or closed (the halt counts it so)
+  const total = kids.length || halt.order.length;
+  const merged = kids.length ? kids.filter((k) => k.status === "merged").length : halt.order.filter((n) => !halt.open.includes(n)).length;
+  const bar = r
+    ? kids.length && !blindRun(timeline(r))
+      ? kidBar(kids)
+      : null
+    : halt.order.length
+      ? h(
+          "span",
+          { class: "sc-bar", role: "img", "aria-label": `${merged}/${total} gemergt` },
+          ...[...halt.order].sort((a, b) => Number(halt.open.includes(a)) - Number(halt.open.includes(b))).map((n) => h("span", { class: `seg ${halt.open.includes(n) ? "queued" : "merged"}` })),
+        )
+      : null;
+  const shown = halt.open.slice(0, 3).map((n) => `#${n}`);
+  const more = halt.open.length - shown.length;
+  const busyKey = `${s.id}\u0001${halt.slug}\u0001${halt.track}`;
+  const redraw = () => {
+    machineEls.delete(s.id);
+    renderRuns();
+  };
+  return h(
+    "article",
+    { class: `sc-run rn-run halted${on ? " on" : ""}${r ? "" : " static"}`, ...(r ? cardAttrs(on, () => select(s.id, r.id, null, null)) : {}) },
+    h(
+      "span",
+      { class: "sc-run-head" },
+      h("b", {}, "Unterbrochen"),
+      h("span", { class: "sc-dim" }, `· Spur ${halt.track}`),
+      h("span", { class: "sc-run-time", title: `beendet ${startedText(halt.endedAt)}` }, startedText(halt.endedAt).replace(/^heute, /, "")),
+    ),
+    storyEl(projectTag(halt.slug), key, title, r?.branch || "–"),
+    bar,
+    h(
+      "span",
+      { class: "sc-question rn-halt", title: halt.reason },
+      icon(ICON.pause, "sc-ico"),
+      h("span", { class: "rn-halt-text" }, ...(halt.open.length ? ["offen: ", h("span", { class: "rn-halt-ns" }, [...shown, more ? `+ ${more}` : ""].filter(Boolean).join(" "))] : [halt.reason])),
+    ),
+    h(
+      "span",
+      { class: "sc-run-foot" },
+      h("span", { class: "sc-dim sc-grow" }, total ? `${merged}/${total} gemergt` : ""),
+      h(
+        "button",
+        {
+          class: "btn small",
+          disabled: resuming.has(busyKey) || !s.online,
+          title: "Startet die offenen Issues der Spur neu",
+          onclick: async (e: Event) => {
+            e.stopPropagation();
+            resuming.add(busyKey);
+            redraw();
+            try {
+              await resume(halt.slug, s.id, halt.track);
+            } finally {
+              resuming.delete(busyKey);
+              redraw();
+            }
+          },
+        },
+        "▷ Fortsetzen",
+      ),
     ),
   );
 }
@@ -446,13 +616,14 @@ function releaseControl(server: string): HTMLElement {
 }
 
 function freeBlock(s: Server): HTMLElement {
+  const vis = visibleProjects();
   return h(
     "div",
     { class: "rn-free" },
     h("span", {}, "Hier läuft gerade nichts."),
-    visibleProjects().some((p) => projectOn(s.id, p.slug))
+    vis.some((p) => projectOn(s.id, p.slug))
       ? h("button", { class: "btn ghost small rn-btn", onclick: () => hooks.show("plan"), title: "Im Laufplan einplanen" }, icon(ICON.arrowRight, "rn-ico"), "Einplanen")
-      : h("span", { class: "sc-dim" }, "Projekt hier nicht ausgecheckt"),
+      : h("span", { class: "sc-dim" }, vis.length === 1 ? `${vis[0]?.name} hier nicht ausgecheckt` : "Keins der Projekte hier ausgecheckt"),
   );
 }
 
@@ -518,6 +689,7 @@ function renderGrills(): void {
   const families = familiesBySlug();
   const all = state.servers.flatMap((s) =>
     (state.statuses.get(s.id)?.grills ?? []).flatMap((g) => {
+      if (!shows(g.slug, g.project)) return [];
       const v = grillView(g, g.slug ? familyOf({ slug: g.slug, families: families(g.slug) }, g) : undefined);
       return v ? [{ server: s.id, g, v }] : [];
     }),
@@ -560,7 +732,10 @@ function renderGrills(): void {
             { class: "rn-grill-list", id: "rn-grill-list" },
             ...sorted.map(({ server, g, v }) => {
               const sel = state.grillSel?.server === server && state.grillSel.id === g.id;
-              const title = g.slug && g.n !== null ? state.boards.get(g.slug)?.issues.find((i) => i.number === g.n)?.title : undefined;
+              // the issue's title, else the ticket's; the tag names the project
+              const ticket = g.slug && g.key ? state.jiras.get(g.slug)?.tickets.find((t) => t.key === g.key) : undefined;
+              const title =
+                (g.slug && g.n !== null ? state.boards.get(g.slug)?.issues.find((i) => i.number === g.n)?.title : undefined) ?? (ticket ? withoutKey(ticket.summary, ticket.key) : undefined);
               return h(
                 "li",
                 {},
@@ -576,8 +751,14 @@ function renderGrills(): void {
                       renderRuns();
                     },
                   },
-                  h("span", { class: "rn-grill-top" }, h("span", { class: "rn-num" }, [g.key, g.n !== null ? `#${g.n}` : null].filter(Boolean).join(" · ")), grillPill(v)),
-                  h("span", { class: "rn-grill-title" }, title ?? g.project ?? ""),
+                  h(
+                    "span",
+                    { class: "rn-grill-top" },
+                    g.slug ? projectTag(g.slug) : null,
+                    h("span", { class: "rn-num" }, [g.key, g.n !== null ? `#${g.n}` : null].filter(Boolean).join(" · ")),
+                    grillPill(v),
+                  ),
+                  h("span", { class: "rn-grill-title" }, title ?? (g.slug ? "" : (g.project ?? ""))),
                   grillBar(v),
                   h("span", { class: "sc-dim rn-grill-meta" }, `${modeText(g.mode)} auf ${serverLabel(server)} · ${v.text}`),
                   grillReason(v),
@@ -625,18 +806,19 @@ function resolve(): Resolved | null {
 function renderHead(r: Resolved): void {
   const run = r.run;
   const slug = run.slug ?? "";
-  const sig = JSON.stringify([r.server, run, hasHost(), state.boards.get(slug)?.etag, state.jiras.get(slug)?.etag, serverLabel(r.server), Math.floor(Date.now() / 60_000)]);
+  const halt = haltsOn(r.server, shownRuns(r.server)).some((x) => x.run === run);
+  const sig = JSON.stringify([r.server, run, halt, hasHost(), state.boards.get(slug)?.etag, state.jiras.get(slug)?.etag, serverLabel(r.server), Math.floor(Date.now() / 60_000)]);
   if (sig === headSig) return;
   headSig = sig;
   const stations = timeline(run);
   const at = currentStation(stations);
   const { key, title } = storyOf(run);
-  const where = `${serverLabel(r.server)}${run.track ? ` · Spur ${run.track.id}` : ""}`;
+  const where = `${serverLabel(r.server)} · ${run.project}${run.track ? ` · Spur ${run.track.id}` : ""}`;
   const ended = run.status === "ended";
   const failed = ended && failedRun(run, stations);
-  const tone = ended ? (failed ? "failed" : "") : run.status === "waiting" ? "waiting" : "running";
+  const tone = halt ? "waiting" : ended ? (failed ? "failed" : "") : run.status === "waiting" ? "waiting" : "running";
   const badge = ended
-    ? `${failed ? "fehlgeschlagen" : "beendet"}${run.endedAt ? ` · ${ago(run.endedAt)}` : ""}`
+    ? `${halt ? "unterbrochen" : failed ? "fehlgeschlagen" : "beendet"}${run.endedAt ? ` · ${ago(run.endedAt)}` : ""}`
     : run.status === "waiting"
       ? `wartet auf dich · ${where}`
       : `läuft auf ${where}`;
@@ -657,6 +839,7 @@ function renderHead(r: Resolved): void {
         "div",
         { class: "rn-head-row" },
         key ? h("span", { class: "sc-key" }, key) : null,
+        runTag(run),
         h("span", { class: "sc-badge", "data-tone": tone }, badge),
         h("span", { class: "sc-grow" }),
         // the session may outlive the run (waiting for another PR, follow-ups): reachable while it is open
@@ -776,7 +959,7 @@ function renderAblauf(r: Resolved): void {
   const tickets = h(
     "section",
     { class: "rn-tickets", "aria-label": "Tickets" },
-    h("h3", { class: "rn-cap" }, "Tickets"),
+    h("h3", { class: "rn-cap" }, "Tickets", run.slug ? h("span", { class: "rn-cap-note" }, ` · ${run.slug}`) : null),
     kids.length
       ? h(
           "ul",
@@ -1031,12 +1214,15 @@ function renderGrillPane(): boolean {
   return true;
 }
 
+/** The machine's runs the chips show. */
+const shownRuns = (server: string) => (state.statuses.get(server)?.runs ?? []).filter((r) => shows(r.slug, r.project));
+
 function renderEmpty(): void {
-  const live = [...state.statuses.values()].some((s) => s.runs.some((r) => r.status !== "ended"));
+  const live = state.servers.some((s) => shownRuns(s.id).some((r) => r.status !== "ended"));
   const free = state.servers.filter(
     (s) => s.online && visibleProjects().some((p) => projectOn(s.id, p.slug)) && !state.statuses.get(s.id)?.lock && !state.statuses.get(s.id)?.runs.some((r) => r.status !== "ended"),
   );
-  const earlier = [...state.statuses.values()].some((s) => s.runs.some((r) => r.status === "ended"));
+  const earlier = state.servers.some((s) => shownRuns(s.id).some((r) => r.status === "ended"));
   const sig = JSON.stringify([live, earlier, free.map((s) => [s.id, s.label])]);
   if (sig === emptySig) return;
   emptySig = sig;
@@ -1060,7 +1246,7 @@ function renderEmpty(): void {
 function autoSelect(): void {
   if (state.selection || state.grillSel) return;
   for (const s of state.servers) {
-    const r = state.statuses.get(s.id)?.runs.find((x) => x.status !== "ended");
+    const r = shownRuns(s.id).find((x) => x.status !== "ended");
     if (!r) continue;
     state.selection = { server: s.id, run: r.id, n: null, path: null };
     lastSel = JSON.stringify(state.selection);
@@ -1088,12 +1274,18 @@ function renderPane(): void {
 
 export function renderRuns(): void {
   if (!root) return;
-  // a run the machine no longer reports: drop it, the first live run (if any) takes its place
+  shows = chipFilter();
+  const vis = visibleProjects();
+  fill(barSub, vis.length === projects().length ? "alle Maschinen und Projekte" : `alle Maschinen · ${vis.map((p) => p.name).join(", ")}`);
+  // a run the machine no longer reports or the chips hide: drop it, the first live run (if any) takes its place
   const sel = state.selection;
-  if (sel && state.statuses.get(sel.server) && !state.statuses.get(sel.server)?.runs.some((r) => r.id === sel.run)) state.selection = null;
+  if (sel && state.statuses.get(sel.server) && !shownRuns(sel.server).some((r) => r.id === sel.run)) state.selection = null;
+  const gs = state.grillSel;
+  const grill = gs && state.statuses.get(gs.server)?.grills?.find((g) => g.id === gs.id);
+  if (grill && !shows(grill.slug, grill.project)) state.grillSel = null;
   autoSelect();
   // machines with a live run first, then this one, offline ones last
-  const liveOn = (s: Server) => !!state.statuses.get(s.id)?.runs.some((r) => r.status !== "ended");
+  const liveOn = (s: Server) => shownRuns(s.id).some((r) => r.status !== "ended");
   const servers = [...state.servers].sort(
     (a, b) => Number(b.online) - Number(a.online) || Number(liveOn(b)) - Number(liveOn(a)) || Number(b.self) - Number(a.self) || a.label.localeCompare(b.label, "de"),
   );

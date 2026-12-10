@@ -11,7 +11,7 @@ import { withoutKey } from "../dock";
 import { fill, fmtDate, h, html, icon, isNarrow } from "../dom";
 import { ICON } from "../icons";
 import { branchColour, PHASE_TEXT, since } from "../model";
-import { errorText, hooks, prefGet, prefSet, serverLabel, state, toast } from "../state";
+import { errorText, hooks, prefGet, prefSet, projects, serverLabel, state, toast } from "../state";
 import { CI_TEXT, PR_STATE_TEXT } from "../tickets";
 import type { Comment, IssueDetail, PullRequest } from "../types";
 import { grillBlock, grillBlockSig } from "./grilling";
@@ -162,6 +162,12 @@ export function detSection(label: string, note: string, ...rows: (HTMLElement | 
 /** A pill; `tone` picks the colour (see app.css „details panel“). */
 export const detPill = (text: string, tone = "", ico?: string) => h("span", { class: "det-pill", "data-tone": tone || undefined }, ico ? icon(ico, "sc-ico") : null, text);
 
+/** The drawings' project tag: the project's name in a quiet pill (cards, run cards, details heads). */
+export function projectTag(slug: string): HTMLElement {
+  const name = projects().find((p) => p.slug === slug)?.name ?? slug;
+  return h("span", { class: "sc-ptag", title: `Projekt ${name}` }, name);
+}
+
 /** The family member row of the project `slug`: number, role tag, title, state pill; opens the issue. */
 export function memberRow(slug: string, n: number, title: string, pill: HTMLElement, opts: { role?: string; dim?: boolean; live?: boolean } = {}): HTMLElement {
   return h(
@@ -289,7 +295,7 @@ function render(n: number): void {
   fill(
     el,
     sheetHandle(),
-    headRow(`#${n}`, h("span", { class: "det-state" }), url ? { text: "GitHub", url } : null),
+    headRow(`#${n}`, h("span", { class: "det-tags" }, projectTag(issueSlug), h("span", { class: "det-state" })), url ? { text: "GitHub", url } : null),
     h(
       "div",
       { class: "det-body" },
