@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 138,
+    version: "0.74.1",
+    date: "10.12.2026",
+    items: [
+      { icon: "⏸️", text: "Ein Sandcastle-Lauf, dessen Sitzung stehen geblieben ist (etwa nach einer abgebrochenen Frage), heißt jetzt „wartet auf dich“ statt „läuft“. Im Terminal bricht ein einzelnes Esc eine offene Frage des Agenten nicht mehr ab – erst ein zweites Esc gleich danach. Braucht Hollr 0.74.1 auf dem Rechner." },
+    ],
+  },
+  {
     build: 137,
     version: "0.74.0",
     date: "10.12.2026",

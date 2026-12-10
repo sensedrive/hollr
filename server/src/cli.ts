@@ -160,7 +160,7 @@ import { type JobsRequest, serverJobs } from "./serverjobs";
 import { TRACK_CLEAN_OPS, trackClean, trackCleanups } from "./trackclean";
 import { type WorktreesRequest, worktrees } from "./worktrees";
 
-export const VERSION = "0.74.0";
+export const VERSION = "0.74.1";
 
 /** The providers' limits now (omp usage, cached 2 min); none when omp can't say. */
 const usage = () => usageLimits().then((r) => r.limits, () => []);
