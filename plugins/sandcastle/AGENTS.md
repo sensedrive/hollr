@@ -12,6 +12,9 @@
   - `sandcastle-laeufe`, `-laeufe-2`, `-laeufe-iphone`: Läufe und Logs
   - `sandcastle-versionen`: Versionen (states of a cell, lanes); `-2`, `-3`, `-iphone`: „Einrichten & Aktualisieren“ –
     each cell's next step, the plan strip and sheet, the migrate preview, a running and a failed plan
+  - `sandcastle-alle`, `-alle-tickets`, `-alle-iphone`: every project at once (#14) – project chips instead of the
+    project select, the Laufplan grouped by machine with „Frei“ per machine, „Bereit“ grouped by project, unified
+    ticket columns, Läufe of all projects; they supersede the single-project head of the pages above
   Every visible change goes into these pages first, then into `ui/` to match the frames. Logic without a visual
   effect may be built in parallel.
   Keep each page under 450 KB (Recto stops editing a page above 527 KB); start a `-N` page instead.
@@ -131,3 +134,15 @@ start the machine makes by itself (the next segment of a track) does not get it.
 | sandcastle-versionen-3 | Versionen · PRs offen · Hell | gebaut |
 | sandcastle-versionen-iphone | iPhone · Einrichten & Aktualisieren | gebaut (Abweichung: the project name has its own line, pill and button below it) |
 | sandcastle-versionen-iphone | iPhone · Plan läuft | gebaut |
+| sandcastle-alle | Alle Projekte · Laufplan | offen |
+| sandcastle-alle | Alle Projekte · Gefiltert | offen |
+| sandcastle-alle | Alle Projekte · Ziehen | offen |
+| sandcastle-alle | Alle Projekte · Lauf einstellen | offen |
+| sandcastle-alle-tickets | Alle Projekte · Tickets | offen |
+| sandcastle-alle-tickets | Alle Projekte · Tickets · Hell | offen |
+| sandcastle-alle-tickets | Alle Projekte · Ticket-Details | offen |
+| sandcastle-alle-tickets | Alle Projekte · Läufe | offen |
+| sandcastle-alle-iphone | iPhone · Alle Projekte · Laufplan | offen |
+| sandcastle-alle-iphone | iPhone · Alle Projekte · Bereit | offen |
+| sandcastle-alle-iphone | iPhone · Alle Projekte · Auf Maschine ziehen | offen |
+| sandcastle-alle-iphone | iPhone · Alle Projekte · Tickets | offen |
