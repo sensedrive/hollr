@@ -93,7 +93,7 @@ const NONE = "—";
 
 /**
  * The run's six stages – Arbeitsordner, Bau, Prüfungen, Pull Request, Testserver, Testnotiz – with their state and
- * their time („19:57 · 12 s“; the running one how long so far, Bau with its round). From the run's flow; without
+ * their time („19:57 · 12 s“; the running one how long so far in minutes, Bau with its round). From the run's flow; without
  * one, from what the status knows (no times but the run's own). A waiting run waits at its running stage (or the
  * next one); an ended run's unfinished stage is „unterbrochen“ – without a flow, `cut` (its track halted without a
  * word, open issues left) says the loop was. `since`: when the flow (else the run) started.
@@ -102,8 +102,9 @@ export function runStages(run: Pick<Run, "flow" | "status" | "startedAt" | "ende
   const flow = run.flow;
   const started = flow?.startedAt ?? run.startedAt;
   const round = flow?.iteration ? `Runde ${flow.iteration.n}` : "";
+  // a running stage counts in minutes: the window repaints once a minute
   const hot = (id: string, from: string | null): string => {
-    const took = from ? durationText(now - Date.parse(from)) : "";
+    const took = from ? since(from, now) : "";
     return [id === "sandcastle" ? round : from ? clockText(from) : "", took].filter(Boolean).join(" · ") || "läuft";
   };
   let rows: StageRow[];

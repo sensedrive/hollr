@@ -15,7 +15,7 @@ import { type ProjectView, projectView } from "../derive";
 import { type ChildInfo, isWorking, roundLine, withoutKey } from "../dock";
 import { fill, h, icon, isNarrow } from "../dom";
 import { ICON } from "../icons";
-import { isErrorLine, type LogPart, logLabel, logTail, pickLogFiles } from "../logtail";
+import { type LogPart, logLabel, logTail, pickLogFiles } from "../logtail";
 import { since } from "../model";
 import {
   AFTER_PR,
@@ -64,7 +64,7 @@ let allStories = false;
 /** the tails of the run's newest logs: read again when the machine reports a new size, at most every few seconds */
 const tails = new Map<string, { size: number; text: string; at: number; loading: boolean; error: string | null }>();
 const TAIL_BYTES = 8192;
-const TAIL_EVERY = 4000;
+const TAIL_EVERY = 12_000;
 const LOG_LINES = 6;
 
 /** Opens the overview of a run (another one open closes first). */
@@ -189,13 +189,30 @@ export function renderOverview(): void {
   }
   const v = resolve(cur.server, run);
   const minute = Math.floor(Date.now() / 60_000);
-  paint("head", [run, v.rows.map((r) => [r.key, r.title, r.merged, r.total]), v.kids, v.t?.state, v.t?.halt, state.machineModels.get(v.server), state.boards.get(v.d.slug)?.pulls, minute], () => headEl(v));
+  // only what the head shows: a rebuild would take the focus off ✕ or the PR link
+  const head = headFacts(v);
+  paint(
+    "head",
+    [
+      head,
+      run.slug,
+      run.project,
+      run.branch,
+      run.track,
+      run.flow?.ticket,
+      run.flow?.iteration,
+      v.rows.map((r) => [r.key, r.title]),
+      v.kids.map((k) => [k.n, k.status]),
+      runState(run, v.interrupted).text,
+    ],
+    () => headEl(v, head),
+  );
   paint("ablauf", [run.flow, run.status, run.startedAt, run.endedAt, run.pr, v.interrupted, minute], () => ablaufEl(v));
   paint("stories", [v.rows, [...v.titles], [...toggled], allStories, minute], () => storiesEl(v));
   paint("now", [v.kids, [...v.titles], run.status, run.agent, run.pane, run.flow?.active, hasHost(), minute], () => nowEl(v));
   readTails(v);
   const files = pickLogFiles(logFiles(run));
-  paint("log", [files.map((f) => [f.path, tails.get(f.path)?.text, tails.get(f.path)?.error])], () => logEl(v, files));
+  paint("log", [files.map((f) => [f.path, tails.get(f.path)?.text, tails.get(f.path)?.error, tails.get(f.path)?.loading])], () => logEl(v, files));
   paint("foot", [run.status, run.pane, v.t?.state, v.t?.auto, v.t?.cleanable, v.own, hasHost(), isNarrow()], () => footEl(v));
 }
 
@@ -214,16 +231,28 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const fact = (label: string, value: Node | string) =>
   h("div", { class: "ov-fact" }, h("span", { class: "ov-cap" }, label), h("span", { class: "ov-val", title: typeof value === "string" ? value : undefined }, value));
 
-function headEl(v: View): (Node | null)[] {
+/** The head's facts as texts: the board's PR and the machine's model names come from other polls. */
+function headFacts(v: View) {
+  const { run } = v;
+  const omp = state.machineModels.get(v.server)?.omp;
+  const pull = run.pr ? state.boards.get(v.d.slug)?.pulls.find((p) => p.n === run.pr) : undefined;
+  return {
+    agents: agentsText(run.config, omp),
+    session: sessionText(run.config.session ?? null, omp),
+    pr: run.pr ? `#${run.pr}${pull ? ` · ${PR_STATE[pull.state]}` : ""} ↗` : null,
+    prUrl: run.pr && run.slug ? (pull?.url ?? `https://github.com/${run.slug}/pull/${run.pr}`) : null,
+    after: run.config.test ? AFTER_PR[run.config.test] : "–",
+  };
+}
+
+function headEl(v: View, facts: ReturnType<typeof headFacts>): (Node | null)[] {
   const { run } = v;
   const lead = v.rows[0];
   const key = lead?.key ?? run.flow?.ticket ?? "";
   const title = lead ? withoutKey(lead.title, lead.key) : `${run.project} · ${run.branch || "–"}`;
   const st = runState(run, v.interrupted);
   const merged = v.kids.filter((k) => k.status === "merged").length;
-  const omp = state.machineModels.get(v.server)?.omp;
-  const pull = run.pr ? state.boards.get(v.d.slug)?.pulls.find((p) => p.n === run.pr) : undefined;
-  const prUrl = run.pr && run.slug ? (pull?.url ?? `https://github.com/${run.slug}/pull/${run.pr}`) : null;
+  const { prUrl } = facts;
   const it = run.flow?.iteration;
   return [
     h(
@@ -251,14 +280,14 @@ function headEl(v: View): (Node | null)[] {
     h(
       "div",
       { class: "ov-facts" },
-      fact("Bau-Agenten", agentsText(run.config, omp)),
-      fact("Lauf-Sitzung", sessionText(run.config.session ?? null, omp)),
+      fact("Bau-Agenten", facts.agents),
+      fact("Lauf-Sitzung", facts.session),
       fact("Branch", h("span", { class: "ov-mono", title: run.branch }, run.branch || "–")),
       fact(
         "Pull Request",
-        prUrl ? h("button", { class: "link ov-pr", onclick: () => openExternal(prUrl) }, `#${run.pr}${pull ? ` · ${PR_STATE[pull.state]}` : ""} ↗`) : "noch keiner",
+        prUrl && facts.pr ? h("button", { class: "link ov-pr", onclick: () => openExternal(prUrl) }, facts.pr) : "noch keiner",
       ),
-      fact("Nach dem PR", run.config.test ? AFTER_PR[run.config.test] : "–"),
+      fact("Nach dem PR", facts.after),
     ),
   ];
 }
@@ -414,29 +443,32 @@ function nowEl(v: View): (Node | null)[] {
 /** Every log file of the run: its own (planner, merger) and its issues'. */
 const logFiles = (run: Run): LogFile[] => [...run.logs, ...run.issues.flatMap((i) => i.logs)];
 
-/** Reads the tails of the files the log shows: new ones at once, a grown one again after a few seconds. */
+/** Reads the tails of the files the log shows, one at a time: a new one at once, a grown one again after a while. */
 function readTails(v: View): void {
   const { server } = v;
-  for (const f of pickLogFiles(logFiles(v.run))) {
-    const c = tails.get(f.path);
-    if (c && (c.loading || c.size === f.size || Date.now() - c.at < TAIL_EVERY)) continue;
-    const entry = { size: f.size, text: c?.text ?? "", at: Date.now(), loading: true, error: c?.error ?? null };
-    tails.set(f.path, entry);
-    const shown = cur;
-    sc.log(server, f.path, undefined, TAIL_BYTES)
-      .then((chunk) => {
-        entry.text = chunk.text;
-        entry.error = null;
-      })
-      .catch((err) => {
-        entry.error = errorText(err);
-      })
-      .finally(() => {
-        entry.loading = false;
-        entry.at = Date.now();
-        if (cur === shown) renderOverview();
-      });
-  }
+  if ([...tails.values()].some((c) => c.loading)) return;
+  const f = pickLogFiles(logFiles(v.run)).find((x) => {
+    const c = tails.get(x.path);
+    return !c || (c.size !== x.size && Date.now() - c.at >= TAIL_EVERY);
+  });
+  if (!f) return;
+  const c = tails.get(f.path);
+  const entry = { size: f.size, text: c?.text ?? "", at: Date.now(), loading: true, error: c?.error ?? null };
+  tails.set(f.path, entry);
+  const shown = cur;
+  sc.log(server, f.path, undefined, TAIL_BYTES)
+    .then((chunk) => {
+      entry.text = chunk.text;
+      entry.error = null;
+    })
+    .catch((err) => {
+      entry.error = errorText(err);
+    })
+    .finally(() => {
+      entry.loading = false;
+      entry.at = Date.now();
+      if (cur === shown) renderOverview();
+    });
 }
 
 function logEl(v: View, files: readonly LogFile[]): (Node | null)[] {
@@ -444,12 +476,13 @@ function logEl(v: View, files: readonly LogFile[]): (Node | null)[] {
     const c = tails.get(f.path);
     return c?.text ? [{ label: logLabel(f), text: c.text, mtime: f.mtime, path: f.path }] : [];
   });
-  const { lines, errors } = logTail(parts, LOG_LINES);
+  const { lines } = logTail(parts, LOG_LINES);
   const width = Math.max(0, ...lines.map((l) => l.label.length));
   const failed = files.map((f) => tails.get(f.path)?.error).find(Boolean);
   const newest = files[0]?.path ?? null;
-  // the newest file with an error line opens with „Nur Fehler“
-  const withErrors = [...parts].sort((a, b) => b.mtime - a.mtime).find((p) => p.text.split("\n").some(isErrorLine))?.path ?? newest;
+  // „Nur Fehler“ opens the newest file with an error line and counts that file's
+  const withErrors = [...parts].sort((a, b) => b.mtime - a.mtime).find((p) => logTail([p], 0).errors > 0);
+  const errors = withErrors ? logTail([withErrors], 0).errors : 0;
   const loading = files.some((f) => tails.get(f.path)?.loading) && !lines.length;
   return [
     secHead("Log", "letzte Zeilen"),
@@ -465,7 +498,7 @@ function logEl(v: View, files: readonly LogFile[]): (Node | null)[] {
           "span",
           { class: "ov-links" },
           h("button", { class: "link", onclick: () => openLog(v, newest, false) }, "Ganzes Log ›"),
-          errors ? h("button", { class: "link", onclick: () => openLog(v, withErrors, true) }, `Nur Fehler (${errors}) ›`) : null,
+          withErrors ? h("button", { class: "link", onclick: () => openLog(v, withErrors.path, true) }, `Nur Fehler (${errors}) ›`) : null,
         )
       : null,
   ];
@@ -494,7 +527,21 @@ function footEl(v: View): (Node | null)[] {
   const settings = t ? v.d.plan.find((m) => m.server.id === server) : undefined;
   return [
     live && run.pane && hasHost() ? h("button", { class: "btn", onclick: () => run.pane && openSession(server, run.pane) }, icon(ICON.terminal, "sc-ico"), "Sitzung öffnen") : null,
-    t && settings?.state === "ok" ? h("button", { class: "btn", onclick: () => settingsModal(slug, server, t.id) }, icon(ICON.sliders, "sc-ico"), "Lauf einstellen") : null,
+    t && settings?.state === "ok"
+      ? h(
+          "button",
+          {
+            class: "btn",
+            // as „Aufräumen“: the modal takes the overview's place, one Escape closes one window
+            onclick: () => {
+              win?.close();
+              settingsModal(slug, server, t.id);
+            },
+          },
+          icon(ICON.sliders, "sc-ico"),
+          "Lauf einstellen",
+        )
+      : null,
     h("span", { class: "sc-grow" }),
     acts.note ? h("span", { class: "sc-dim ov-small" }, acts.note.ico ? icon(acts.note.ico, "sc-ico") : null, ` ${acts.note.text}`) : null,
     ...acts.acts

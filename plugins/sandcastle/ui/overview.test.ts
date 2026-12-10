@@ -75,7 +75,7 @@ describe("runStages", () => {
     expect(since).toBe(at(19, 57));
     expect(rows.map((r) => [r.label, r.state, r.text])).toEqual([
       ["Arbeitsordner", "done", "19:57 · 12 s"],
-      ["Bau", "running", "Runde 2 · 3 Std. 47 Min."],
+      ["Bau", "running", "Runde 2 · 3 Std. 48 Min."],
       ["Prüfungen", "todo", "—"],
       ["Pull Request", "todo", "—"],
       ["Testserver", "skipped", "übersprungen"],
