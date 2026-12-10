@@ -4,7 +4,7 @@
  */
 import { api } from "../api";
 import { fill, fmtDate, h } from "../dom";
-import { errorText, hooks, toast } from "../state";
+import { errorText, hooks, toast, visibleProjects } from "../state";
 import { guardItemText, guardSummary } from "../tickets";
 import type { GuardStatus } from "../types";
 
@@ -35,7 +35,7 @@ function follow(): void {
   polling = setTimeout(async () => {
     await loadGuard();
     if (status?.running) follow();
-    else hooks.reloadJira();
+    else for (const p of visibleProjects()) hooks.reloadJira(p.slug);
   }, 2000);
 }
 

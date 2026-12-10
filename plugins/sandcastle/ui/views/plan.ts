@@ -26,7 +26,7 @@ import {
   unlinkGroup,
 } from "../actions";
 import { hasHost, openSession, sc } from "../api";
-import { type Derived, derive } from "../derive";
+import { type ProjectView, projectView } from "../derive";
 import { type ChildInfo, type ChildStatus, childLabel, childProgress, childSegment, childStatus, isWorking, ROLE_LABEL, roundLine, rolesText, workGroups, withoutKey } from "../dock";
 import { dragging, enableDrag } from "../drag";
 import { fill, h, icon, isNarrow, narrowQuery, reconcile } from "../dom";
@@ -63,7 +63,7 @@ import {
   storedRunConfig,
   withAgent,
 } from "../startmodels";
-import { currentProject, errorText, hooks, prefGet, prefSet, projectOn, reloadMachineModels, state, toast } from "../state";
+import { errorText, hooks, pickKey, prefGet, prefSet, projectOn, queueOf, reloadMachineModels, state, toast, viewSlug } from "../state";
 import { hasStep, TEST_STEPS, toggleStep } from "../testLevel";
 import type { Project, Run, RunTest, StoredRunConfig, TicketFlags } from "../types";
 import { machineSwitchModal } from "./machineswitch";
@@ -85,7 +85,9 @@ let stripEl: HTMLElement;
 let laneHostEl: HTMLElement;
 let footEl: HTMLElement;
 let sheetEl: HTMLElement;
-let last: Derived | null = null;
+/** the shown project's board (the first visible project until the Laufplan shows them all) */
+let last: ProjectView | null = null;
+const shown = () => last?.slug ?? "";
 let sheetOpen = false;
 /** folded lists under „Bereit“ */
 const folds = { grill: false, noStory: false };
@@ -180,14 +182,14 @@ function onDrop(id: string, to: string, before: string | null): void {
   const ref = cardRefs.get(id);
   if (!ref) return;
   if (to === "ready") {
-    if (ref.from) removeFromPlan(ref.from.server, ref.from.track, ref.key);
+    if (ref.from) removeFromPlan(shown(), ref.from.server, ref.from.track, ref.key);
     return;
   }
   const target = colRefs.get(to);
   if (!target) return;
   const beforeKey = before ? (cardRefs.get(before)?.key ?? null) : null;
-  if (!ref.from) planStory(ref.key, target.server, target.track, beforeKey);
-  else moveStoryTo(ref.key, ref.from, target, beforeKey);
+  if (!ref.from) planStory(shown(), ref.key, target.server, target.track, beforeKey);
+  else moveStoryTo(shown(), ref.key, ref.from, target, beforeKey);
 }
 
 function onClick(e: Event): void {
@@ -217,22 +219,22 @@ function actOn(el: HTMLElement): void {
       settingsPopover(server, el);
       break;
     case "add-track":
-      addTrack(server).then((id) => id && pick({ server, track: id }));
+      addTrack(shown(), server).then((id) => id && pick({ server, track: id }));
       break;
     case "drop-track":
-      removeTrack(server, track);
+      removeTrack(shown(), server, track);
       break;
     case "pause":
-      setAuto(server, track, false);
+      setAuto(shown(), server, track, false);
       break;
     case "go-on":
-      setAuto(server, track, true);
+      setAuto(shown(), server, track, true);
       break;
     case "resume":
-      resume(server, track);
+      resume(shown(), server, track);
       break;
     case "unlink":
-      unlinkGroup(server, track, Number(el.dataset.seg));
+      unlinkGroup(shown(), server, track, Number(el.dataset.seg));
       break;
     case "answer":
       if (el.dataset.pane) openSession(server, el.dataset.pane);
@@ -260,7 +262,7 @@ function actOn(el: HTMLElement): void {
       renderPlan();
       break;
     case "ticket":
-      hooks.openTicket(el.dataset.key ?? "");
+      hooks.openTicket(shown(), el.dataset.key ?? "");
       break;
   }
 }
@@ -277,13 +279,13 @@ function setupMachine(server: string): void {
     toast("Kein Rechner hat das Projekt – es gibt nichts zu kopieren.", "info");
     return;
   }
-  machineSwitchModal(source.server.id, { stories: 0, target: server, onDone: (s) => pick({ server: s, track: "1" }) });
+  machineSwitchModal(shown(), source.server.id, { stories: 0, target: server, onDone: (s) => pick({ server: s, track: "1" }) });
 }
 
 function moveList(server: string): void {
   const m = machineOf(server);
   const stories = m ? m.tracks.reduce((sum, t) => sum + t.segments.filter((s) => !s.started).reduce((x, s) => x + s.stories.length, 0), 0) : 0;
-  machineSwitchModal(server, { stories, onDone: (s) => pick({ server: s, track: "1" }) });
+  machineSwitchModal(shown(), server, { stories, onDone: (s) => pick({ server: s, track: "1" }) });
 }
 
 function showLogs(server: string, runId: string): void {
@@ -301,8 +303,8 @@ const AGENT_HARNESS: Readonly<Record<string, string>> = { claudeCode: "Claude Co
 
 /** „Claude Code · Opus 5.5 · 3 parallel“, with the machine's build-agent model „omp · Claude Sonnet 5.5 · 3 parallel“ */
 function configLine(server: string): string {
-  const cfg = runConfigOf(server);
-  return `${agentText(cfg, (projectOn(server) ?? currentProject())?.agents ?? [], state.machineModels.get(server)?.omp)} · ${cfg.parallel} parallel`;
+  const cfg = runConfigOf(shown(), server);
+  return `${agentText(cfg, (projectOn(server, shown()) ?? last?.project)?.agents ?? [], state.machineModels.get(server)?.omp)} · ${cfg.parallel} parallel`;
 }
 
 const TEST_AFTER: Readonly<Record<RunTest, string>> = {
@@ -350,7 +352,7 @@ function storyCard(s: { key: string; title: string; total: number; flags?: Ticke
   );
 }
 
-function kidsOf(d: Derived, story: PlanStory, run: Run | null): ChildInfo[] {
+function kidsOf(d: ProjectView, story: PlanStory, run: Run | null): ChildInfo[] {
   return story.children.map((n) =>
     childStatus(n, {
       phase: d.issues.get(n)?.state === "closed" ? "merged" : run?.issues.find((i) => i.n === n)?.phase,
@@ -391,7 +393,7 @@ function rolePills(kids: readonly ChildInfo[]): HTMLElement[] {
 }
 
 /** The card of a started segment: „Läuft · Runde 3“ or „Wartet auf dich“, each story with its children, roles. */
-function runningCard(d: Derived, t: PlanTrack, seg: PlanSegment): HTMLElement {
+function runningCard(d: ProjectView, t: PlanTrack, seg: PlanSegment): HTMLElement {
   const run = t.run;
   const waiting = run?.status === "waiting";
   const all = seg.stories.flatMap((s) => kidsOf(d, s, run));
@@ -447,7 +449,7 @@ function runningCard(d: Derived, t: PlanTrack, seg: PlanSegment): HTMLElement {
 }
 
 /** One segment on the spine: running card, a single story, or a linked group „Zusammen · ein PR“. */
-function segmentEl(d: Derived, t: PlanTrack, seg: PlanSegment, i: number): HTMLElement {
+function segmentEl(d: ProjectView, t: PlanTrack, seg: PlanSegment, i: number): HTMLElement {
   const tone = seg.started ? (t.run?.status === "waiting" ? "waiting" : "running") : "";
   const body = seg.started
     ? runningCard(d, t, seg)
@@ -534,7 +536,7 @@ function emptyHint(t: PlanTrack, who: string): string {
 }
 
 /** A track's column (desktop) or the selected track (phone). */
-function trackEl(d: Derived, m: PlanMachine, t: PlanTrack, phone: boolean): HTMLElement {
+function trackEl(d: ProjectView, m: PlanMachine, t: PlanTrack, phone: boolean): HTMLElement {
   const ref = refOf(t);
   const many = m.tracks.length > 1;
   const lastOfMachine = m.tracks[m.tracks.length - 1] === t;
@@ -625,10 +627,10 @@ function renderReady(lists: ReadyLists): void {
 
 export function renderPlan(): void {
   if (!root || dragging()) return;
-  const d = derive();
+  const d = projectView(viewSlug());
   last = d;
   const planned = plannedIssues(d.plan);
-  const lists = readyLists(state.jira?.tickets ?? [], (n) => planned.has(n), d.project?.jira.states.selected ?? null);
+  const lists = readyLists(state.jiras.get(d.slug)?.tickets ?? [], (n) => planned.has(n), d.project?.jira.states.selected ?? null);
   const tracks = allTracks(d.plan);
   const severalTracks = d.plan.some((m) => m.tracks.length > 1);
   const nothing = tracks.every((t) => !t.segments.length && !t.run);
@@ -670,7 +672,7 @@ function restoreTop(lane: Element, top: number): void {
   if (q) q.scrollTop = top;
 }
 
-function renderLanes(d: Derived): void {
+function renderLanes(d: ProjectView): void {
   const els: HTMLElement[] = [];
   const rebuilt: [HTMLElement, number][] = [];
   for (const m of d.plan)
@@ -692,7 +694,7 @@ function renderLanes(d: Derived): void {
 
 // ---- phone
 
-function stripCard(d: Derived, t: PlanTrack, m: PlanMachine, on: boolean): HTMLElement {
+function stripCard(d: ProjectView, t: PlanTrack, m: PlanMachine, on: boolean): HTMLElement {
   const run = t.segments.find((s) => s.started);
   const kids = run ? run.stories.flatMap((s) => kidsOf(d, s, t.run)) : [];
   // the run's own issues, as the run card's foot and Läufe & Grills count them; the bar shows all children
@@ -710,7 +712,7 @@ function stripCard(d: Derived, t: PlanTrack, m: PlanMachine, on: boolean): HTMLE
   );
 }
 
-function renderPhone(d: Derived, lists: ReadyLists): void {
+function renderPhone(d: ProjectView, lists: ReadyLists): void {
   const tracks = allTracks(d.plan);
   let sel = tracks.find((t) => refKey(refOf(t)) === selected()) ?? tracks[0];
   if (!sel) {
@@ -763,6 +765,7 @@ function renderPhone(d: Derived, lists: ReadyLists): void {
 // ---- story menu
 
 function storyMenu(ref: CardRef, anchor: Element): void {
+  const slug = shown();
   const from = ref.from;
   const t = trackOf(from ?? undefined);
   const hit = t && findStory(t.segments, ref.key);
@@ -777,20 +780,20 @@ function storyMenu(ref: CardRef, anchor: Element): void {
   };
   const flagRow = (key: keyof TicketFlags, ico: string, label: string) => {
     const box = h("input", { type: "checkbox", checked: story.flags[key] });
-    box.addEventListener("change", () => setStoryFlags(from.server, story.ns, normaliseFlags({ ...story.flags, [key]: box.checked }, key)).then(() => close()));
+    box.addEventListener("change", () => setStoryFlags(slug, from.server, story.ns, normaliseFlags({ ...story.flags, [key]: box.checked }, key)).then(() => close()));
     return h("label", { class: "sc-menu-row switch" }, icon(ico, "sc-ico"), h("span", { class: "sc-grow" }, label), box);
   };
   const main = () =>
     fill(
       body,
-      menuRow(ICON.link, "Mit nächster verbinden", { right: next ? `${next} · ein PR` : "", disabled: !next, run: () => done(linkStory(from.server, from.track, ref.key)) }),
+      menuRow(ICON.link, "Mit nächster verbinden", { right: next ? `${next} · ein PR` : "", disabled: !next, run: () => done(linkStory(slug, from.server, from.track, ref.key)) }),
       menuRow(ICON.arrowRight, "Auf andere Spur", { chevron: true, run: others }),
       h("hr"),
       flagRow("deploy", ICON.globe, "Testserver"),
       flagRow("testnote", ICON.fileText, "Testnotiz"),
       flagRow("video", ICON.video, "Video"),
       h("hr"),
-      menuRow(ICON.x, "Aus dem Plan nehmen", { danger: true, run: () => done(removeFromPlan(from.server, from.track, ref.key)) }),
+      menuRow(ICON.x, "Aus dem Plan nehmen", { danger: true, run: () => done(removeFromPlan(slug, from.server, from.track, ref.key)) }),
     );
   const others = () => {
     const plan = last?.plan ?? [];
@@ -801,8 +804,8 @@ function storyMenu(ref: CardRef, anchor: Element): void {
       ...plan.flatMap((m) => [
         ...m.tracks
           .filter((x) => x !== t && m.state !== "setup" && !m.old)
-          .map((x) => menuRow(ICON.arrowRight, m.tracks.length > 1 ? `${x.server.label} · Spur ${x.index}` : x.server.label, { right: trackLabel(x), run: () => done(moveStoryTo(ref.key, from, refOf(x), null)) })),
-        ...(m.state === "ok" && !m.old ? [menuRow(ICON.plus, `Neue Spur auf ${m.server.label}`, { run: () => done(moveToNewTrack(ref.key, from, m.server.id)) })] : []),
+          .map((x) => menuRow(ICON.arrowRight, m.tracks.length > 1 ? `${x.server.label} · Spur ${x.index}` : x.server.label, { right: trackLabel(x), run: () => done(moveStoryTo(slug, ref.key, from, refOf(x), null)) })),
+        ...(m.state === "ok" && !m.old ? [menuRow(ICON.plus, `Neue Spur auf ${m.server.label}`, { run: () => done(moveToNewTrack(slug, ref.key, from, m.server.id)) })] : []),
       ]),
     );
   };
@@ -827,10 +830,11 @@ const AFTER_PR: Readonly<Record<Exclude<RunTest, "none">, { label: string; title
  * unless the user picks one here (or one is stored): parallelism or the test server alone never store the model.
  */
 function settingsPopover(server: string, anchor: Element): void {
-  const p = projectOn(server) ?? currentProject();
+  const slug = shown();
+  const p = projectOn(server, slug) ?? last?.project;
   if (!p) return;
   const label = state.servers.find((s) => s.id === server)?.label ?? server;
-  const stored = state.queues.get(server)?.config ?? null;
+  const stored = queueOf(slug, server)?.config ?? null;
   let cfg: StoredRunConfig = { ...(stored ?? defaultFormConfig(p)) };
   const agents = p.agents.length ? p.agents : [{ key: p.defaults.agent, label: p.defaults.agent, harness: "", model: "" }];
   const locked = p.testServer?.ok === false;
@@ -838,7 +842,7 @@ function settingsPopover(server: string, anchor: Element): void {
   const models = () => state.machineModels.get(server) ?? null;
   // a hollr without the `settings` gate wants a complete config: its agent is stored as before
   const legacy = () => state.noSettingsGate.has(server);
-  const was = runSessionOf(server);
+  const was = runSessionOf(slug, server);
   const session: ModelPick = { pick: { model: was?.model ?? "", effort: was?.effort ?? "" }, open: !!was };
   const body = h("div", { class: "sc-settings" });
   const preview = h("pre", { class: "sc-preview", hidden: true });
@@ -951,12 +955,12 @@ function settingsPopover(server: string, anchor: Element): void {
     const m = models();
     const next = storedRunConfig({ ...cfg, split: "batch" }, p, legacy());
     // nothing of its own stored and nothing to store: the defaults stay
-    if (!(next === null && stored === null) && !(await saveConfig(server, next))) return;
+    if (!(next === null && stored === null) && !(await saveConfig(slug, server, next))) return;
     const pick = sessionFields(m, session.pick);
     if (m && (pick.model || pick.effort)) {
-      state.runSessionPicks.set(server, { model: pick.model ?? "", effort: pick.effort ?? "", slug: state.slug });
+      state.runSessionPicks.set(pickKey(server, slug), { model: pick.model ?? "", effort: pick.effort ?? "" });
       toast(`Nächster Start auf ${label}: Lauf-Sitzung mit ${choiceText(startChoice(m, "sandcastleSession", session.pick), m.omp)}`, "info");
-    } else state.runSessionPicks.delete(server);
+    } else state.runSessionPicks.delete(pickKey(server, slug));
     close();
   }
   async function showCommand(): Promise<void> {
@@ -965,7 +969,7 @@ function settingsPopover(server: string, anchor: Element): void {
     facts.hidden = true;
     const next = machineOf(server)?.tracks.flatMap((t) => t.segments.filter((s) => !s.started)).find(Boolean);
     try {
-      const r = await sc.preview(server, state.slug, runConfigPatch({ ...cfg, split: "batch" }, p, legacy()), next?.stories.flatMap((s) => s.ns) ?? [], sessionFields(models(), session.pick));
+      const r = await sc.preview(server, slug, runConfigPatch({ ...cfg, split: "batch" }, p, legacy()), next?.stories.flatMap((s) => s.ns) ?? [], sessionFields(models(), session.pick));
       preview.textContent = r.prompt;
       const rows = previewFacts(r, agents, models()?.omp);
       facts.hidden = !rows.length;
@@ -1014,7 +1018,7 @@ function renderStory(): void {
   const t = trackOf(from ?? undefined);
   const seg = t?.segments.find((s) => s.stories.some((x) => x.key === key));
   const s = seg?.stories.find((x) => x.key === key);
-  const ticket = state.jira?.tickets.find((x) => x.key === key);
+  const ticket = state.jiras.get(d.slug)?.tickets.find((x) => x.key === key);
   const run = seg?.started ? (t?.run ?? null) : null;
   const children = s?.children ?? ticket?.family.children.map((c) => c.n) ?? [];
   const kids = s ? kidsOf(d, s, run) : children.map((n) => childStatus(n, { phase: d.issues.get(n)?.state === "closed" ? "merged" : undefined, flow: null, blind: false }));
@@ -1033,7 +1037,7 @@ function renderStory(): void {
   const r = run ? roundLine(run.flow, false, kids) : null;
   const at = run && r ? STEPS.findIndex((x) => x.id === r.step) : -1;
   const merged = kids.filter((k) => k.status === "merged").length;
-  const cfg = t ? runConfigOf(t.server.id) : null;
+  const cfg = t ? runConfigOf(d.slug, t.server.id) : null;
   const roles = workGroups(kids);
   const stop = h("button", { class: "btn sc-danger" }, icon(ICON.x, "sc-ico"), isNarrow() ? "Stoppen" : "Lauf stoppen");
   stop.addEventListener("click", () => {
@@ -1048,7 +1052,7 @@ function renderStory(): void {
       return;
     }
     stop.disabled = true;
-    stopTrack(t.server.id, t.id);
+    stopTrack(d.slug, t.server.id, t.id);
   });
   fill(
     storyPanel,
@@ -1120,9 +1124,9 @@ function renderStory(): void {
             stop,
           ]
         : [
-            ticket ? h("button", { class: "btn", onclick: () => hooks.openTicket(key) }, "Ticket öffnen") : null,
+            ticket ? h("button", { class: "btn", onclick: () => hooks.openTicket(d.slug, key) }, "Ticket öffnen") : null,
             h("span", { class: "sc-grow" }),
-            t && from ? h("button", { class: "btn sc-danger", onclick: () => removeFromPlan(from.server, from.track, key).then(() => closeSidebar()) }, "Aus dem Plan nehmen") : null,
+            t && from ? h("button", { class: "btn sc-danger", onclick: () => removeFromPlan(d.slug, from.server, from.track, key).then(() => closeSidebar()) }, "Aus dem Plan nehmen") : null,
           ]),
     ),
   );

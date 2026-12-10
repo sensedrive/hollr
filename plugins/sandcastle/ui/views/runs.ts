@@ -10,16 +10,16 @@
  * changed, so the polls never reset an open fold or a scrolled log.
  */
 import { hasHost, openExternal, openSession, sc } from "../api";
-import { derive } from "../derive";
+import { projectView } from "../derive";
 import { type ChildInfo, type ChildStatus, childLabel, childSegment, childStatus, isWorking, ROLE_LABEL, rolesText, withoutKey, workGroups } from "../dock";
 import { copyText, fill, fmtDate, h, icon, reconcile } from "../dom";
 import { grillFamilies, grillView, isLiveGrill, modeText } from "../grill";
 import { ICON } from "../icons";
 import { since } from "../model";
 import { storyKeyOf } from "../plan";
-import { errorText, hooks, projectOn, serverLabel, state, toast } from "../state";
+import { errorText, hooks, projectOn, serverLabel, state, toast, visibleProjects } from "../state";
 import { blindRun, clearText, currentStation, finishedCount, loopPosition, type Station, tally, timeline } from "../timeline";
-import type { Grill, LogFile, Run, Server } from "../types";
+import type { Family, Grill, LogFile, Run, Server } from "../types";
 import { familyOf, grillBar, grillLog, grillPill, grillReason } from "./grilling";
 import { type StepRow, stepList, waitBanner } from "./runparts";
 
@@ -173,13 +173,30 @@ const ago = (iso: string | null) => {
   return !s ? "" : s === "0 Min." ? "gerade eben" : `vor ${s}`;
 };
 
-/** The run's story: its JIRA key(s) and the story title (this project's board); `null` title: none known (the
+/** What the projects' boards answered last: run titles, children and blockers come from the run's own project. */
+const boardTags = () => [...state.boards].map(([slug, b]) => [slug, b.etag, state.jiras.get(slug)?.etag]);
+
+/** slug → its grill issues' families, built once per call site. */
+function familiesBySlug(): (slug: string) => Map<number, Family> {
+  const cache = new Map<string, Map<number, Family>>();
+  return (slug) => {
+    let f = cache.get(slug);
+    if (!f) {
+      f = grillFamilies(state.jiras.get(slug)?.tickets ?? []);
+      cache.set(slug, f);
+    }
+    return f;
+  };
+}
+
+/** The run's story: its JIRA key(s) and the story title (its project's board); `null` title: none known (the
  *  head then names project and branch). */
 function storyOf(r: Run): { key: string; title: string | null } {
-  const own = r.slug === state.slug;
-  const tickets = own ? (state.jira?.tickets ?? []) : [];
-  const keyOf = own ? storyKeyOf({ tickets, issues: derive().issues }) : null;
-  const keys = [...new Set(keyOf ? r.issues.map((i) => keyOf(i.n)).filter((k) => !k.startsWith("#")) : [])];
+  // a run without a repo (older hollr) has no board to name its story from
+  const slug = r.slug ?? "";
+  const tickets = state.jiras.get(slug)?.tickets ?? [];
+  const keyOf = storyKeyOf({ tickets, issues: projectView(slug).issues });
+  const keys = [...new Set(r.issues.map((i) => keyOf(i.n)).filter((k) => !k.startsWith("#")))];
   const named = r.flow?.ticket ?? r.config.scope;
   if (!keys.length && named && /^[A-Z][A-Z0-9]*-\d+$/.test(named)) keys.push(named);
   const ticket = tickets.find((t) => t.key === keys[0]);
@@ -190,14 +207,14 @@ function storyOf(r: Run): { key: string; title: string | null } {
 /** Where each ticket of the run stands, as the Laufplan shows it. */
 function kidsOf(r: Run): ChildInfo[] {
   const blind = blindRun(timeline(r));
-  const d = r.slug === state.slug ? derive() : null;
+  const d = projectView(r.slug ?? "");
   return r.issues.map((i) => {
-    const issue = d?.issues.get(i.n);
+    const issue = d.issues.get(i.n);
     return childStatus(i.n, {
       phase: issue?.state === "closed" ? "merged" : i.phase,
       flow: r.flow,
       blind,
-      blocker: (d && issue?.blockedBy.find((b) => b !== i.n && d.open.has(b))) ?? null,
+      blocker: issue?.blockedBy.find((b) => b !== i.n && d.open.has(b)) ?? null,
       note: issue?.blockedNotes?.join(" · ") || null,
       reason: i.reason,
     });
@@ -254,10 +271,8 @@ function machineSig(s: Server): string {
     state.statuses.get(s.id),
     state.statusErrors.get(s.id),
     state.selection,
-    state.board?.etag,
-    state.jira?.etag,
-    state.slug,
-    projectOn(s.id)?.slug,
+    boardTags(),
+    visibleProjects().some((p) => projectOn(s.id, p.slug)),
     earlierOpen.has(s.id),
     confirming.has(s.id),
     hasHost(),
@@ -435,7 +450,7 @@ function freeBlock(s: Server): HTMLElement {
     "div",
     { class: "rn-free" },
     h("span", {}, "Hier läuft gerade nichts."),
-    projectOn(s.id)
+    visibleProjects().some((p) => projectOn(s.id, p.slug))
       ? h("button", { class: "btn ghost small rn-btn", onclick: () => hooks.show("plan"), title: "Im Laufplan einplanen" }, icon(ICON.arrowRight, "rn-ico"), "Einplanen")
       : h("span", { class: "sc-dim" }, "Projekt hier nicht ausgecheckt"),
   );
@@ -500,15 +515,15 @@ function earlierEl(s: Server, runs: Run[]): HTMLElement {
 // ---- left: grills of all machines, folded
 
 function renderGrills(): void {
-  const families = { families: grillFamilies(state.jira?.tickets ?? []) };
+  const families = familiesBySlug();
   const all = state.servers.flatMap((s) =>
     (state.statuses.get(s.id)?.grills ?? []).flatMap((g) => {
-      const v = grillView(g, familyOf(families, g));
+      const v = grillView(g, g.slug ? familyOf({ slug: g.slug, families: families(g.slug) }, g) : undefined);
       return v ? [{ server: s.id, g, v }] : [];
     }),
   );
   if (state.grillSel) grillsOpen = true;
-  const sig = JSON.stringify([all, grillsOpen, state.grillSel, state.board?.etag, state.slug]);
+  const sig = JSON.stringify([all, grillsOpen, state.grillSel, boardTags()]);
   if (sig === grillsSig) return;
   grillsSig = sig;
   if (!all.length) {
@@ -545,7 +560,7 @@ function renderGrills(): void {
             { class: "rn-grill-list", id: "rn-grill-list" },
             ...sorted.map(({ server, g, v }) => {
               const sel = state.grillSel?.server === server && state.grillSel.id === g.id;
-              const title = g.slug === state.slug && g.n !== null ? state.board?.issues.find((i) => i.number === g.n)?.title : undefined;
+              const title = g.slug && g.n !== null ? state.boards.get(g.slug)?.issues.find((i) => i.number === g.n)?.title : undefined;
               return h(
                 "li",
                 {},
@@ -609,7 +624,8 @@ function resolve(): Resolved | null {
 
 function renderHead(r: Resolved): void {
   const run = r.run;
-  const sig = JSON.stringify([r.server, run, hasHost(), state.board?.etag, state.jira?.etag, serverLabel(r.server), Math.floor(Date.now() / 60_000)]);
+  const slug = run.slug ?? "";
+  const sig = JSON.stringify([r.server, run, hasHost(), state.boards.get(slug)?.etag, state.jiras.get(slug)?.etag, serverLabel(r.server), Math.floor(Date.now() / 60_000)]);
   if (sig === headSig) return;
   headSig = sig;
   const stations = timeline(run);
@@ -706,8 +722,8 @@ const STATION_TEXT: Record<Station["state"], string> = {
 
 function renderAblauf(r: Resolved): void {
   const run = r.run;
-  const d = run.slug === state.slug ? derive() : null;
-  const sig = JSON.stringify([run, r.n, r.files.map((f) => [f.path, f.issue]), state.board?.etag, Math.floor(Date.now() / 60_000)]);
+  const d = projectView(run.slug ?? "");
+  const sig = JSON.stringify([run, r.n, r.files.map((f) => [f.path, f.issue]), state.boards.get(d.slug)?.etag, Math.floor(Date.now() / 60_000)]);
   if (sig === ablaufSig) return;
   ablaufSig = sig;
   const stations = timeline(run);
@@ -716,10 +732,7 @@ function renderAblauf(r: Resolved): void {
   const failed = ended && failedRun(run, stations);
   const kids = kidsOf(run);
   const merged = kids.filter((k) => k.status === "merged").length;
-  const openBlockers = (n: number) => {
-    const issue = d?.issues.get(n);
-    return d && issue ? issue.blockedBy.filter((b) => b !== n && d.open.has(b)) : [];
-  };
+  const openBlockers = (n: number) => d.issues.get(n)?.blockedBy.filter((b) => b !== n && d.open.has(b)) ?? [];
   const roles = workGroups(kids);
   const doing = !ended ? [rolesText(roles, " an "), run.agent?.doing].filter(Boolean).join(" – ") : "";
   const say = !ended && run.status !== "waiting" && run.agent?.say ? run.agent.say.replace(/\*\*|`/g, "") : null;
@@ -1009,8 +1022,8 @@ function renderGrillPane(): boolean {
   grillPane.hidden = !sel;
   if (!sel) return false;
   const g = state.statuses.get(sel.server)?.grills?.find((x) => x.id === sel.id);
-  const family = g ? familyOf({ families: grillFamilies(state.jira?.tickets ?? []) }, g) : undefined;
-  const sig = JSON.stringify([sel, g, family, state.board?.etag, hasHost(), Math.floor(Date.now() / 60_000)]);
+  const family = g?.slug ? familyOf({ slug: g.slug, families: familiesBySlug()(g.slug) }, g) : undefined;
+  const sig = JSON.stringify([sel, g, family, g?.slug ? state.boards.get(g.slug)?.etag : null, hasHost(), Math.floor(Date.now() / 60_000)]);
   if (sig !== grillPaneSig) {
     grillPaneSig = sig;
     grillLog(grillPane, sel.server, g, family, () => root?.classList.remove("log-open"));
@@ -1020,7 +1033,9 @@ function renderGrillPane(): boolean {
 
 function renderEmpty(): void {
   const live = [...state.statuses.values()].some((s) => s.runs.some((r) => r.status !== "ended"));
-  const free = state.servers.filter((s) => s.online && projectOn(s.id) && !state.statuses.get(s.id)?.lock && !state.statuses.get(s.id)?.runs.some((r) => r.status !== "ended"));
+  const free = state.servers.filter(
+    (s) => s.online && visibleProjects().some((p) => projectOn(s.id, p.slug)) && !state.statuses.get(s.id)?.lock && !state.statuses.get(s.id)?.runs.some((r) => r.status !== "ended"),
+  );
   const earlier = [...state.statuses.values()].some((s) => s.runs.some((r) => r.status === "ended"));
   const sig = JSON.stringify([live, earlier, free.map((s) => [s.id, s.label])]);
   if (sig === emptySig) return;

@@ -5,7 +5,7 @@
  */
 import { transitionTicket } from "../actions";
 import { openExternal } from "../api";
-import { derive, type Derived } from "../derive";
+import { type ProjectView, projectView } from "../derive";
 import { dragging, enableDrag } from "../drag";
 import { fill, h, icon, isNarrow, reconcile } from "../dom";
 import { type GrillView, grillView } from "../grill";
@@ -14,8 +14,8 @@ import { ICON } from "../icons";
 import { isBusy, since } from "../model";
 import { compileTerms } from "../query";
 import { type StoryPlace, storyPlaces } from "../plan";
-import { hooks, prefGet, prefSet, serverLabel, state } from "../state";
-import { buildLine, compileTickets, dropStatus, memberPhase, statusColumn, statusText, type TicketColumn, ticketColumns } from "../tickets";
+import { hooks, prefGet, prefSet, serverLabel, state, viewSlug } from "../state";
+import { buildLine, compileTickets, memberPhase, statusColumn, statusText, type TicketColumn, ticketColumns, workflowDropStatus } from "../tickets";
 import type { JiraTicket, Phase } from "../types";
 import { filterTerms } from "./filterbar";
 import { cardGrill } from "./grilling";
@@ -71,13 +71,13 @@ export function ticketsView(): HTMLElement {
       return;
     }
     const card = t.closest<HTMLElement>("[data-card]");
-    if (card) openTicketSide(card.dataset.card ?? "");
+    if (card) openTicketSide(tslug, card.dataset.card ?? "");
   });
   columnsEl.addEventListener("keydown", (e) => {
     const target = e.target as Element;
     const card = target.closest<HTMLElement>("[data-card]");
     // Enter on a PR link is its click
-    if (card && e.key === "Enter" && !target.closest("[data-url]")) openTicketSide(card.dataset.card ?? "");
+    if (card && e.key === "Enter" && !target.closest("[data-url]")) openTicketSide(tslug, card.dataset.card ?? "");
   });
   enableDrag(root, { canDrag: () => !isNarrow(), ordered: () => false, onDrop: (key, to) => onDrop(key, to), scroller: columnsEl });
   longPress(columnsEl, cardMenu);
@@ -85,20 +85,22 @@ export function ticketsView(): HTMLElement {
   return root;
 }
 
-const selectedState = (d: Derived) => d.project?.jira.states.selected ?? null;
-const ticketOf = (key: string) => state.jira?.tickets.find((t) => t.key === key);
+/** the shown project (the first visible one until the Tickets show every visible project) */
+let tslug = "";
+const selectedState = (d: ProjectView) => d.project?.jira.states.selected ?? null;
+const ticketOf = (key: string) => state.jiras.get(tslug)?.tickets.find((t) => t.key === key);
 
 function onDrop(key: string, to: string): void {
   const t = ticketOf(key);
-  const status = t && dropStatus(to, t, selectedState(derive()));
-  if (status) transitionTicket(key, status);
+  const status = t && workflowDropStatus(to, t, selectedState(projectView(tslug)));
+  if (status) transitionTicket(tslug, key, status);
 }
 
 /** Long press / right click: details, then every other column as a status to move to (Recto „Karten-Menü“). */
 function cardMenu(key: string): void {
   const t = ticketOf(key);
   if (!t) return;
-  const selected = selectedState(derive());
+  const selected = selectedState(projectView(tslug));
   const here = statusColumn(t, selected);
   let close = () => {};
   const run = (fn: () => unknown) => () => {
@@ -108,27 +110,30 @@ function cardMenu(key: string): void {
   const body = h(
     "div",
     { class: "sc-menu" },
-    menuRow(PANEL, "Details öffnen", { run: run(() => openTicketSide(key)) }),
+    menuRow(PANEL, "Details öffnen", { run: run(() => openTicketSide(tslug, key)) }),
     h("hr"),
     h("span", { class: "sc-set-label tc-menu-cap" }, "Status ändern"),
     ...columns.map((c) => {
-      const status = dropStatus(c.key, t, selected);
+      const status = workflowDropStatus(c.key, t, selected);
       return c.key === here
         ? menuRow(ICON.check, statusText(c.name), { right: "hier", disabled: true })
-        : menuRow(ICON.arrowRight, statusText(c.name), { disabled: !status, run: status ? run(() => transitionTicket(key, status)) : undefined });
+        : menuRow(ICON.arrowRight, statusText(c.name), { disabled: !status, run: status ? run(() => transitionTicket(tslug, key, status)) : undefined });
     }),
   );
   const title = isNarrow() ? h("header", { class: "sc-pop-title" }, h("b", {}, t.key), h("span", { class: "sc-dim" }, t.summary)) : undefined;
   close = popover(columnsEl.querySelector(`[data-card="${CSS.escape(key)}"]`), body, { title });
 }
 
-/** Columns folded to a thin rail (e.g. Done), per project; the cards inside aren't rendered while folded. */
-const hiddenCols = (): string[] => prefGet<Record<string, string[]>>("hiddenCols")?.[state.slug] ?? [];
+/** Columns folded to a thin rail (e.g. Done); the cards inside aren't rendered while folded. An older per-project
+ *  list starts empty (its columns were the project's statuses). */
+const hiddenCols = (): string[] => {
+  const stored = prefGet<string[] | Record<string, string[]>>("hiddenCols");
+  return Array.isArray(stored) ? stored : [];
+};
 
 function toggleColumn(key: string): void {
-  const all = prefGet<Record<string, string[]>>("hiddenCols") ?? {};
-  const cur = all[state.slug] ?? [];
-  prefSet("hiddenCols", { ...all, [state.slug]: cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key] });
+  const cur = hiddenCols();
+  prefSet("hiddenCols", cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]);
   renderTickets();
 }
 
@@ -153,7 +158,7 @@ const PHASE_RANK: Phase[] = ["reviewing", "building", "failed", "no-commits", "p
  * What a card shows of the ticket's GitHub family and the Laufplan: the head (a waiting or failed run, building,
  * a live grill), the children or grill bar, the foot, the place in a track.
  */
-function cardInfo(d: Derived, t: JiraTicket, places: Map<string, StoryPlace>): TicketCardInfo {
+function cardInfo(d: ProjectView, t: JiraTicket, places: Map<string, StoryPlace>): TicketCardInfo {
   const f = t.family;
   const pr = t.prs[0] ?? null;
   const live = f.children.flatMap((c) => {
@@ -182,7 +187,7 @@ function cardInfo(d: Derived, t: JiraTicket, places: Map<string, StoryPlace>): T
     const tg = d.grills.get(f.grill.n);
     const v = grillView(tg?.grill ?? null, f);
     const at = tg ? serverLabel(tg.server) : "";
-    if (isStarting(f.grill.n)) head = { tone: "work", icon: ICON.flame, label: "Grill startet …", right: at };
+    if (isStarting(d.slug, f.grill.n)) head = { tone: "work", icon: ICON.flame, label: "Grill startet …", right: at };
     else if (v) {
       head = { tone: v.status === "waiting" ? "wait" : "work", icon: ICON.flame, label: v.status === "waiting" ? "Wartet auf dich" : v.status === "idle" ? "Grill pausiert" : "Wird gegrillt", right: at };
       note = v.reason;
@@ -218,8 +223,9 @@ function notice(title: string, text: string, actions: HTMLElement[]): HTMLElemen
 
 export function renderTickets(): void {
   if (!root || dragging()) return;
-  const d = derive();
-  const jira = state.jira;
+  const d = projectView(viewSlug());
+  tslug = d.slug;
+  const jira = state.jiras.get(d.slug);
   visible = { keys: [], count: 0 };
   const toPlan = () => h("button", { class: "btn", onclick: () => hooks.show("plan") }, "Zum Laufplan");
   let note: HTMLElement | null = null;
@@ -235,7 +241,7 @@ export function renderTickets(): void {
       `Projekt ${d.project.name} nennt keinen JIRA-Projektschlüssel (.lul-workr.json › jira.projectKey).`,
       [toPlan()],
     );
-  else if (!jira && state.jiraError) note = notice("JIRA nicht erreichbar", state.jiraError, [toPlan()]);
+  else if (!jira && state.jiraErrors.has(d.slug)) note = notice("JIRA nicht erreichbar", state.jiraErrors.get(d.slug) ?? "", [toPlan()]);
   const sig = note?.textContent ?? "";
   if (noticeEl.dataset.sig !== sig) {
     noticeEl.dataset.sig = sig;

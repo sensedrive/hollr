@@ -136,10 +136,10 @@ describe("API", () => {
   });
 
   test("prefs survive a new process; null removes a key", async () => {
-    await call("/api/prefs", { method: "POST", body: { slug: "o/r", view: "runs" } });
+    await call("/api/prefs", { method: "POST", body: { projects: ["o/r"], view: "runs" } });
     await call("/api/prefs", { method: "POST", body: { view: null, filter: "l:bug" } });
     ctx.prefs = new Prefs(dir);
-    expect((await call("/api/prefs")).body.prefs).toEqual({ slug: "o/r", filter: "l:bug" });
+    expect((await call("/api/prefs")).body.prefs).toEqual({ projects: ["o/r"], filter: "l:bug" });
   });
 
   test("board by slug; since=etag answers {same:true}", async () => {

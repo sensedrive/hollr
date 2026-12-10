@@ -286,6 +286,8 @@ export const sc = {
   log: (server: string, path: string, offset?: number) =>
     gate<LogChunk>(server, offset === undefined ? { op: "log", path } : { op: "log", path, offset }),
   queue: (server: string, slug: string) => gate<QueueState>(server, { op: "queue", slug }),
+  /** every project's queue file of the machine by slug; an older hollr answers „Unbekannte Operation“ */
+  queues: (server: string) => gate<{ queues: Record<string, QueueState> }>(server, { op: "queues" }).then((r) => r.queues),
   /** each given field replaces the stored one; `tickets` merges (null removes an issue's flags) */
   queueSet: (server: string, slug: string, patch: QueuePatch) => gate<QueueState>(server, { op: "queue-set", slug, ...patch }),
   /**

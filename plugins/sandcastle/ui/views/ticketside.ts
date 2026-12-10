@@ -8,7 +8,7 @@
  */
 import { applyTicketDrift, editTicketLabels, planStory, removeFromPlan, transitionTicket } from "../actions";
 import { api, openSession, sc } from "../api";
-import { derive, type Derived } from "../derive";
+import { type ProjectView, projectView } from "../derive";
 import { fill, fmtDate, h, icon } from "../dom";
 import { isLiveGrill } from "../grill";
 import { ICON } from "../icons";
@@ -35,6 +35,8 @@ import {
 } from "./sidebar";
 
 let shown: string | null = null;
+/** the shown ticket's project */
+let ticketSlug = "";
 let detail: JiraIssueDetail | null = null;
 let panel: HTMLElement | null = null;
 let headHost: HTMLElement | null = null;
@@ -60,13 +62,14 @@ const release = () => {
   panel?.classList.remove("det");
 };
 
-const ticketOf = (key: string): JiraTicket | undefined => state.jira?.tickets.find((t) => t.key === key) ?? (detail?.ticket.key === key ? detail.ticket : undefined);
+const ticketOf = (key: string): JiraTicket | undefined =>
+  state.jiras.get(ticketSlug)?.tickets.find((t) => t.key === key) ?? (detail?.ticket.key === key ? detail.ticket : undefined);
 
-export async function openTicketSide(key: string): Promise<void> {
+export async function openTicketSide(slug: string, key: string): Promise<void> {
   if (!key) return;
   panel = claimPanel(release);
   panel.classList.add("det");
-  if (shown !== key) {
+  if (shown !== key || ticketSlug !== slug) {
     notice = "";
     labelOpen = false;
     allKids = false;
@@ -74,16 +77,17 @@ export async function openTicketSide(key: string): Promise<void> {
     grillFormOpened();
   }
   shown = key;
+  ticketSlug = slug;
   detail = null;
   render(key);
   await loadDetail(key);
 }
 
 async function loadDetail(key: string): Promise<void> {
-  const slug = state.slug;
+  const slug = ticketSlug;
   try {
     const d = await api<JiraIssueDetail>(`/api/jira/issue?slug=${encodeURIComponent(slug)}&key=${encodeURIComponent(key)}`);
-    if (shown !== key || slug !== state.slug) return;
+    if (shown !== key || slug !== ticketSlug) return;
     detail = d;
     render(key);
   } catch (err) {
@@ -120,12 +124,13 @@ function render(key: string): void {
 }
 
 function staticPart(key: string, d: JiraIssueDetail): HTMLElement {
+  const slug = ticketSlug;
   return textTabs({
     html: d.description.trim() ? d.descriptionHtml : "",
     empty: "Keine Beschreibung.",
     comments: d.comments,
     post: async (body) => {
-      const { comment } = await api<{ comment: Comment }>("/api/jira/comment", { slug: state.slug, key, body });
+      const { comment } = await api<{ comment: Comment }>("/api/jira/comment", { slug, key, body });
       if (shown !== key) return null;
       d.comments.push(comment);
       return comment;
@@ -139,7 +144,8 @@ export function renderTicketLive(): void {
   const key = shown;
   const t = ticketOf(key);
   if (!t) return;
-  const d = derive();
+  const d = projectView(ticketSlug);
+  const fetchedAt = state.jiras.get(ticketSlug)?.fetchedAt;
   const title = panel.querySelector(".det-title");
   if (title) title.textContent = t.summary;
 
@@ -151,7 +157,7 @@ export function renderTicketLive(): void {
   }
 
   const act = actionable(t);
-  const dSig = JSON.stringify([t.drift, t.derived, t.released, state.jira?.fetchedAt]);
+  const dSig = JSON.stringify([t.drift, t.derived, t.released, fetchedAt]);
   if (dSig !== driftSig) {
     driftSig = dSig;
     fill(driftHost, act.length ? driftBanner(t) : null);
@@ -165,7 +171,7 @@ export function renderTicketLive(): void {
   }
 
   const fam = [t.family.grill, t.family.story, ...t.family.children].filter((m): m is FamilyMember => !!m).map((m) => [m.n, m.state, d.runs.get(m.n)?.issue.phase, d.trackOf.get(m.n)?.server.id]);
-  const lSig = JSON.stringify([t.family, t.prs, t.inMain, t.released, fam, allKids, act.length ? "" : [t.drift, state.jira?.fetchedAt]]);
+  const lSig = JSON.stringify([t.family, t.prs, t.inMain, t.released, fam, allKids, act.length ? "" : [t.drift, fetchedAt]]);
   if (lSig === liveSig) return;
   liveSig = lSig;
   const prs = t.prs.length ? detSection("Pull Requests", String(t.prs.length), prListEl(t.prs, (p) => (p.state === "open" || p.state === "draft" ? checkoutButton(p) : null))) : null;
@@ -191,7 +197,7 @@ function statusMenu(t: JiraTicket, anchor: Element): void {
   const list = detail?.ticket.key === t.key ? detail.transitions.filter((x) => x.to !== t.status) : null;
   const go = async (to: string) => {
     close();
-    if (await transitionTicket(t.key, to)) await loadDetail(t.key);
+    if (await transitionTicket(ticketSlug, t.key, to)) await loadDetail(t.key);
   };
   fill(
     body,
@@ -218,10 +224,13 @@ function person(t: JiraTicket): HTMLElement {
 const epic = (t: JiraTicket) => (t.epic ? h("span", { class: "det-epic", title: "Epic" }, `⚡ ${t.epic.summary || t.epic.key} `, h("span", { class: "det-cap" }, t.epic.key)) : null);
 
 /** Labels any ticket of the project uses: the choices of „+ Label“. */
-const facetLabels = () => (state.jira ? [...ticketFacets(state.jira.tickets).labels.keys()].sort((a, b) => a.localeCompare(b, "de")) : []);
+const facetLabels = () => {
+  const jira = state.jiras.get(ticketSlug);
+  return jira ? [...ticketFacets(jira.tickets).labels.keys()].sort((a, b) => a.localeCompare(b, "de")) : [];
+};
 
 function labelsRow(t: JiraTicket): HTMLElement {
-  const chips = t.labels.map((l) => labelChip(l, () => editTicketLabels(t.key, [], [l])));
+  const chips = t.labels.map((l) => labelChip(l, () => editTicketLabels(ticketSlug, t.key, [], [l])));
   const toggle = (open: boolean) => {
     labelOpen = open;
     renderTicketLive();
@@ -232,7 +241,7 @@ function labelsRow(t: JiraTicket): HTMLElement {
   const add = () => {
     const name = jiraLabel(input.value);
     if (!name) return toggle(false);
-    if (!t.labels.includes(name)) editTicketLabels(t.key, [name], []);
+    if (!t.labels.includes(name)) editTicketLabels(ticketSlug, t.key, [name], []);
     toggle(false);
   };
   input.addEventListener("keydown", (e) => {
@@ -287,7 +296,7 @@ type Stage =
   | { kind: "built" };
 
 /** Where the ticket is: a live grill first, then the Laufplan and runs, then what is left to build, else the grill. */
-function stageOf(t: JiraTicket, d: Derived): Stage {
+function stageOf(t: JiraTicket, d: ProjectView): Stage {
   const f = t.family;
   const g = f.grill;
   const tg = g ? d.grills.get(g.n) : undefined;
@@ -347,14 +356,14 @@ function stepper(at: number, done = false): HTMLElement {
   );
 }
 
-function kidBar(t: JiraTicket, d: Derived): HTMLElement {
+function kidBar(t: JiraTicket, d: ProjectView): HTMLElement {
   const segs = buildLine({ story: null, children: t.family.children.map((c) => ({ n: c.n, seg: memberPhase(c, d.runs.get(c.n)?.issue.phase) })) }).segs;
   return h("span", { class: "segbar", role: "img", "aria-label": "Fortschritt der Kinder" }, ...segs.map((s) => h("span", { class: `seg ${s}` })));
 }
 
 const merged = (t: JiraTicket) => `${t.family.children.filter((c) => c.state === "closed").length}/${t.family.children.length} gemergt`;
 
-function stageCard(t: JiraTicket, d: Derived, st: Stage): HTMLElement {
+function stageCard(t: JiraTicket, d: ProjectView, st: Stage): HTMLElement {
   const say = (text: string) => {
     notice = text;
     renderTicketLive();
@@ -403,7 +412,7 @@ function stageCard(t: JiraTicket, d: Derived, st: Stage): HTMLElement {
           { class: "det-actions" },
           showPlan,
           h("span", { class: "sc-grow" }),
-          h("button", { class: "btn ghost", onclick: async () => (await removeFromPlan(q.server, q.track, t.key)) && say("Das Ticket ist nicht mehr im Plan.") }, icon(ICON.x, "sc-ico"), "Aus dem Plan nehmen"),
+          h("button", { class: "btn ghost", onclick: async () => (await removeFromPlan(d.slug, q.server, q.track, t.key)) && say("Das Ticket ist nicht mehr im Plan.") }, icon(ICON.x, "sc-ico"), "Aus dem Plan nehmen"),
         ),
       );
     }
@@ -445,7 +454,7 @@ function planMenu(t: JiraTicket, tracks: TrackChoice[], anchor: Element, say: (t
           disabled: m.disabled,
           onclick: async () => {
             close();
-            if (await planStory(t.key, m.server, m.track)) say(`Eingeplant am Ende von ${m.name}.`);
+            if (await planStory(ticketSlug, t.key, m.server, m.track)) say(`Eingeplant am Ende von ${m.name}.`);
           },
         },
         h("span", { class: "det-dot", "data-state": m.state }),
@@ -460,7 +469,10 @@ function planMenu(t: JiraTicket, tracks: TrackChoice[], anchor: Element, say: (t
 
 // ---- drift
 
-const checked = () => (state.jira?.fetchedAt ? `geprüft ${fmtDate(state.jira.fetchedAt)}` : "");
+const checked = () => {
+  const at = state.jiras.get(ticketSlug)?.fetchedAt;
+  return at ? `geprüft ${fmtDate(at)}` : "";
+};
 
 function driftBanner(t: JiraTicket): HTMLElement {
   const act = actionable(t);
@@ -468,7 +480,7 @@ function driftBanner(t: JiraTicket): HTMLElement {
   const apply = h("button", { class: "btn primary", title: applyHint(t) }, "Angleichen");
   apply.addEventListener("click", async () => {
     apply.disabled = true;
-    await applyTicketDrift(t.key);
+    await applyTicketDrift(ticketSlug, t.key);
     if (shown === t.key) await loadDetail(t.key);
     apply.disabled = false;
   });
@@ -497,10 +509,10 @@ const KID_TONE: Readonly<Record<string, string>> = { building: "purple", reviewi
 /** a story with more children shows this many and „+ N weitere gemergt“ */
 const KIDS_SHOWN = 6;
 
-function githubPart(t: JiraTicket, d: Derived): HTMLElement {
+function githubPart(t: JiraTicket, d: ProjectView): HTMLElement {
   const f = t.family;
   const closed = (m: FamilyMember, role: string) =>
-    memberRow(m.n, m.title, m.state === "closed" ? detPill("geschlossen", "purple") : detPill("offen", "green"), { role, dim: m.state === "closed" });
+    memberRow(d.slug, m.n, m.title, m.state === "closed" ? detPill("geschlossen", "purple") : detPill("offen", "green"), { role, dim: m.state === "closed" });
   const kids = f.children
     .map((m) => {
       const tr = d.runs.get(m.n);
@@ -511,7 +523,7 @@ function githubPart(t: JiraTicket, d: Derived): HTMLElement {
       const text = m.state === "closed" ? "✓ gemergt" : phase ? PHASE_TEXT[phase] : lane ? "wartet" : "offen";
       const ico = phase === "building" ? ICON.hammer : phase === "reviewing" ? ICON.search : undefined;
       const pill = detPill(where && m.state !== "closed" ? `${text} · ${where}` : text, KID_TONE[seg] ?? "", ico);
-      return { seg, row: memberRow(m.n, m.title, pill, { dim: seg === "merged", live: seg === "building" || seg === "reviewing" }) };
+      return { seg, row: memberRow(d.slug, m.n, m.title, pill, { dim: seg === "merged", live: seg === "building" || seg === "reviewing" }) };
     })
     .sort((a, b) => (RANK[a.seg] ?? 2) - (RANK[b.seg] ?? 2));
   const hidden = allKids || kids.length <= KIDS_SHOWN ? 0 : kids.length - Math.max(KIDS_SHOWN, kids.filter((k) => k.seg !== "merged").length);
@@ -579,12 +591,12 @@ function checkoutButton(p: PullRequest): HTMLElement {
  * not („Auschecken“). A choice opens or makes the worktree space and jumps into it; errors stay in the row.
  */
 function checkoutMenu(p: PullRequest, anchor: Element): void {
-  const slug = state.slug;
+  const slug = ticketSlug;
   const key = shown;
   const body = h("div", { class: "sc-menu" });
   let close = () => {};
   // offline ones last: they can only be shown
-  const machines: CheckoutMachine[] = laneServers()
+  const machines: CheckoutMachine[] = laneServers(slug)
     .sort((a, b) => Number(b.online) - Number(a.online))
     .map((server) => ({ server, found: null, old: false, busy: false, error: "" }));
   const choose = async (m: CheckoutMachine) => {

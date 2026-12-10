@@ -75,7 +75,10 @@ h3 { font-size: 12px; margin: 16px 0 8px; color: var(--muted); text-transform: u
 /* ---- head */
 .head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; padding-top: max(8px, env(safe-area-inset-top));
   border-bottom: 1px solid var(--border); background: var(--bg); flex-wrap: wrap; flex: none; }
-.head .project { max-width: 260px; field-sizing: content; }
+/* project chips: „Alle“ and one per project (plain until the sandcastle-alle drafts are built) */
+.pchips { display: flex; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.pchip { cursor: pointer; }
+.pchip.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
 .tabs { display: flex; background: var(--raised); border: 1px solid var(--border); border-radius: 9px; padding: 2px; }
 .tab { all: unset; cursor: pointer; padding: 4px 12px; border-radius: 7px; color: var(--muted); white-space: nowrap; }
 .tab.active { background: var(--card); color: var(--fg); }
@@ -261,7 +264,6 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .lanes { overflow: visible; padding: 0; }
   .mchip .chip-long { display: none; }
   .mchip .chip-short { display: inline; }
-  .head .project { max-width: 38vw; }
   .wide-only { display: none; }
 }
 

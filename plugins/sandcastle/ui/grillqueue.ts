@@ -2,7 +2,6 @@
  * Starting grills (`grill-start` on the chosen machine via the host relay) from the ticket details.
  */
 import { hasHost, openSession, sc } from "./api";
-import { derive } from "./derive";
 import { ADVISOR_RE, isLiveGrill, rememberAdvisor } from "./grill";
 import { advisorModel, grillRequest } from "./startmodels";
 import { errorText, hooks, prefGet, prefSet, serverLabel, state, toast } from "./state";
@@ -13,7 +12,7 @@ const starting = new Set<string>();
 
 const ticketKey = (slug: string, n: number) => `${slug}#${n}`;
 
-export const isStarting = (n: number) => starting.has(ticketKey(state.slug, n));
+export const isStarting = (slug: string, n: number) => starting.has(ticketKey(slug, n));
 
 /** Puts the answer of `grill-start` into the machine's status so the views show it before the next poll. */
 function putGrill(server: string, grill: Grill): void {
@@ -34,9 +33,8 @@ function hasLiveGrill(slug: string, n: number): boolean {
  * of the advisor field (a model, „ohne“, or the first choice – see `grillRequest`). `pick`: the model and level
  * chosen for this one start – without it the machine's setting applies.
  */
-export async function startGrill(server: string, n: number, mode: GrillMode, advisor: string, pick?: StartOverride): Promise<boolean> {
-  const slug = state.slug;
-  const key = derive().issues.get(n)?.jira ?? null;
+export async function startGrill(slug: string, server: string, n: number, mode: GrillMode, advisor: string, pick?: StartOverride): Promise<boolean> {
+  const key = state.boards.get(slug)?.issues.find((i) => i.number === n)?.jira ?? null;
   const id = ticketKey(slug, n);
   if (starting.has(id)) return false;
   if (hasLiveGrill(slug, n)) {

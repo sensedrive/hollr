@@ -20,15 +20,17 @@ export const state = {
   servers: [] as Server[],
   /** server id → its lul-workr projects (gate `projects`) */
   machineProjects: new Map<string, Project[]>(),
-  /** projects of the plugin's own machine (/api/projects), the first source for the select */
+  /** projects of the plugin's own machine (/api/projects), the first source of the project list */
   localProjects: [] as Project[],
-  slug: "",
+  /** the project chips: selected slugs, empty = all projects (`visibleProjects`) */
+  filter: [] as string[],
   view: "plan" as View,
-  board: null as BoardData | null,
+  /** slug → its GitHub board */
+  boards: new Map<string, BoardData>(),
   statuses: new Map<string, Status>(),
   statusErrors: new Map<string, string>(),
-  /** server id → queue file of the selected repo on that machine */
-  queues: new Map<string, QueueState>(),
+  /** slug → server id → the project's queue file on that machine */
+  queues: new Map<string, Map<string, QueueState>>(),
   query: "",
   selection: null as LogSelection | null,
   /** grill shown on the right of „Läufe“ instead of a log (machine + grill id); exclusive with `selection` */
@@ -39,20 +41,21 @@ export const state = {
   machineModels: new Map<string, MachineModels | null>(),
   /** machines whose hollr has no `settings` gate: their forms, and what „Lauf einstellen“ stores, are as before it */
   noSettingsGate: new Set<string>(),
-  /** server id → the model and level picked in „Lauf einstellen“ for the session of that machine's next start of
-   *  `slug` from this board – one start, never stored */
-  runSessionPicks: new Map<string, StartOverride & { slug: string }>(),
-  /** JIRA tickets of the selected project with their GitHub family and drift */
-  jira: null as JiraBoardData | null,
+  /** `pickKey(server, slug)` → the model and level picked in „Lauf einstellen“ for the session of that machine's next
+   *  start of the project from this board – one start, never stored */
+  runSessionPicks: new Map<string, StartOverride>(),
+  /** slug → its JIRA tickets with their GitHub family and drift */
+  jiras: new Map<string, JiraBoardData>(),
   /** no JIRA access stored on this machine (409 jira-missing) */
   jiraMissing: false,
-  /** the last JIRA board load failed (no project key, JIRA down …) */
-  jiraError: null as string | null,
+  /** slug → why its last JIRA board load failed (no project key, JIRA down …) */
+  jiraErrors: new Map<string, string>(),
   /** this machine's project list was answered in this page's life (the cached one may be stale) */
   localFresh: false,
-  /** what this page read from the network (cached copies may be stale): the slug whose board answered, the
-   *  machines whose project list, whose queue file of the selected repo and whose run status answered */
-  fresh: { board: "", projects: new Set<string>(), queues: new Set<string>(), statuses: new Set<string>() },
+  /** what this page read from the network (cached copies may be stale): the slugs whose board answered, the
+   *  machines whose project list answered, `pickKey(server, slug)` of every queue file that answered, the machines
+   *  whose run status answered */
+  fresh: { boards: new Set<string>(), projects: new Set<string>(), queues: new Set<string>(), statuses: new Set<string>() },
 };
 
 /** All known projects by slug: the own machine's first, then what other machines add. */
@@ -63,17 +66,37 @@ export function projects(): Project[] {
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name, "de"));
 }
 
-export const currentProject = () => projects().find((p) => p.slug === state.slug);
+/** The projects the chips select, in `projects()` order: all when none is selected or none of the selected exists. */
+export function visibleProjects(): Project[] {
+  const all = projects();
+  const picked = all.filter((p) => state.filter.includes(p.slug));
+  return picked.length ? picked : all;
+}
+
+/** The project the single-project views (Laufplan, Tickets, details) show until they show every visible one. */
+export const viewSlug = (): string => visibleProjects()[0]?.slug ?? "";
 
 /** The project as checked out on a given machine (root, agents and support differ per machine). */
-export const projectOn = (server: string, slug = state.slug) =>
+export const projectOn = (server: string, slug: string) =>
   state.machineProjects.get(server)?.find((p) => p.slug === slug && !p.error);
 
-/** Machines that have the selected repo checked out = the Sandcastle lanes; own machine first. */
-export function laneServers(): Server[] {
+/** Machines that have the repo checked out = its Sandcastle lanes; own machine first. */
+export function laneServers(slug: string): Server[] {
   return state.servers
-    .filter((s) => projectOn(s.id))
+    .filter((s) => projectOn(s.id, slug))
     .sort((a, b) => Number(b.self) - Number(a.self) || a.label.localeCompare(b.label, "de"));
+}
+
+/** Key of what is per machine and project (`runSessionPicks`, `fresh.queues`). */
+export const pickKey = (server: string, slug: string) => `${server}\u0001${slug}`;
+
+/** The project's queue file on a machine as last known. */
+export const queueOf = (slug: string, server: string): QueueState | undefined => state.queues.get(slug)?.get(server);
+
+export function setQueue(slug: string, server: string, q: QueueState): void {
+  const m = state.queues.get(slug);
+  if (m) m.set(server, q);
+  else state.queues.set(slug, new Map([[server, q]]));
 }
 
 export const serverLabel = (id: string) => state.servers.find((s) => s.id === id)?.label ?? id;
@@ -95,21 +118,23 @@ export async function reloadMachineModels(server: string): Promise<void> {
 export const hooks = {
   /** re-renders what is visible, incrementally */
   render: () => {},
-  reloadBoard: async (): Promise<void> => {},
+  /** one project's GitHub board anew */
+  reloadBoard: async (_slug: string): Promise<void> => {},
   reloadStatus: async (): Promise<void> => {},
-  reloadQueues: async (): Promise<void> => {},
+  /** the queue files of one project on every machine */
+  reloadQueues: async (_slug: string): Promise<void> => {},
   /** one machine's project list anew (its lul-workr ranges after an update); `rescan`: the machine scans its folders
    *  again (a clone or pull just finished) */
   reloadProjects: async (_server: string, _rescan?: boolean): Promise<void> => {},
   /** the reload button: every source now */
   refresh: () => {},
   show: (_view: View) => {},
-  reloadJira: async (): Promise<void> => {},
+  reloadJira: async (_slug: string): Promise<void> => {},
   /** Tickets view + the ticket's details */
-  openTicket: (_key: string) => {},
+  openTicket: (_slug: string, _key: string) => {},
 };
 
-// ---- settings (project, view, filter, column, start form) – on the plugin server, because the page origin
+// ---- settings (project chips, view, filter, column, start form) – on the plugin server, because the page origin
 // changes with every Hollr tunnel and localStorage would start empty each time
 
 let prefs: Record<string, unknown> = {};
@@ -149,8 +174,8 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) flushPrefs();
 });
 
-// v4: queue files carry run tracks – an older copy would show every machine as „hollr veraltet“ until it answers
-const PREFIX = "sc.v4.";
+// v5: every project at once – the copies stay per slug, the single project's keys are gone
+const PREFIX = "sc.v5.";
 
 export function cacheGet<T>(key: string): T | null {
   try {

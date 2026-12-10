@@ -4,7 +4,7 @@
  * of a ticket's GitHub family and the drift texts. No DOM, no state – tested in tickets.test.ts.
  */
 import { textMatcher, type Token, valueMatcher } from "./filter";
-import type { DriftItem, DriftKind, FamilyMember, GuardApplied, GuardStatus, JiraStatus, JiraTicket, PullRequest, PullState } from "./types";
+import type { DriftItem, DriftKind, FamilyMember, GuardApplied, GuardStatus, JiraStatus, JiraTicket, Project, PullRequest, PullState } from "./types";
 
 // ---- columns
 
@@ -37,9 +37,56 @@ export function statusColumn(t: Pick<JiraTicket, "status" | "family">, selected:
   return statusKey(t.status);
 }
 
-/** The status a drop on a column asks for; null = no status change (lanes, or the ticket is there already). */
-export function dropStatus(key: string, t: Pick<JiraTicket, "status">, selected: string | null): string | null {
+/** The status a drop on a workflow column asks for; null = no status change (lanes, or the ticket is there already). */
+export function workflowDropStatus(key: string, t: Pick<JiraTicket, "status">, selected: string | null): string | null {
   const to = key === "grill" ? selected : key.startsWith("s:") ? key.slice(2) : null;
+  return to && to !== t.status ? to : null;
+}
+
+// ---- unified columns: the same six for every project (each maps them to its own statuses)
+
+export type UnifiedColumn = "backlog" | "grill" | "selected" | "progress" | "testing" | "done";
+
+export const UNIFIED: readonly UnifiedColumn[] = ["backlog", "grill", "selected", "progress", "testing", "done"];
+
+export const UNIFIED_NAMES: Readonly<Record<UnifiedColumn, string>> = {
+  backlog: "Backlog",
+  grill: "Zu grillen",
+  selected: "Ausgewählt",
+  progress: "In Arbeit",
+  testing: "Testing",
+  done: "Fertig",
+};
+
+type ProjectStates = Project["jira"]["states"];
+
+/** A ticket's unified column by its project's states: Selected without a story on GitHub is still „Zu grillen“. */
+export function unifiedColumn(t: Pick<JiraTicket, "status" | "category" | "family">, states: ProjectStates): UnifiedColumn {
+  if (t.category === "done") return "done";
+  if (states.testing && t.status === states.testing) return "testing";
+  if (states.inProgress && t.status === states.inProgress) return "progress";
+  if (states.selected && t.status === states.selected) return t.family.story ? "selected" : "grill";
+  if (t.category === "indeterminate") return "progress";
+  return "backlog";
+}
+
+/**
+ * The project's status a drop on a unified column asks for (Backlog: its first „new“ status that is not Selected);
+ * null when the project has none for it or the ticket is in that column already.
+ */
+export function dropStatus(column: UnifiedColumn, t: Pick<JiraTicket, "status" | "category" | "family">, project: { states: ProjectStates; statuses: readonly JiraStatus[] }): string | null {
+  const s = project.states;
+  if (unifiedColumn(t, s) === column) return null;
+  const to =
+    column === "backlog"
+      ? (project.statuses.find((x) => x.category === "new" && x.name !== s.selected)?.name ?? null)
+      : column === "grill" || column === "selected"
+        ? s.selected
+        : column === "progress"
+          ? s.inProgress
+          : column === "testing"
+            ? s.testing
+            : s.done;
   return to && to !== t.status ? to : null;
 }
 
