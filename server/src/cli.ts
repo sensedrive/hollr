@@ -152,7 +152,7 @@ import { type ProcsRequest, procs } from "./procs";
 import { type JobsRequest, serverJobs } from "./serverjobs";
 import { type WorktreesRequest, worktrees } from "./worktrees";
 
-export const VERSION = "0.71.0";
+export const VERSION = "0.72.0";
 
 const PANE_RE = /^[\w-]+:[\w-]+$/;
 

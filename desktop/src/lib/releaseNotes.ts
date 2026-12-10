@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 135,
+    version: "0.72.0",
+    date: "10.12.2026",
+    items: [
+      { icon: "🏰", text: "Sandcastle-Board für alle Projekte: Statt des Projekt-Umschalters filtern Chips („Alle“ oder einzelne Projekte). Der Laufplan zeigt je Rechner die Spuren aller Projekte und eine Spalte „Frei“, auf der eine Story sofort in der nächsten freien Spur ihres Projekts startet; „Bereit“, Tickets (sechs gemeinsame Spalten) und Läufe zeigen alle Projekte mit Projekt-Etikett. Ein Lauf, den ein Neustart abgeschnitten hat, steht als „Unterbrochen“ mit „▷ Fortsetzen“ da. Braucht Hollr 0.72.0 auf den Rechnern." },
+    ],
+  },
+  {
     build: 134,
     version: "0.71.0",
     date: "09.12.2026",
