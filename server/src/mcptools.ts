@@ -20,6 +20,7 @@ import { SETUP_FILES } from "./sandcastlesetup";
 import { DISMISS_KINDS, JOB_KINDS, RETRY_KINDS, type ServerJob } from "./serverjobs";
 import { MODEL_ROLES, type ModelRole } from "./settings";
 import { SHARED_KEYS } from "./shared";
+import { STEP_IDS } from "./trackclean";
 import type { UsageLimit } from "./spaces";
 import type { AskQuestion, TimelineItem, ToolCall } from "./timeline";
 import { TOOL_NAMES } from "./tools";
@@ -1598,6 +1599,32 @@ export const TOOLS: ToolDef[] = [
     run: (a, ctx) => ctx.gate("sandcastle", { op: "track-stop", ...a }),
   }),
   tool({
+    name: "sandcastle_cleanup_check",
+    group: "sandcastle",
+    title: "Check Sandcastle track cleanup",
+    description:
+      "What an ended track run left behind (track id from sandcastle_status `tracks`): only the steps with something to do – session, stack (workr test server), pr, worktree (folder and branch), story (back to „Bereit“) – each with what it would lose (`loss`). Refused while the run is still going. Show the losses to the user before sandcastle_cleanup.",
+    input: z.object({ slug, track: z.string().min(1).max(200) }),
+    readOnly: true,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "track-cleanup-check", ...a }),
+  }),
+  tool({
+    name: "sandcastle_cleanup",
+    group: "sandcastle",
+    title: "Clean up Sandcastle track",
+    description:
+      "Queues removing what an ended track run left behind as a background job and returns at once; sandcastle_status shows its progress as the track's `cleanup`. `steps` from sandcastle_cleanup_check; a step with a `loss` goes only when it is also in `force` – set that only after showing the user the loss. A failed job: retry_job / dismiss_job with kind trackclean and id `<slug>#<track>`. The issues' queue labels on GitHub stay as they are.",
+    input: z.object({
+      slug,
+      track: z.string().min(1).max(200),
+      steps: z.array(z.enum(STEP_IDS)).min(1).max(STEP_IDS.length),
+      force: z.array(z.enum(STEP_IDS)).max(STEP_IDS.length).default([]),
+    }),
+    readOnly: false,
+    destructive: true,
+    run: (a, ctx) => ctx.gate("sandcastle", { op: "track-cleanup", ...a }),
+  }),
+  tool({
     name: "sandcastle_stop",
     group: "sandcastle",
     title: "Stop Sandcastle run",
@@ -2071,6 +2098,8 @@ export const GATE_SURFACE: Record<GateCommand, GateCover> = {
       "sandcastle_start",
       "sandcastle_advance",
       "sandcastle_stop_track",
+      "sandcastle_cleanup_check",
+      "sandcastle_cleanup",
       "sandcastle_stop",
       "sandcastle_release",
       "grill_status",
@@ -2221,6 +2250,10 @@ export const GATE_SURFACE: Record<GateCommand, GateCover> = {
       refresh: "the detached scan's own entry",
       work: "the job worker's own entry",
     },
+  },
+  trackclean: {
+    tools: ["sandcastle_cleanup", "retry_job", "dismiss_job"],
+    appOnlyOps: { work: "the job worker's own entry" },
   },
   jobs: { tools: ["list_jobs", "read_job", "retry_job", "dismiss_job", "hollr_status"] },
   live: { appOnly: "the voice conversation's stream for a pane" },

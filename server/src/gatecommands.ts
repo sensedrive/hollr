@@ -52,6 +52,7 @@ export const GATE_COMMANDS = [
   "caches",
   "procs",
   "gitclean",
+  "trackclean",
   "jobs",
   "live",
   "prompt",

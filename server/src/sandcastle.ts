@@ -36,7 +36,7 @@ import {
 import { type Flow, flowLive, flowPr, readFlows } from "./flows";
 import { parseEntry } from "./sessionlog";
 import { closePane } from "./close";
-import { type Agent, execHerdr, Herdr, newChat, promptWhenReady } from "./herdr";
+import { type Agent, type Exec, execHerdr, Herdr, newChat, promptWhenReady } from "./herdr";
 import {
   checkModelChoice,
   fallbackOverlay,
@@ -51,8 +51,9 @@ import { which } from "./tools";
 import { satisfies } from "./semver";
 import { loadSettings, type ModelRole } from "./settings";
 import { labelOrigin, loadSpaceState, recordTidy, type SpaceOrigin } from "./spaceorigins";
-import { groupOf, herdrSpaces, manageSpace, usageLimits } from "./spaces";
+import { groupOf, herdrSpaces, manageSpace, type SpaceRequest, usageLimits } from "./spaces";
 import { planTidy, type PrState, prKey, runStartLabel, type TidyPlan } from "./spacetidy";
+import type { TrackCleanup } from "./trackclean";
 import {
   autopilotTracks,
   haltReason,
@@ -275,10 +276,13 @@ export interface SandcastleRequest {
   config?: Record<string, unknown> | null;
   /** queue-set: the board's run tracks (replace the stored list) */
   tracks?: unknown;
-  /** advance / track-stop: the track's id */
+  /** advance / track-stop / track-cleanup*: the track's id */
   track?: unknown;
-  /** advance: start even though the last run left the active segment undone */
+  /** advance: start even though the last run left the active segment undone; track-cleanup: the steps whose
+   *  loss was confirmed („Trotzdem verwerfen“) */
   force?: unknown;
+  /** track-cleanup: the chosen steps */
+  steps?: unknown;
   /** grill-start; `advisor` absent: this machine's (settings.ts), null: none */
   n?: unknown;
   key?: unknown;
@@ -346,6 +350,15 @@ export interface Deps {
   labels?: Map<string, string[]>;
   /** this machine's `lul-workr --version` (default: measured, cached); null = not installed */
   lulWorkr?: string | null;
+  /** herdr's CLI for `track-cleanup` (spaces, panes, closing them; default: herdr) */
+  herdr?: Exec;
+  /** git, gh and the workr teardown of `track-cleanup` (default: run) */
+  runCmd?: typeof run;
+  /** closes a space with its worktree for `track-cleanup` (default: spaces.ts manageSpace) */
+  closeSpace?: (req: SpaceRequest) => Promise<unknown>;
+  /** the tracks' cleanup jobs by `<slug>#<track>` (trackclean.ts, wired by the gate): `status` shows them on their
+   *  tracks, `log` reads their logs; absent: none */
+  cleanups?: () => Map<string, TrackCleanup>;
 }
 
 // ── small helpers ──────────────────────────────────────────────────────────────────────────────────
@@ -1498,7 +1511,7 @@ function worktreesOf(gitCommonDir: string): string[] {
 
 // ── PR lookup (cached, refreshed in the background) ────────────────────────────────────────────────
 
-function cachedPr(
+export function cachedPr(
   slug: string | null,
   cwd: string,
   branch: string,
@@ -1604,7 +1617,7 @@ export interface TrackLock extends RunRecord {
 const tracksDir = () => join(stateDir(), "tracks");
 const trackLockFile = (slug: string, id: string) => join(tracksDir(), trackLockName(slug, id));
 
-interface TrackRun {
+export interface TrackRun {
   lock: TrackLock;
   /** the run's flow, matched to its segment (laufplan.ts trackFlow) */
   flow: Flow | null;
@@ -1661,6 +1674,46 @@ function evaluateTrackLocks(
     out.push({ lock, flow, active: !lock.endedAt });
   }
   return out;
+}
+
+/** A track's last run (its end recorded once it shows), with the loop processes and herdr's agents it was judged by. */
+export async function lastTrackRun(
+  cache: ProjectCache,
+  project: Project,
+  id: string,
+  deps: Deps,
+  now: number,
+): Promise<{ last: TrackRun | undefined; agents: Agent[] | null; procs: LoopProc[] }> {
+  const [agents, procs] = await Promise.all([
+    deps.agents !== undefined ? deps.agents : herdrAgents(),
+    deps.procs ?? loopProcesses(),
+  ]);
+  const flowsOf = readFlows([project.gitCommonDir], flowsCacheFile(), now, ["batch"]);
+  const [last] = evaluateTrackLocks(cache, agents, flowsOf, procs, now, { slug: project.slug, id });
+  return { last, agents, procs };
+}
+
+/**
+ * A cleaned-up run's story goes back to „Bereit“: its issues leave the track's segments, the track forgets the run
+ * (halt, ran) and stops (auto off), the issues' test flags go, and the run's lock – only while it is still this
+ * run's, a newer start keeps its own.
+ */
+export function releaseTrackStory(
+  gitCommonDir: string,
+  slug: string,
+  track: string,
+  lockId: string,
+  order: number[],
+): void {
+  updateTrack(gitCommonDir, track, (t) => {
+    t.segments = t.segments.map((s) => s.filter((n) => !order.includes(n))).filter((s) => s.length);
+    t.halt = null;
+    t.ran = null;
+    t.auto = false;
+  });
+  writeQueue(gitCommonDir, { tickets: Object.fromEntries(order.map((n) => [String(n), null])) });
+  const file = trackLockFile(slug, track);
+  if (readJson<TrackLock>(file)?.id === lockId) rmSync(file, { force: true });
 }
 
 // ── status ─────────────────────────────────────────────────────────────────────────────────────────
@@ -2015,11 +2068,11 @@ function flowsOfKind(all: Map<string, Flow[]>, kind: "batch" | "skill"): Map<str
 /** All runs on this machine: loop processes, the lock's run, folders with logs from the last 24 h, batch flows. */
 async function scan(
   deps: Deps,
-  opts: { agents: boolean; grillTtl?: number },
+  opts: { agents: boolean; grillTtl?: number; cleanups?: Map<string, TrackCleanup> },
 ): Promise<{
   runs: Run[];
   lock: RunRecord | null;
-  /** the track locks running or ended within a day */
+  /** the track locks running or ended within a day, and older ended ones something is left of (`leftOver`) */
   tracks: { slug: string; id: string; lock: TrackLock }[];
   grills: Grill[];
   /** git common dir → its batch flows, and the projects by common dir (the tidy pass) */
@@ -2045,7 +2098,8 @@ async function scan(
     ? evaluateLock(cache, agents, flowsOf, procs, now)
     : { lock: readLock(), active: !readLock()?.endedAt };
   const lockActive = !!lock && active;
-  const trackRuns = evaluateTrackLocks(cache, agents, flowsOf, procs, now).filter(
+  const allTrackRuns = evaluateTrackLocks(cache, agents, flowsOf, procs, now);
+  const trackRuns = allTrackRuns.filter(
     (t) => t.active || Date.parse(t.lock.endedAt ?? "") >= now - DAY,
   );
   // the board's runs: the tracks' (with their flows), then the legacy machine lock
@@ -2144,7 +2198,21 @@ async function scan(
         ...(opts.grillTtl ? { doneTtl: opts.grillTtl } : {}),
       })
     : [];
-  const tracks = trackRuns.map((t) => ({ slug: t.lock.slug, id: t.lock.track, lock: t.lock }));
+  // an older ended run stays listed while something of it is left – its story still on the track or the track halted
+  // on it (the board offers „Aufräumen“ there), or its cleanup job
+  const queues = new Map<string, QueueState>();
+  const leftOver = (l: TrackLock) => {
+    if (opts.cleanups?.has(`${l.slug}#${l.track}`)) return true;
+    const p = cache.projects.find((x) => x.slug === l.slug);
+    if (!p) return false;
+    const q = queues.get(p.gitCommonDir) ?? readQueue(p.gitCommonDir);
+    queues.set(p.gitCommonDir, q);
+    const t = q.tracks.find((x) => x.id === l.track);
+    return !!t && (!!t.halt || t.segments.some((s) => s.some((n) => l.order.includes(n))));
+  };
+  const tracks = allTrackRuns
+    .filter((t) => trackRuns.includes(t) || leftOver(t.lock))
+    .map((t) => ({ slug: t.lock.slug, id: t.lock.track, lock: t.lock }));
   return { runs, lock: lockActive ? lock : null, tracks, grills, batchFlows: flowsOf, byCommon };
 }
 
@@ -2633,7 +2701,7 @@ export interface AdvanceResult {
   reason?: string;
 }
 
-const trackIdOf = (v: unknown): string => {
+export const trackIdOf = (v: unknown): string => {
   if (typeof v !== "string" || !v) throw new Error("track fehlt.");
   return v;
 };
@@ -2672,16 +2740,8 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
     return { started: false, reason: "busy" };
   }
   try {
-    const [agents, procs] = await Promise.all([
-      deps.agents !== undefined ? deps.agents : herdrAgents(),
-      deps.procs ?? loopProcesses(),
-    ]);
     const now = Date.now();
-    const flowsOf = readFlows([gitCommonDir], flowsCacheFile(), now, ["batch"]);
-    const [last] = evaluateTrackLocks(cache, agents, flowsOf, procs, now, {
-      slug: project.slug,
-      id,
-    });
+    const { last, agents } = await lastTrackRun(cache, project, id, deps, now);
     if (last?.active) return { started: false, reason: "busy" };
     const queue = readQueue(gitCommonDir);
     const track = queue.tracks.find((t) => t.id === id);
@@ -3220,18 +3280,22 @@ export async function sandcastle(req: SandcastleRequest, deps: Deps = {}): Promi
     case "projects":
       return { projects: (await projectCache(deps, req.refresh === true)).projects };
     case "status": {
-      const { runs, lock, tracks, grills } = await scan(deps, { agents: true });
+      const cleanups = deps.cleanups?.() ?? new Map<string, TrackCleanup>();
+      const { runs, lock, tracks, grills } = await scan(deps, { agents: true, cleanups });
       return {
         machine: { host: hostname(), lulWorkr: installedOf(deps) },
         runs,
         lock,
-        tracks,
+        // `cleanup` on every track, null without a job: the board tells a hollr with „Aufräumen“ by the key
+        tracks: tracks.map((t) => ({ ...t, cleanup: cleanups.get(`${t.slug}#${t.id}`) ?? null })),
         grills,
       };
     }
     case "log": {
       const path = String(req.path ?? "");
       // only logs the status lists: the gate must not become a reader for arbitrary files
+      if ([...(deps.cleanups?.().values() ?? [])].some((c) => c.log === path))
+        return readLogText(path, req.offset, req.max);
       const { runs } = await scan({ ...deps, prLookup: false }, { agents: false });
       const known = runs.some(
         (r) =>

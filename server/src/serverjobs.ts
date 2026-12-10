@@ -1,8 +1,9 @@
 /**
  * `hollr gate jobs`: this machine's background jobs in one list (AGENTS.md: slow work runs as a job on the server) –
- * the cleanup queues (worktrees, build folders, Docker, caches, git, processes), the Sandcastle setup and upkeep
- * steps and the tool updates. Nothing is stored here: every job is read from its own store as the apps see it, a
- * job's whole output comes from that store, and `retry` / `dismiss` are the store's own gate ops.
+ * the cleanup queues (worktrees, build folders, Docker, caches, git, processes, ended Sandcastle runs), the
+ * Sandcastle setup and upkeep steps and the tool updates. Nothing is stored here: every job is read from its own
+ * store as the apps see it, a job's whole output comes from that store, and `retry` / `dismiss` are the store's own
+ * gate ops.
  */
 import { hostname } from "node:os";
 import {
@@ -26,8 +27,9 @@ import {
 } from "./docker";
 import { type GitCleanRequest, liveJobs as gitJobs, parseKey as gitRef, gitclean } from "./gitclean";
 import { type ProcsRequest, liveJobs as procJobs, procs } from "./procs";
-import { projectCache, spawnDetached } from "./sandcastle";
+import { projectCache, type SandcastleRequest, spawnDetached } from "./sandcastle";
 import { jobBase, jobState, type SetupJob, validSlug } from "./sandcastlesetup";
+import { jobRef as trackRef, liveJobs as trackJobs, trackClean } from "./trackclean";
 import { tail as logTail, TOOL_NAMES, toolJob } from "./tools";
 import { type WorktreesRequest, liveJobs as worktreeJobs, worktrees } from "./worktrees";
 
@@ -37,6 +39,7 @@ export const JOB_KINDS = [
   "docker",
   "caches",
   "gitclean",
+  "trackclean",
   "procs",
   "setup",
   "upkeep",
@@ -44,7 +47,14 @@ export const JOB_KINDS = [
 ] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 /** the kinds whose gate has a `retry`: the failed job again, with what was confirmed for it */
-export const RETRY_KINDS = ["worktrees", "artifacts", "docker", "caches", "gitclean"] as const;
+export const RETRY_KINDS = [
+  "worktrees",
+  "artifacts",
+  "docker",
+  "caches",
+  "gitclean",
+  "trackclean",
+] as const;
 /** the kinds whose failed job can be dropped from its entry */
 export const DISMISS_KINDS = [...RETRY_KINDS, "procs"] as const;
 type StoreKind = (typeof DISMISS_KINDS)[number];
@@ -125,6 +135,7 @@ const QUEUES = {
   docker: { live: dockerJobs, ref: dockerRef },
   caches: { live: cacheJobs, ref: cacheRef },
   gitclean: { live: gitJobs, ref: gitRef },
+  trackclean: { live: trackJobs, ref: trackRef },
 };
 
 /** The jobs of one store, as its own view shows them (a job whose worker died has failed). */
@@ -267,6 +278,8 @@ function storeGate(
       return gitclean(req as GitCleanRequest, deps);
     case "procs":
       return procs(req as ProcsRequest, deps);
+    case "trackclean":
+      return trackClean(req as SandcastleRequest, deps);
   }
 }
 

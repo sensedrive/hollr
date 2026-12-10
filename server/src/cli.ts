@@ -157,6 +157,7 @@ import { type DockerRequest, dockerGate } from "./docker";
 import { type GitCleanRequest, gitclean } from "./gitclean";
 import { type ProcsRequest, procs } from "./procs";
 import { type JobsRequest, serverJobs } from "./serverjobs";
+import { TRACK_CLEAN_OPS, trackClean, trackCleanups } from "./trackclean";
 import { type WorktreesRequest, worktrees } from "./worktrees";
 
 export const VERSION = "0.73.0";
@@ -808,7 +809,7 @@ async function gate(peer = false): Promise<number> {
       return 0;
     }
     case "sandcastle": {
-      // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queues|queue-set|queue-add|queue-remove|preview|start|advance|track-stop|release|stop|grill-start|ticket-create|setup-*|branch-checkout(s)|upkeep-*}
+      // Sandcastle runs on this machine for the board plugin: {"op": projects|status|log|queue|queues|queue-set|queue-add|queue-remove|preview|start|advance|track-stop|track-cleanup(-check|-retry|-dismiss)|release|stop|grill-start|ticket-create|setup-*|branch-checkout(s)|upkeep-*}
       try {
         const req = JSON.parse((await readStdinLine(256 * 1024)) || "{}") as SandcastleRequest;
         // op and slug only: setup-files-read answers and setup-files-write carries file contents (env secrets)
@@ -817,6 +818,9 @@ async function gate(peer = false): Promise<number> {
             "start",
             "advance",
             "track-stop",
+            "track-cleanup",
+            "track-cleanup-retry",
+            "track-cleanup-dismiss",
             "release",
             "stop",
             "queue-set",
@@ -839,14 +843,19 @@ async function gate(peer = false): Promise<number> {
             `sandcastle ${req.op}${req.slug ? ` ${req.slug}` : ""}${req.op === "grill-start" ? ` ${req.n !== undefined && req.n !== null ? `#${String(req.n)}` : String(req.key ?? "")}` : ""}${typeof req.track === "string" ? ` Spur ${req.track}` : ""}${req.op === "advance" && req.force === true ? " force" : ""}${req.op === "branch-checkout" && typeof req.branch === "string" ? ` ${req.branch}` : ""}`,
           );
         const op = req.op ?? "";
-        const handler = (SETUP_OPS as readonly string[]).includes(op)
-          ? sandcastleSetup
-          : (CHECKOUT_OPS as readonly string[]).includes(op)
-            ? sandcastleCheckout
-            : (UPKEEP_OPS as readonly string[]).includes(op)
-              ? sandcastleUpkeep
-              : sandcastle;
-        json(await handler(req, { cli: hollrCli() }));
+        const handler = (TRACK_CLEAN_OPS as readonly string[]).includes(op)
+          ? trackClean
+          : (SETUP_OPS as readonly string[]).includes(op)
+            ? sandcastleSetup
+            : (CHECKOUT_OPS as readonly string[]).includes(op)
+              ? sandcastleCheckout
+              : (UPKEEP_OPS as readonly string[]).includes(op)
+                ? sandcastleUpkeep
+                : sandcastle;
+        const cli = hollrCli();
+        // the tracks' cleanup jobs for `status` and `log` (trackclean.ts)
+        const deps = { cli, cleanups: () => trackCleanups({ cli }) };
+        json(await handler(req, deps));
       } catch (err) {
         json({ error: err instanceof Error ? err.message : String(err) });
       }
@@ -1154,6 +1163,17 @@ async function gate(peer = false): Promise<number> {
       const req = JSON.parse((await readStdinLine()) || "{}") as GitCleanRequest;
       try {
         json(await gitclean(req, { cli: hollrCli() }));
+      } catch (err) {
+        json({ error: err instanceof Error ? err.message : String(err) });
+      }
+      return 0;
+    }
+    case "trackclean": {
+      // the worker of the tracks' cleanup jobs (trackclean.ts) and the job list's retry / dismiss: {"op": work|retry|dismiss, "key": "<slug>#<track>"}
+      const req = JSON.parse((await readStdinLine()) || "{}") as SandcastleRequest;
+      try {
+        if (req.op !== "work") log("gate", `trackclean ${req.op} ${String(req.key ?? "")}`);
+        json(await trackClean(req, { cli: hollrCli() }));
       } catch (err) {
         json({ error: err instanceof Error ? err.message : String(err) });
       }

@@ -198,7 +198,9 @@ export class JobQueue {
           } catch (err) {
             const error = err instanceof Error ? err.message : String(err);
             log(this.kind, `fehlgeschlagen: ${job.label}: ${error.split("\n")[0]}`);
-            this.write({ ...running, phase: "failed", at: Date.now(), error });
+            // what the job wrote of itself while it ran (its current step) stays with the failure
+            const last = this.get(job.key) ?? running;
+            this.write({ ...last, phase: "failed", at: Date.now(), error });
           }
         }
       } finally {
