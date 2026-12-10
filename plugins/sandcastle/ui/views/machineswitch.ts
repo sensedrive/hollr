@@ -13,6 +13,7 @@ import { checkSummary, copyRows, nextStep, SETUP_STEPS, type SetupStep, type Swi
 import { planMove } from "../plan";
 import { errorText, hooks, projectOn, serverLabel, setQueue, state } from "../state";
 import type { CheckItem, SetupCheck, SetupFileInfo, SetupFilePath, SetupJob } from "../types";
+import { projectTag } from "./sidebar";
 
 type Mode = "pick" | "setup" | "done";
 /** what a view puts into the dialog body; null = nothing */
@@ -550,7 +551,8 @@ export function machineSwitchModal(slug: string, source: string, opts: { stories
         h(
           "div",
           { class: "ms-head" },
-          h("div", { class: "ms-head-text" }, h("h2", { id: "ms-heading" }, title), sub),
+          // the setup's title names the project already
+          h("div", { class: "ms-head-text" }, h("h2", { id: "ms-heading" }, title, mode === "setup" ? null : projectTag(slug)), sub),
           h("button", { class: "btn ghost", type: "button", "aria-label": "Schließen", onclick: close }, "✕"),
         ),
         h("div", { class: "ms-body" }, ...(mode === "pick" ? pickView() : mode === "setup" ? setupView() : doneView())),

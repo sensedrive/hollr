@@ -295,7 +295,7 @@ function render(n: number): void {
   fill(
     el,
     sheetHandle(),
-    headRow(`#${n}`, h("span", { class: "det-state" }), url ? { text: "GitHub", url } : null),
+    headRow(`#${n}`, h("span", { class: "det-tags" }, projectTag(issueSlug), h("span", { class: "det-state" })), url ? { text: "GitHub", url } : null),
     h(
       "div",
       { class: "det-body" },
