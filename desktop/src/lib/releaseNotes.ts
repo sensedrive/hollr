@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 140,
+    version: "0.75.0",
+    date: "10.12.2026",
+    items: [
+      { icon: "🗂️", text: "Sandcastle-Laufplan ohne leere Spalten, in zwei Ansichten mit Umschalter: „Karten“ zeigt je Rechner ein Band, nur so hoch wie nötig – laufende Spuren als breite Karten mit Fortschritt und den nächsten Stories, freie Spuren als kleine Chips. „Tabelle“ zeigt eine Zeile je Spur. Ziehen geht wie bisher auf eine freie Spur, einen Rechner oder eine laufende Spur." },
+    ],
+  },
+  {
     build: 139,
     version: "0.74.3",
     date: "10.12.2026",
