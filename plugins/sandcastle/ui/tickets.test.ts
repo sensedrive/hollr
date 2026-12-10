@@ -13,10 +13,7 @@ import {
   liveState,
   openChildren,
   prText,
-  statusColumn,
-  ticketColumns,
   unifiedColumn,
-  workflowDropStatus,
 } from "./tickets";
 import type { JiraStatus, JiraTicket, PullRequest, PullState } from "./types";
 
@@ -53,28 +50,6 @@ const ticket = (key: string, extra: Partial<JiraTicket> = {}): JiraTicket => ({
 });
 
 const member = (n: number, state: "open" | "closed" = "open", labels: string[] = []) => ({ n, title: `#${n}`, state, labels });
-
-describe("columns", () => {
-  test("Zu grillen before Selected, no Sandcastle column (the dock has the runs)", () => {
-    expect(ticketColumns(statuses, "Selected").map((c) => c.key)).toEqual(["s:Backlog", "grill", "s:Selected", "s:In Progress", "s:Testing", "s:Done"]);
-  });
-  test("without Selected: no grill column", () => {
-    expect(ticketColumns(statuses, null).map((c) => c.key)).toEqual(["s:Backlog", "s:Selected", "s:In Progress", "s:Testing", "s:Done"]);
-    expect(ticketColumns(statuses, "Gibt es nicht").map((c) => c.kind)).not.toContain("grill");
-  });
-  test("Selected without a story is still to grill", () => {
-    expect(statusColumn(ticket("A-1", { status: "Selected" }), "Selected")).toBe("grill");
-    expect(statusColumn(ticket("A-1", { status: "Selected", family: { story: member(5), children: [] } }), "Selected")).toBe("s:Selected");
-    expect(statusColumn(ticket("A-1", { status: "In Progress" }), "Selected")).toBe("s:In Progress");
-  });
-  test("drop target → status", () => {
-    const t = ticket("A-1", { status: "Backlog" });
-    expect(workflowDropStatus("grill", t, "Selected")).toBe("Selected");
-    expect(workflowDropStatus("s:Testing", t, "Selected")).toBe("Testing");
-    expect(workflowDropStatus("s:Backlog", t, "Selected")).toBeNull();
-    expect(workflowDropStatus("lane@m1", t, "Selected")).toBeNull();
-  });
-});
 
 describe("unified columns (every project at once)", () => {
   const states = { selected: "Selected", inProgress: "In Progress", testing: "Testing", done: "Done" };

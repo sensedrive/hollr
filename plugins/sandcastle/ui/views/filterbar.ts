@@ -6,12 +6,12 @@
  * last chip, Esc clears.
  */
 import { copyText, fill, h, icon, isNarrow } from "../dom";
-import { projectView } from "../derive";
 import { type SuggestSource, type Suggestion, suggest, type Token, tokenText, writeHash } from "../filter";
-import { jiraLink } from "../jira";
+import { type JiraLink, jiraLink } from "../jira";
 import { activeTokens as activeOf, canonical, combine, exprText, isOpen, parse, serializeTerms, type Term, tokensOf, typedWord, unfinished } from "../query";
 import { ICON } from "../icons";
-import { hooks, prefGet, prefSet, state, toast, viewSlug, visibleProjects } from "../state";
+import { hooks, prefGet, prefSet, state, toast, visibleProjects } from "../state";
+import type { Project } from "../types";
 import { statusText, ticketFacets, typeIcon } from "../tickets";
 
 let committed: Term[] = [];
@@ -587,23 +587,53 @@ savedBtn.addEventListener("click", () => {
   togglePop(savedPop, savedBtn);
 });
 
+/** The visible projects with a JIRA address, by their JIRA project key (the part of a ticket key before the dash). */
+function jiraProjects(): Map<string, Project["jira"]> {
+  const out = new Map<string, Project["jira"]>();
+  for (const p of visibleProjects()) if (p.jira.baseUrl && p.jira.projectKey) out.set(p.jira.projectKey, p.jira);
+  return out;
+}
+
+/**
+ * The visible tickets as JIRA links, one per JIRA site: a site with one project opens its board, several projects
+ * of one site share one search over all their keys.
+ */
+function jiraLinks(visibleKeys: (string | null)[]): JiraLink[] {
+  const byKey = jiraProjects();
+  const sites = new Map<string, { cfgs: Set<Project["jira"]>; keys: string[] }>();
+  for (const key of visibleKeys) {
+    const cfg = key ? byKey.get(key.split("-")[0] ?? "") : undefined;
+    if (!key || !cfg?.baseUrl) continue;
+    const site = sites.get(cfg.baseUrl) ?? { cfgs: new Set(), keys: [] };
+    site.cfgs.add(cfg);
+    site.keys.push(key);
+    sites.set(cfg.baseUrl, site);
+  }
+  return [...sites.values()].flatMap(({ cfgs, keys }) => {
+    const [first] = cfgs;
+    if (!first) return [];
+    const link = jiraLink(cfgs.size === 1 ? first : { ...first, projectKey: null, boardId: null }, keys);
+    return link ? [link] : [];
+  });
+}
+
 async function copyJira(visibleKeys: (string | null)[], visibleCount: number): Promise<void> {
-  const p = projectView(viewSlug()).project;
-  if (!p?.jira.baseUrl) return;
-  const link = jiraLink(p.jira, visibleKeys);
-  if (!link) {
+  const links = jiraLinks(visibleKeys);
+  if (!links.length) {
     toast("Keines der sichtbaren Tickets hat einen JIRA-Schlüssel.", "info");
     return;
   }
-  const missing = visibleCount - link.keys.length;
-  const extra = missing > 0 ? [`${missing} ohne JIRA-Schlüssel fehlen`] : [];
-  const msg = `Link kopiert – ${link.keys.length} ${link.keys.length === 1 ? "Ticket" : "Tickets"}${extra.length ? ` (${extra.join("; ")})` : ""}`;
-  if (await copyText(link.url)) {
+  const n = links.reduce((sum, l) => sum + l.keys.length, 0);
+  const missing = visibleCount - n;
+  const extra = [missing > 0 ? `${missing} ohne JIRA-Adresse fehlen` : "", links.length > 1 ? `${links.length} Links, einer je JIRA` : ""].filter(Boolean);
+  const msg = `Link kopiert – ${n} ${n === 1 ? "Ticket" : "Tickets"}${extra.length ? ` (${extra.join("; ")})` : ""}`;
+  const text = links.map((l) => l.url).join("\n");
+  if (await copyText(text)) {
     fallback.hidden = true;
     toast(msg, "info");
   } else {
     // no clipboard at all: show the link selected for manual copying
-    const field = h("input", { class: "grow mono", readonly: true, value: link.url });
+    const field = h("input", { class: "grow mono", readonly: true, value: links.map((l) => l.url).join(" ") });
     fill(fallback, field, h("button", { class: "btn", onclick: () => { fallback.hidden = true; } }, "Schließen"));
     fallback.hidden = false;
     field.select();
@@ -649,9 +679,9 @@ export function filterBar(getVisible: () => { keys: (string | null)[]; count: nu
   return {
     el,
     update() {
-      const p = projectView(viewSlug()).project;
-      jiraBtn.disabled = !p?.jira.baseUrl;
-      jiraBtn.title = p?.jira.baseUrl ? "JQL mit den JIRA-Schlüsseln aller sichtbaren Tickets kopieren" : "Für dieses Projekt ist keine JIRA-Adresse eingerichtet";
+      const any = jiraProjects().size > 0;
+      jiraBtn.disabled = !any;
+      jiraBtn.title = any ? "JQL mit den JIRA-Schlüsseln aller sichtbaren Tickets kopieren" : "Für die gezeigten Projekte ist keine JIRA-Adresse eingerichtet";
       renderQuick();
       countEl.textContent = count();
       // with chips the field is no longer empty: no hint
