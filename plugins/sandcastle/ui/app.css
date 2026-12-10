@@ -802,6 +802,21 @@ pre.rn-log { flex: 1; min-width: 0; margin: 0; padding: 8px 0; overflow: auto; f
   .tc-keytext { font-size: 12px; }
 }
 
+/* ---- Tickets of every project (Recto sandcastle-alle-tickets, sandcastle-alle-iphone „Tickets“): the project tag
+   after the key (before it on phones), a column the dragged card's project has no status for is no target, the
+   details head's tag, the repo after „Auf GitHub“, the machines without the project under the grill start */
+/* a long project name gives way to the key and the avatar */
+.tc-key > .tc-ptag { display: inline-block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.column.no-drop.drop-target { border-color: var(--border); box-shadow: none; }
+.column.no-drop.drop-target:not(:has(.drag-source)) > .list::before { border-color: var(--border); background: none; color: var(--dim); font-weight: 400; }
+.tboard > .stale { white-space: pre-line; }
+.grill-only { color: var(--dim); }
+.grill-missing { display: flex; align-items: center; gap: 6px; color: var(--dim); font-size: 11px; line-height: 1.4; }
+.grill-missing-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--dim); }
+@media (max-width: 699px) {
+  .tc-key > .tc-ptag { order: -1; }
+}
+
 /* ---- columns as flex children (kept last: these selectors are more specific than .column/.list above) */
 .columns > .column { flex: 1 1 0; min-width: 0; }
 .tcolumns > .column { flex: 1 0 220px; }
@@ -1513,6 +1528,10 @@ button.vm-pill-link:hover { text-decoration: underline; }
 .det-sec-head { display: flex; align-items: baseline; gap: 8px; padding: 0 2px 6px; }
 .det-sec-head > span:first-child { flex: none; margin-right: auto; white-space: nowrap; color: var(--muted); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
 .det-sec-head > .det-cap { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* every project (#14): the details head's project tag, the repo after „Auf GitHub“ */
+.det-tags { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.det-sec-head:has(> .det-repo) > span:first-child { margin-right: 0; }
+.det-repo { margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: 11px; }
 .det-item { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%;
   padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; }
 .det-item:hover { background: var(--card); }

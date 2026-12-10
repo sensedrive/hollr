@@ -29,6 +29,7 @@ import {
   memberRow,
   metaLine,
   prListEl,
+  projectTag,
   resetTextTab,
   sheetHandle,
   textTabs,
@@ -108,7 +109,8 @@ function render(key: string): void {
   fill(
     panel,
     sheetHandle(),
-    headRow(`${t ? `${typeIcon(t.type)} ` : ""}${key}`, t?.type ?? null, t?.url ? { text: "JIRA", url: t.url } : null),
+    // the project tag, then the issue type (Recto sandcastle-alle-tickets „Ticket-Details“)
+    headRow(`${t ? `${typeIcon(t.type)} ` : ""}${key}`, h("span", { class: "det-tags" }, projectTag(ticketSlug), t?.type ? h("span", { class: "det-cap" }, t.type) : null), t?.url ? { text: "JIRA", url: t.url } : null),
     h(
       "div",
       { class: "det-body" },
@@ -532,7 +534,7 @@ function githubPart(t: JiraTicket, d: ProjectView): HTMLElement {
   const stand = liveState(t);
   const note = [f.children.length ? line.text : f.story ? "" : "noch keine Story", stand?.label].filter(Boolean).join(" · ");
   const empty = !f.story && !f.children.length && !f.grill;
-  return detSection(
+  const sec = detSection(
     "Auf GitHub",
     note,
     empty ? h("p", { class: "det-cap det-pad" }, "Noch nichts auf GitHub – erst grillen.") : null,
@@ -553,6 +555,9 @@ function githubPart(t: JiraTicket, d: ProjectView): HTMLElement {
         )
       : null,
   );
+  // the repo after the caption: which of the projects' GitHub this is
+  sec.querySelector(".det-sec-head > span")?.after(h("span", { class: "det-repo" }, d.slug));
+  return sec;
 }
 
 // ---- „Auschecken“: an open PR's branch as a worktree space on a machine (Recto „Ticket-Details · Auschecken“)

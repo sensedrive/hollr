@@ -1,16 +1,10 @@
 /**
- * Pure logic of the „Tickets“ view (JIRA is the source of truth): columns from the JIRA workflow plus the derived
- * „Zu grillen“ (the Sandcastle runs live in the dock below the board), the quick filter over tickets, the build line
+ * Pure logic of the „Tickets“ view (JIRA is the source of truth): the six columns every project maps its JIRA
+ * statuses to, the quick filter over tickets, the build line
  * of a ticket's GitHub family and the drift texts. No DOM, no state – tested in tickets.test.ts.
  */
 import { textMatcher, type Token, valueMatcher } from "./filter";
 import type { DriftItem, DriftKind, FamilyMember, GuardApplied, GuardStatus, JiraStatus, JiraTicket, Project, PullRequest, PullState } from "./types";
-
-// ---- columns
-
-export type TicketColumn = { key: string; kind: "status"; name: string; status: JiraStatus } | { key: "grill"; kind: "grill"; name: string };
-
-export const statusKey = (name: string) => `s:${name}`;
 
 /** Kinds that only inform – nothing to apply (mirrors src/drift.ts INFO_KINDS). */
 export const INFO_KINDS: Readonly<Record<DriftKind, boolean>> = {
@@ -22,26 +16,6 @@ export const INFO_KINDS: Readonly<Record<DriftKind, boolean>> = {
 };
 
 export const actionable = (t: Pick<JiraTicket, "drift">) => t.drift.filter((d) => !INFO_KINDS[d.kind]);
-
-/** JIRA statuses in workflow order with „Zu grillen“ right before Selected (left out without a known Selected status). */
-export function ticketColumns(statuses: JiraStatus[], selected: string | null): TicketColumn[] {
-  const cols: TicketColumn[] = statuses.map((s) => ({ key: statusKey(s.name), kind: "status", name: s.name, status: s }));
-  const grill: TicketColumn = { key: "grill", kind: "grill", name: "Zu grillen" };
-  const at = selected ? statuses.findIndex((s) => s.name === selected) : -1;
-  return at >= 0 ? [...cols.slice(0, at), grill, ...cols.slice(at)] : cols;
-}
-
-/** The status column of a ticket: Selected without a story on GitHub is still „Zu grillen“. */
-export function statusColumn(t: Pick<JiraTicket, "status" | "family">, selected: string | null): string {
-  if (selected && t.status === selected && !t.family.story) return "grill";
-  return statusKey(t.status);
-}
-
-/** The status a drop on a workflow column asks for; null = no status change (lanes, or the ticket is there already). */
-export function workflowDropStatus(key: string, t: Pick<JiraTicket, "status">, selected: string | null): string | null {
-  const to = key === "grill" ? selected : key.startsWith("s:") ? key.slice(2) : null;
-  return to && to !== t.status ? to : null;
-}
 
 // ---- unified columns: the same six for every project (each maps them to its own statuses)
 

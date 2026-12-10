@@ -102,7 +102,8 @@ export function grillBlockSig(d: ProjectView, n: number, startable: boolean): st
   const tg = d.grills.get(n);
   // a live grill shows „seit 12 Min.“: once a minute is enough (the start form never ticks, a half-typed advisor stays)
   const tick = tg && isLiveGrill(tg.grill) ? Math.floor(Date.now() / 60_000) : 0;
-  return JSON.stringify([startable, tg, d.families.get(n), isStarting(d.slug, n), laneServers(d.slug).map((s) => [s.id, s.online]), advisorChoices(d), hasHost(), tick]);
+  const known = state.servers.filter((s) => state.machineProjects.has(s.id)).map((s) => s.id);
+  return JSON.stringify([startable, tg, d.families.get(n), isStarting(d.slug, n), laneServers(d.slug).map((s) => [s.id, s.online]), known, advisorChoices(d), hasHost(), tick]);
 }
 
 /**
@@ -162,11 +163,15 @@ function grillFacts(server: string, g: Grill, v: GrillView): HTMLElement[] {
   return out.filter((x): x is HTMLElement => !!x);
 }
 
-function machineChooser(list: Server[], chosen: string | null, onPick: (id: string) => void): HTMLElement {
+/**
+ * The machines to grill on: those with the project checked out; below them, quiet, every paired machine that lacks
+ * it („<Rechner>: <projekt> nicht ausgecheckt“, Recto sandcastle-alle-tickets „Ticket-Details“).
+ */
+function machineChooser(list: Server[], missing: Server[], project: string, chosen: string | null, onPick: (id: string) => void): HTMLElement {
   return h(
     "fieldset",
     { class: "grill-field" },
-    h("legend", { class: "det-cap" }, "Rechner"),
+    h("legend", { class: "det-cap" }, "Rechner", missing.length ? h("span", { class: "grill-only" }, ` · nur wo ${project} ausgecheckt ist`) : null),
     h(
       "div",
       { class: "grill-segments" },
@@ -176,6 +181,7 @@ function machineChooser(list: Server[], chosen: string | null, onPick: (id: stri
         return h("label", { class: "grill-segment" }, radio, h("span", {}, s.online ? s.label : `${s.label} · offline`));
       }),
     ),
+    ...missing.map((s) => h("span", { class: "grill-missing" }, h("span", { class: "grill-missing-dot", "aria-hidden": "true" }), `${s.label}: ${project} nicht ausgecheckt`)),
   );
 }
 
@@ -221,6 +227,9 @@ const GRILL_ROWS = [
 
 function startPart(d: ProjectView, n: number): HTMLElement[] {
   const list = laneServers(d.slug);
+  // paired machines whose project list is known and lacks this one (an unknown list says nothing)
+  const missing = state.servers.filter((s) => state.machineProjects.has(s.id) && !list.includes(s));
+  const project = d.project?.name ?? d.slug;
   form.server = defaultServer(list);
   const starting = isStarting(d.slug, n);
   const none = !form.server;
@@ -251,12 +260,12 @@ function startPart(d: ProjectView, n: number): HTMLElement[] {
   paintModels();
   return [
     list.length
-      ? machineChooser(list, form.server, (id) => {
+      ? machineChooser(list, missing, project, form.server, (id) => {
           form.server = id;
           askModels(id);
           paint();
         })
-      : h("p", { class: "grill-hint" }, "Kein gekoppelter Rechner hat dieses Projekt ausgecheckt."),
+      : h("p", { class: "grill-hint" }, `Kein gekoppelter Rechner hat ${project} ausgecheckt.`),
     models,
     h(
       "div",
