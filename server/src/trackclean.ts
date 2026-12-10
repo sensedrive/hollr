@@ -518,7 +518,8 @@ async function runJob(job: TrackCleanJob, q: JobQueue, fx: Effects): Promise<voi
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       out(`Fehler: ${msg}`);
-      throw new Error(msg);
+      // the lane shows the error as is: it names its step, as drawn („Testserver abbauen: …“)
+      throw new Error(`${s.title}: ${msg}`);
     }
   }
   out("── fertig");
