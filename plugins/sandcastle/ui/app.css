@@ -1411,9 +1411,13 @@ button.vm-pill-link:hover { text-decoration: underline; }
 .sc-tstory .sc-qrow { margin: 0; padding: 0; color: var(--fg); font-size: 13px; }
 .sc-tstory .sc-qrow-title { font-weight: 600; }
 .sc-topen { display: block; font-size: 11px; }
-.sc-tprog { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 11.5px; }
-.sc-tprog > .sc-bar { flex: 1; min-width: 60px; }
-.sc-tprog > .sc-dim { white-space: nowrap; }
+/* the table's story cell is narrow: the bar shrinks its segments rather than spilling under the count and the
+   agents, and the agents wrap below when there is no room beside it */
+.sc-tprog { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 11.5px; }
+.sc-tprog > .sc-bar { flex: 1 1 120px; min-width: 60px; overflow: hidden; gap: 2px; }
+.sc-tprog > .sc-bar .seg { flex: 1 1 0; min-width: 0; }
+.sc-tprog > .sc-dim { flex: none; white-space: nowrap; }
+.sc-tprog > .sc-role { flex: none; }
 .sc-tdrop { display: block; padding: 5px 10px; border-radius: 8px; border: 1px dashed color-mix(in srgb, var(--muted) 40%, var(--border)); color: var(--dim); font-size: 11.5px; }
 .sc-tact { text-align: right; }
 .sc-tact-in { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; }
