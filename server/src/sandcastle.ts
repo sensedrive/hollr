@@ -1517,6 +1517,8 @@ function evaluateLock(
   cache: ProjectCache,
   agents: Agent[] | null,
   flowsOf: Map<string, Flow[]>,
+  procs: LoopProc[],
+  now: number,
 ): { lock: RunRecord | null; progress: Progress | null; active: boolean } {
   const lock = readLock();
   if (!lock) return { lock: null, progress: null, active: false };
@@ -1530,21 +1532,42 @@ function evaluateLock(
     lock.cwd = cwd;
     changed = true;
   }
+  const session = agents?.find((a) => a.pane === lock.pane);
   const end =
     flow?.outcome === "ok" || progress?.runEnd?.result === "ok"
       ? "fertig"
       : flow?.outcome === "aborted" || progress?.runEnd
         ? "abgebrochen"
-        : agents && !agents.some((a) => a.pane === lock.pane)
+        : agents && !session
           ? "Sitzung geschlossen"
-          : null;
+          : agents && stalled(flow, session, procs, lock.cwd, now)
+            ? "unterbrochen"
+            : null;
   if (end) {
-    lock.endedAt = new Date().toISOString();
+    lock.endedAt = new Date(now).toISOString();
     lock.endReason = end;
     changed = true;
   }
   if (changed) writeJson(lockFile(), lock);
   return { lock, progress, active: !lock.endedAt };
+}
+
+/**
+ * A run that stopped without saying so – the machine restarted, its session was killed mid-turn: its flow is quiet
+ * (no live pass, no event for two hours), no loop process works in its folder, and its session sits idle (herdr
+ * brings sessions back after a restart, so „the session is gone“ never shows). Without a flow nothing tells.
+ */
+function stalled(
+  flow: Flow | null | undefined,
+  session: Agent | undefined,
+  procs: LoopProc[],
+  cwd: string | null,
+  now: number,
+): boolean {
+  if (!flow || flowLive(flow, now, hostname())) return false;
+  if (session?.status === "working" || session?.status === "blocked") return false;
+  const folder = flow.worktree ?? cwd;
+  return !procs.some((p) => p.cwd === folder);
 }
 
 /** The board's run's flow: the newest one of its project started at or after the lock. */
@@ -1574,12 +1597,15 @@ interface TrackRun {
 
 /**
  * The track locks (or the one of `only`) with their flows; records the cwd and the end once they show: flow ok →
- * „fertig“, failed or aborted → „abgebrochen“, session gone → „Sitzung geschlossen“.
+ * „fertig“, failed or aborted → „abgebrochen“, session gone → „Sitzung geschlossen“, stopped without a word →
+ * „unterbrochen“.
  */
 function evaluateTrackLocks(
   cache: ProjectCache,
   agents: Agent[] | null,
   flowsOf: Map<string, Flow[]>,
+  procs: LoopProc[],
+  now: number,
   only?: { slug: string; id: string },
 ): TrackRun[] {
   const names = only ? [trackLockName(only.slug, only.id)] : listDir(tracksDir());
@@ -1591,7 +1617,7 @@ function evaluateTrackLocks(
     if (!lock?.slug || typeof lock.track !== "string" || !Array.isArray(lock.order)) continue;
     const project = cache.projects.find((p) => p.slug === lock.slug);
     const flows = (project && flowsOf.get(project.gitCommonDir)) ?? [];
-    const session = agents?.find((a) => a.pane === lock.pane) ?? null;
+    const session = agents?.find((a) => a.pane === lock.pane);
     const flow = trackFlow(lock, flows, session?.cwd ?? null) ?? null;
     if (!lock.endedAt) {
       let changed = false;
@@ -1606,9 +1632,11 @@ function evaluateTrackLocks(
             ? "abgebrochen"
             : agents && !session
               ? "Sitzung geschlossen"
-              : null;
+              : agents && stalled(flow, session, procs, lock.cwd, now)
+                ? "unterbrochen"
+                : null;
       if (end) {
-        lock.endedAt = new Date().toISOString();
+        lock.endedAt = new Date(now).toISOString();
         lock.endReason = end;
         changed = true;
       }
@@ -1998,10 +2026,10 @@ async function scan(
   const flowsOf = flowsOfKind(allFlows, "batch");
   const host = hostname();
   const { lock, active } = opts.agents
-    ? evaluateLock(cache, agents, flowsOf)
+    ? evaluateLock(cache, agents, flowsOf, procs, now)
     : { lock: readLock(), active: !readLock()?.endedAt };
   const lockActive = !!lock && active;
-  const trackRuns = evaluateTrackLocks(cache, agents, flowsOf).filter(
+  const trackRuns = evaluateTrackLocks(cache, agents, flowsOf, procs, now).filter(
     (t) => t.active || Date.parse(t.lock.endedAt ?? "") >= now - DAY,
   );
   // the board's runs: the tracks' (with their flows), then the legacy machine lock
@@ -2517,11 +2545,13 @@ async function startRun(req: SandcastleRequest, deps: Deps) {
   const session = sessionAgent(req, deps, "sandcastleSession");
   const release = takeStartLock();
   try {
-    const agents = deps.agents !== undefined ? deps.agents : await herdrAgents();
-    const flowsOf = readFlows(projectsByCommon(cache).keys(), flowsCacheFile(), Date.now(), [
-      "batch",
+    const [agents, procs] = await Promise.all([
+      deps.agents !== undefined ? deps.agents : herdrAgents(),
+      deps.procs ?? loopProcesses(),
     ]);
-    const current = evaluateLock(cache, agents, flowsOf);
+    const now = Date.now();
+    const flowsOf = readFlows(projectsByCommon(cache).keys(), flowsCacheFile(), now, ["batch"]);
+    const current = evaluateLock(cache, agents, flowsOf, procs, now);
     if (current.active && current.lock)
       throw new Error(`Auf diesem Rechner läuft schon ein Lauf (${current.lock.project}).`);
     const { cfg, prompt, scope, order, thinking } = await planRun(project, req, deps, true);
@@ -2624,9 +2654,16 @@ async function advance(req: SandcastleRequest, deps: Deps): Promise<AdvanceResul
     return { started: false, reason: "busy" };
   }
   try {
-    const agents = deps.agents !== undefined ? deps.agents : await herdrAgents();
-    const flowsOf = readFlows([gitCommonDir], flowsCacheFile(), Date.now(), ["batch"]);
-    const [last] = evaluateTrackLocks(cache, agents, flowsOf, { slug: project.slug, id });
+    const [agents, procs] = await Promise.all([
+      deps.agents !== undefined ? deps.agents : herdrAgents(),
+      deps.procs ?? loopProcesses(),
+    ]);
+    const now = Date.now();
+    const flowsOf = readFlows([gitCommonDir], flowsCacheFile(), now, ["batch"]);
+    const [last] = evaluateTrackLocks(cache, agents, flowsOf, procs, now, {
+      slug: project.slug,
+      id,
+    });
     if (last?.active) return { started: false, reason: "busy" };
     const queue = readQueue(gitCommonDir);
     const track = queue.tracks.find((t) => t.id === id);

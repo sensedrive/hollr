@@ -1230,6 +1230,54 @@ describe("tracks (Spuren)", () => {
       "Sandcastle shop · #21",
     ]);
   });
+
+  test("a run the machine's restart cut off ends as „unterbrochen“ once its flow is quiet and its session idle", async () => {
+    writeFileSync(
+      q,
+      JSON.stringify({ version: 1, tracks: [{ id: "7", segments: [[40, 41]], auto: false }] }),
+    );
+    const pane = "w8:p7";
+    const busy = { ...deps, agents: [agent(pane, shop)], startSession: async () => pane };
+    const run = (d: Deps) =>
+      sandcastle({ op: "advance", slug: SLUG, track: "7" }, d) as Promise<{
+        started: boolean;
+        reason?: string;
+      }>;
+    expect(await run(busy)).toMatchObject({ started: true });
+    flow("spur-stall", "flow.started", { kind: "batch", branch: "spur-a", worktree: wtA });
+    flow("spur-stall", "plan.ready", { assignments: [{ id: 40, title: "Vierzig" }] });
+    flow("spur-stall", "pass.started", { pid: 999_999_999, host: "elsewhere" });
+    flow("spur-stall", "pass.ended", { reason: "aborted" });
+    // herdr brought the session back after the restart: it is there, idle
+    const idle = { ...busy, agents: [agent(pane, shop, "idle")] };
+    const lockOf = async (d: Deps) =>
+      (
+        (await sandcastle({ op: "status" }, d)) as {
+          tracks: { id: string; lock: { endReason: string | null } }[];
+        }
+      ).tracks.find((t) => t.id === "7")?.lock.endReason;
+    // within two hours of its last event a quiet flow still counts as going
+    expect(await lockOf(idle)).toBeNull();
+    const later = Date.now() + 3 * 3600_000;
+    // a session still working, or a loop process in the run's folder, keeps it
+    expect(await lockOf({ ...busy, now: later })).toBeNull();
+    expect(
+      await lockOf({
+        ...idle,
+        now: later,
+        procs: [{ pid: 1, start: 0, args: "main.mts", cwd: wtA, env: {} }],
+      }),
+    ).toBeNull();
+    expect(await lockOf({ ...idle, now: later })).toBe("unterbrochen");
+    // the track halts with why; „Fortsetzen“ (force) starts the undone issues again
+    expect(await run(idle)).toEqual({ started: false, reason: "Unterbrochen – offen: #40 #41" });
+    expect(
+      await sandcastle(
+        { op: "advance", slug: SLUG, track: "7", force: true },
+        { ...idle, startSession: async () => "w8:p8" },
+      ),
+    ).toEqual({ started: true, pane: "w8:p8" });
+  });
 });
 
 describe("batch flows (Ablauf-Log v1)", () => {
