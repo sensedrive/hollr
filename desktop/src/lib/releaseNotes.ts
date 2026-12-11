@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 145,
+    version: "0.76.1",
+    date: "11.12.2026",
+    items: [
+      { icon: "🔥", text: "Ein fertiger Grill heißt nicht mehr „Grill läuft“, nur weil ein Sandcastle-Lauf seine Tickets baut: Hollr ordnete die Lauf-Sitzung dem Grill zu, weil ihr Name die Ticket-Schlüssel enthält. Ein Grill, dessen Ablauf beendet ist, bleibt fertig. Braucht Hollr 0.76.1 auf dem Rechner." },
+    ],
+  },
+  {
     build: 144,
     version: "0.76.0",
     date: "11.12.2026",
