@@ -334,15 +334,17 @@ export function collectGrills(a: CollectInput): Grill[] {
     e.pane = agent.pane;
   }
 
-  // hand-started without a grill label: an agent in the flow's main checkout whose label names the ticket
+  // hand-started without a grill label: an agent in the flow's main checkout whose label names the ticket – never a
+  // Sandcastle run's session (its label lists the tickets it builds) and only while the grill is still going
   for (const e of entries) {
-    if (e.pane || !e.cwd || !e.key) continue;
+    if (e.pane || !e.cwd || !e.key || e.f?.outcome) continue;
     const key = e.key.toLowerCase();
     const agent = agents.find(
       (x) =>
         x.cwd === e.cwd &&
         x.kind !== "unknown" &&
-        (a.labels.get(x.pane) ?? []).some((l) => l.toLowerCase().includes(key)),
+        (a.labels.get(x.pane) ?? []).some((l) => l.toLowerCase().includes(key)) &&
+        !(a.labels.get(x.pane) ?? []).some((l) => /^Sandcastle \S/.test(l)),
     );
     if (agent) e.pane = agent.pane;
   }
@@ -361,15 +363,16 @@ export function collectGrills(a: CollectInput): Grill[] {
       e.startedAt ??= f.startedAt || null;
       if (f.updatedAt && (!e.updatedAt || f.updatedAt > e.updatedAt)) e.updatedAt = f.updatedAt;
     }
+    // a grill whose flow ended is done or ended, whatever its session does afterwards (follow-ups, another task)
     e.status =
-      agent?.status === "working"
-        ? "running"
-        : agent?.status === "blocked" || e.paused
-          ? "waiting"
-          : f?.outcome === "ok"
-            ? "done"
-            : f?.outcome === "aborted"
-              ? "ended"
+      f?.outcome === "ok"
+        ? "done"
+        : f?.outcome
+          ? "ended"
+          : agent?.status === "working"
+            ? "running"
+            : agent?.status === "blocked" || e.paused
+              ? "waiting"
               : agent
                 ? "idle"
                 : "ended";

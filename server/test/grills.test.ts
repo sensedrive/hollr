@@ -448,4 +448,28 @@ describe("discovery", () => {
     );
     expect(hand[0]).toMatchObject({ id: "o/r#66", pane: "w3:p1", status: "idle" });
   });
+
+  test("a Sandcastle run's session naming the ticket is not its grill; a finished grill stays done", () => {
+    const done = ev("flow.ended", { outcome: "ok" }, at(2, 30), "TT-8");
+    const g = collectGrills(
+      input({
+        flows: of(flow("TT-7", 77, 3, 2), flow("TT-8", 88, 3, 7, [done])),
+        agents: [agent("w5:p1", a, "working")],
+        // the run's session lists the tickets it builds
+        labels: new Map([["w5:p1", ["Sandcastle r · TT-7 TT-8 +3"]]]),
+      }),
+    );
+    const by = new Map(g.map((x) => [x.id, x]));
+    expect(by.get("o/r#77")).toMatchObject({ pane: null, status: "ended" });
+    expect(by.get("o/r#88")).toMatchObject({ pane: null, status: "done" });
+    // its own grill session still working after the flow ended: done all the same
+    const after = collectGrills(
+      input({
+        flows: of(flow("TT-8", 88, 3, 7, [done])),
+        agents: [agent("w6:p1", a, "working")],
+        labels: new Map([["w6:p1", ["Auto-Grill TT-8 · #88"]]]),
+      }),
+    );
+    expect(after[0]).toMatchObject({ id: "o/r#88", pane: "w6:p1", status: "done" });
+  });
 });
