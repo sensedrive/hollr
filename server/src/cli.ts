@@ -1619,6 +1619,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     case "tree": {
       const workspaces = await new Herdr().tree();
+      stampPanes(workspaces);
       markLingering(workspaces);
       json(workspaces);
       return 0;

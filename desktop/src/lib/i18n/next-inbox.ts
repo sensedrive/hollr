@@ -71,6 +71,7 @@ export default {
   "in {n} Spaces": "in {n} spaces",
   "zuletzt {when}": "last {when}",
   "ohne Sandcastle": "without Sandcastle",
+  "ohne laufende Sandcastle-Läufe": "without running Sandcastle runs",
   "länger als 24 Std. still": "quiet for more than 24 h",
   "Lauf fertig · wartet auf Hintergrund-Job": "Run done · waiting on a background job",
 };

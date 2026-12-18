@@ -8,6 +8,10 @@ import type { RunRecord } from "../src/sandcastle";
 import type { SpaceRun } from "../src/spaceorigins";
 
 const ENDED = "2026-12-15T17:27:34.984Z";
+const END = Date.parse(ENDED);
+const MIN = 60_000;
+/** three days after the run ended */
+const NOW = END + 3 * 24 * 60 * MIN;
 const ended: SpaceRun = {
   id: "batch-1",
   project: "haccp",
@@ -36,38 +40,53 @@ const lock = (over: Partial<RunRecord>): RunRecord => ({
   endReason: null,
   ...over,
 });
+/** working without a break since before the run ended */
+const busy = (over: Partial<TreePane> = {}) => ({
+  pane: "wE3:p1",
+  status: "working",
+  since: END - 10 * MIN,
+  ...over,
+});
 
 describe("lingeringOf", () => {
-  test("a run session still working after its run ended lingers, since the run's end", () => {
-    expect(lingeringOf("wE3:p1", "working", ended, [])).toEqual({ runEnded: Date.parse(ENDED) });
+  test("a run session still working long after its run ended lingers, since the run's end", () => {
+    expect(lingeringOf(busy(), ended, [], NOW)).toEqual({ runEnded: END });
     // the end's time unknown (a link from an older Hollr): it still lingers
-    expect(lingeringOf("wE3:p1", "working", { ...ended, endedAt: undefined }, [])).toEqual({});
+    expect(lingeringOf(busy(), { ...ended, endedAt: undefined }, [], NOW)).toEqual({});
     // only a lock of this pane knows the run ended
     expect(
-      lingeringOf("wE3:p1", "working", undefined, [lock({ endedAt: ENDED, endReason: "fertig" })]),
+      lingeringOf(busy(), undefined, [lock({ endedAt: ENDED, endReason: "fertig" })], NOW),
     ).toEqual({
-      runEnded: Date.parse(ENDED),
+      runEnded: END,
     });
+  });
+
+  test("prompted by hand after the run ended: its answer is work, not lingering – until it runs half an hour", () => {
+    expect(lingeringOf(busy({ since: NOW - 5 * MIN }), ended, [], NOW)).toBeUndefined();
+    expect(lingeringOf(busy({ since: NOW - 31 * MIN }), ended, [], NOW)).toEqual({ runEnded: END });
+    // since when it works is unknown: not lingering
+    expect(lingeringOf(busy({ since: undefined }), ended, [], NOW)).toBeUndefined();
   });
 
   test("a live run in that pane, a run still going or a session not working does not", () => {
     // a new run started in the session after the old one ended
     expect(
-      lingeringOf("wE3:p1", "working", ended, [lock({ startedAt: "2026-12-16T08:00:00.000Z" })]),
+      lingeringOf(busy(), ended, [lock({ startedAt: "2026-12-16T08:00:00.000Z" })], NOW),
     ).toBeUndefined();
     // the ended run's own lock, not yet marked by a board scan: no live run
-    expect(lingeringOf("wE3:p1", "working", ended, [lock({})])).toEqual({
-      runEnded: Date.parse(ENDED),
-    });
+    expect(lingeringOf(busy(), ended, [lock({})], NOW)).toEqual({ runEnded: END });
     // the run goes on: its link has no outcome, its lock no end
     expect(
-      lingeringOf("wER:p1", "working", { id: "t", project: "tendr", kind: "session" }, [
-        lock({ pane: "wER:p1" }),
-      ]),
+      lingeringOf(
+        busy({ pane: "wER:p1" }),
+        { id: "t", project: "tendr", kind: "session" },
+        [lock({ pane: "wER:p1" })],
+        NOW,
+      ),
     ).toBeUndefined();
-    expect(lingeringOf("wE3:p1", "idle", ended, [])).toBeUndefined();
+    expect(lingeringOf(busy({ status: "idle" }), ended, [], NOW)).toBeUndefined();
     // a run's worktree space is not its session
-    expect(lingeringOf("wE3:p1", "working", { ...ended, kind: "worktree" }, [])).toBeUndefined();
+    expect(lingeringOf(busy(), { ...ended, kind: "worktree" }, [], NOW)).toBeUndefined();
   });
 });
 
@@ -90,6 +109,7 @@ describe("markLingering", () => {
     cwd: "/p",
     focused: false,
     live: true,
+    since: END - 10 * MIN,
   });
   const ws = (id: string, label: string, ...panes: TreePane[]): TreeWorkspace => ({
     id,
@@ -129,12 +149,12 @@ describe("markLingering", () => {
       ws("wX", "Sandcastle watchr", pane("wX:p1", "working")),
       ws("w1", "hollr", pane("w1:p1", "working")),
     ];
-    markLingering(tree);
+    markLingering(tree, NOW);
     const marks = Object.fromEntries(
       tree.flatMap((w) => w.tabs.flatMap((t) => t.panes).map((p) => [p.pane, p.lingering])),
     );
     expect(marks).toEqual({
-      "wE3:p1": { runEnded: Date.parse(ENDED) },
+      "wE3:p1": { runEnded: END },
       "wER:p1": undefined,
       "wX:p1": undefined,
       "w1:p1": undefined,

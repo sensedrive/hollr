@@ -33,6 +33,8 @@
   const total = $derived(count(recent) + count(older));
   const spaces = $derived(new Set([...recent, ...older].map((g) => g.key)).size);
   const last = $derived(recent[0]?.at ?? older[0]?.at);
+  /** a run's session that outlived its run is here: only running Sandcastle sessions stay out */
+  const lingering = $derived([...recent, ...older].some((g) => g.items.some((r) => !!r.pane.lingering)));
 </script>
 
 {#snippet list(groups: QuietGroup<PaneRef>[])}
@@ -70,7 +72,7 @@
     <b>{t(total === 1 ? "1 weitere Sitzung" : "{n} weitere Sitzungen", { n: total })}</b>
     <span class="dim ellipsis">{t(spaces === 1 ? "in 1 Space" : "in {n} Spaces", { n: spaces })}{#if last}{` · ${t("zuletzt {when}", { when: relTime(last) })}`}{/if}</span>
     <span class="grow"></span>
-    <span class="dim small">{t("ohne Sandcastle")}</span>
+    <span class="dim small">{t(lingering ? "ohne laufende Sandcastle-Läufe" : "ohne Sandcastle")}</span>
   </button>
 {:else}
   {#if recent.length}{@render list(recent)}{/if}

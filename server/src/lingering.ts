@@ -3,7 +3,7 @@
 // `tree` gate command marks such panes, and the apps file them as quiet instead of „Arbeitet gerade“.
 // Cheap enough for every poll: only with a working pane in a run space, then the space file and the run locks as
 // stored (a few small files) – no scan, no process list.
-import type { TreeWorkspace } from "./herdr";
+import type { TreePane, TreeWorkspace } from "./herdr";
 import { type RunRecord, readRunLocks } from "./sandcastle";
 import { labelOrigin, loadSpaceState, type SpaceRun } from "./spaceorigins";
 
@@ -12,20 +12,26 @@ export interface Lingering {
   runEnded?: number;
 }
 
+/** a run's session counts as lingering only once it has worked this long without a break: someone who prompts a
+ *  finished run's session by hand gets an answer that is real work */
+export const LINGER_MS = 30 * 60_000;
+
 /**
  * Whether a working pane of a run space lingers. The run ended: its space's link carries the flow's outcome
  * (spacetidy.ts) or a run lock of this pane recorded its end. Still live: a lock of this pane without an end that
  * started after that end (any such lock, when the end's time is unknown) – a lock that started before is the
- * ended run's own, not yet marked by a board scan.
+ * ended run's own, not yet marked by a board scan. And the pane has been working without a break for
+ * `LINGER_MS` (`since`, stampPanes); unknown: not lingering.
  */
 export function lingeringOf(
-  pane: string,
-  status: string,
+  p: Pick<TreePane, "pane" | "status" | "since">,
   run: SpaceRun | undefined,
   locks: RunRecord[],
+  now: number,
 ): Lingering | undefined {
-  if (status !== "working") return undefined;
-  const own = locks.filter((l) => l.pane === pane);
+  if (p.status !== "working" || p.since === undefined || now - p.since < LINGER_MS)
+    return undefined;
+  const own = locks.filter((l) => l.pane === p.pane);
   const linked = run?.kind === "session" && !!run.outcome;
   const ends = [
     ...(linked && run.endedAt ? [Date.parse(run.endedAt)] : []),
@@ -40,8 +46,8 @@ export function lingeringOf(
   return runEnded === undefined ? {} : { runEnded };
 }
 
-/** Marks the lingering panes of a `tree` reply (`lingering`). */
-export function markLingering(workspaces: TreeWorkspace[]): void {
+/** Marks the lingering panes of a `tree` reply (`lingering`); needs their `since` (stampPanes). */
+export function markLingering(workspaces: TreeWorkspace[], now = Date.now()): void {
   const busy = workspaces.filter((w) =>
     w.tabs.some((t) => t.panes.some((p) => p.status === "working")),
   );
@@ -53,7 +59,7 @@ export function markLingering(workspaces: TreeWorkspace[]): void {
   for (const w of castles)
     for (const t of w.tabs)
       for (const p of t.panes) {
-        const l = lingeringOf(p.pane, p.status, runs.get(w.id), locks);
+        const l = lingeringOf(p, runs.get(w.id), locks, now);
         if (l) p.lingering = l;
       }
 }
