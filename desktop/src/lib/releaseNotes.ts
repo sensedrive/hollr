@@ -12,6 +12,14 @@ export interface ReleaseNote {
 
 export const NOTES: ReleaseNote[] = [
   {
+    build: 146,
+    version: "0.76.2",
+    date: "18.12.2026",
+    items: [
+      { icon: "⏳", text: "Inbox: Eine Sandcastle-Sitzung, deren Lauf längst fertig ist, steht nicht mehr tagelang unter „Arbeitet gerade“, nur weil sie noch auf einen Hintergrund-Job wartet. Sie erscheint unter „Ruhig“ mit „Lauf fertig · wartet auf Hintergrund-Job“, auf dem Mac wie auf dem iPhone. Wer mit der Sitzung nach dem Lauf weiterredet, sieht sie weiter als arbeitend. Braucht Hollr 0.76.2 auf dem Rechner." },
+    ],
+  },
+  {
     build: 145,
     version: "0.76.1",
     date: "11.12.2026",
