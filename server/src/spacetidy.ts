@@ -164,13 +164,17 @@ export function runWorktreeLabel(
 }
 
 const runId = (f: Flow) => f.id || f.file;
-/** A space's link to its run, with the flow's outcome once it ended. */
-const linkTo = (f: Flow, project: string, kind: SpaceRun["kind"]): SpaceRun => ({
-  id: runId(f),
-  project,
-  kind,
-  ...(f.outcome ? { outcome: f.outcome } : {}),
-});
+/** A space's link to its run, with the flow's outcome and end once it ended. */
+const linkTo = (f: Flow, project: string, kind: SpaceRun["kind"]): SpaceRun => {
+  const end = f.endedAt || f.updatedAt;
+  return {
+    id: runId(f),
+    project,
+    kind,
+    ...(f.outcome ? { outcome: f.outcome } : {}),
+    ...(f.outcome && end ? { endedAt: end } : {}),
+  };
+};
 
 export function planTidy(a: TidyInput): TidyPlan {
   const plan: TidyPlan = { close: [], remove: [], rename: [], origins: [], prs: [], runs: [] };
@@ -285,7 +289,7 @@ export function planTidy(a: TidyInput): TidyPlan {
       sessions.set(ws, {
         run: now,
         pr: runPr.get(run.id)?.pr ?? null,
-        fresh: now.outcome !== run.outcome,
+        fresh: now.outcome !== run.outcome || now.endedAt !== run.endedAt,
         ended: endOf(flow),
       });
     }

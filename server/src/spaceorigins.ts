@@ -28,6 +28,8 @@ export interface SpaceRun {
   kind: "session" | "worktree";
   /** the flow's outcome once it ended (`flow.ended`): the run is through, whatever its session does afterwards */
   outcome?: RunOutcome;
+  /** ISO: when the flow ended, with its outcome */
+  endedAt?: string;
 }
 
 export type RunOutcome = "ok" | "failed" | "aborted";
@@ -81,6 +83,7 @@ export function loadSpaceState(): SpaceState {
           project: run.project,
           kind: run.kind === "worktree" ? "worktree" : "session",
           ...(run.outcome && OUTCOMES.includes(run.outcome) ? { outcome: run.outcome } : {}),
+          ...(typeof run.endedAt === "string" ? { endedAt: run.endedAt } : {}),
         });
     }
   } catch {}

@@ -72,4 +72,5 @@ export default {
   "zuletzt {when}": "last {when}",
   "ohne Sandcastle": "without Sandcastle",
   "länger als 24 Std. still": "quiet for more than 24 h",
+  "Lauf fertig · wartet auf Hintergrund-Job": "Run done · waiting on a background job",
 };

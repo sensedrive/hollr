@@ -13059,6 +13059,26 @@
         }
       }
     },
+    "Ruhig": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quiet"
+          }
+        }
+      }
+    },
+    "Lauf fertig · wartet auf Hintergrund-Job": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run done · waiting on a background job"
+          }
+        }
+      }
+    },
     "Antwort nicht gesendet.": {
       "localizations": {
         "en": {

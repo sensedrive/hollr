@@ -1,7 +1,8 @@
 // The start tab's order (next-start.html): every session lands in one section – „Braucht dich“ (a question,
 // Freigabe or waiting agent), „Neu fertig“ (an unread result), „Arbeitet gerade“, „Ruhig“ – or in none: a
 // Sandcastle run or grill that is quiet lives in the sidebar's Sandcastle mode, a plain shell only counts when it
-// was opened in Hollr. „Ruhig“ lists by space, newest activity first; what is still longer than a day goes to
+// was opened in Hollr. A run's session that outlived its run (herdr still says working while it waits on background
+// jobs) is quiet, not at work. „Ruhig“ lists by space, newest activity first; what is still longer than a day goes to
 // „Ältere“.
 import type { InboxKind } from "$lib/inbox";
 
@@ -23,11 +24,14 @@ export interface SectionInput {
   castle: boolean;
   /** opened or started in Hollr (mySessions) */
   mine: boolean;
+  /** a Sandcastle run's session whose run ended, still working on background jobs (the server's `lingering`) */
+  lingering?: boolean;
 }
 
 export function sectionOf(s: SectionInput): StartSection | null {
   if (s.entry && needsYou(s.entry)) return "needs";
   if (s.entry === "done" || s.entry === "error") return "fresh";
+  if (s.lingering) return "quiet";
   if (s.status === "working") return "working";
   if (s.castle) return null;
   return s.agent || s.mine ? "quiet" : null;

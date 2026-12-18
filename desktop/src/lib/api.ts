@@ -41,6 +41,9 @@ export interface Pane {
   /** server time (ms) the pane entered its current status (newer servers): seen / dismissed results key with it,
    *  the same on every device */
   since?: number;
+  /** a Sandcastle run's session herdr still calls working after its run ended (it waits on background jobs);
+   *  `runEnded`: server time (ms) the run ended, when known */
+  lingering?: { runEnded?: number };
 }
 export interface Tab {
   id: string;

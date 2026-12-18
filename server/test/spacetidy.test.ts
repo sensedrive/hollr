@@ -268,6 +268,27 @@ describe("run spaces", () => {
     ]);
   });
 
+  test("the link carries when the flow ended; a stored link that lacks it learns it", () => {
+    const spaces = [
+      space({ id: "w3", label: "Sandcastle tendr", root: "/p/tendr", origin: "sandcastle" }),
+    ];
+    const flow = { ...queueFlow, outcome: "ok" as const, endedAt: "2026-12-15T17:27:34.984Z" };
+    const link = {
+      id: queueFlow.id,
+      project: "tendr",
+      kind: "session" as const,
+      outcome: "ok" as const,
+    };
+    const plan = planTidy(
+      input({
+        spaces,
+        flows: [{ project: "tendr", slug: "o/r", flow }],
+        links: new Map([["w3", link]]),
+      }),
+    );
+    expect(plan.runs).toEqual([{ ws: "w3", run: { ...link, endedAt: flow.endedAt } }]);
+  });
+
   test("a session whose run ended without a PR closes a day later; a busy one, an ok run or one with a PR stays", () => {
     const session = space({
       id: "w3",

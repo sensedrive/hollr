@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { claudeSessionFile } from "./claudelog";
 import { type ForkMark, forkMarks } from "./fork";
+import type { Lingering } from "./lingering";
 import { startArgs } from "./models";
 import { findSessionByTitle } from "./sessionlog";
 import { recordOrigin, type SpaceOrigin } from "./spaceorigins";
@@ -32,6 +33,9 @@ export interface TreePane {
   fork?: ForkMark;
   /** server time (ms) the pane entered its current status – set by the `tree` gate command (shared.ts) */
   since?: number;
+  /** a Sandcastle run's session herdr still calls working after its run ended – set by the `tree` gate command
+   *  (lingering.ts) */
+  lingering?: Lingering;
 }
 
 export interface TreeTab {

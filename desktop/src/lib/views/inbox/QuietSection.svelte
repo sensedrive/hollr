@@ -1,7 +1,8 @@
 <script lang="ts">
   // „Ruhig“ (next-start.html): every other session, folded into one line („34 weitere Sitzungen in 19 Spaces“);
   // open, a dense list by space, newest activity first – what is still for more than a day behind „Ältere“.
-  // Sandcastle sessions never show here (the sidebar's Sandcastle mode has them).
+  // Sandcastle sessions never show here (the sidebar's Sandcastle mode has them) – but for a run's session that
+  // outlived its run: herdr says working, it only waits on background jobs (`lingering`).
   import Icon from "$lib/components/git/Icon.svelte";
   import AgentBadge from "$lib/components/AgentBadge.svelte";
   import type { SessionContext } from "$lib/dashboard";
@@ -46,7 +47,7 @@
           oncontextmenu={(e) => { e.preventDefault(); onMenu(e, r); }} title={t("Chat öffnen")}>
           <AgentBadge agent={r.pane.agent} size={18} />
           <span class="title ellipsis">{sessionTitle(r.tab, r.pane, t("Terminal"))}</span>
-          <span class="line ellipsis">{ctx?.last ?? (r.pane.agent ? "" : r.pane.cwd)}</span>
+          <span class="line ellipsis">{r.pane.lingering ? t("Lauf fertig · wartet auf Hintergrund-Job") : (ctx?.last ?? (r.pane.agent ? "" : r.pane.cwd))}</span>
           <span class="when">{(void now, relTime(atOf(r)))}</span>
         </button>
       {/each}

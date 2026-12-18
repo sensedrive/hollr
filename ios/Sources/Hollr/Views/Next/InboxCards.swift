@@ -317,7 +317,8 @@ struct InboxChipFlow: Layout {
     }
 }
 
-/// A row under „Arbeitet gerade“: badge, space · session, what it does and for how long, a pulsing violet dot.
+/// A row under „Arbeitet gerade“: badge, space · session, what it does and for how long, a pulsing violet dot. A run's
+/// session that outlived its run (under „Ruhig“): what it waits on and how long ago its run ended, a quiet dot.
 struct InboxWorkingRow: View {
     let ref: AgentRef
     let open: () -> Void
@@ -327,6 +328,10 @@ struct InboxWorkingRow: View {
     }
 
     private func detail(_ now: Date) -> String {
+        if let lingering = ref.pane.lingering {
+            let line = String(localized: "Lauf fertig · wartet auf Hintergrund-Job")
+            return InboxTime.short(lingering.runEnded, now: now).map { "\(line) · \($0)" } ?? line
+        }
         var parts: [String] = []
         let title = ref.pane.title.trimmingCharacters(in: .whitespaces)
         if !title.isEmpty && title != ref.title && title != ref.workspace { parts.append(title) }
@@ -350,9 +355,13 @@ struct InboxWorkingRow: View {
                     }
                 }
                 Spacer(minLength: Gap.s)
-                StatusDot(status: "working", size: 9, pulse: true)
-                    .padding(4)
-                    .background(Theme.work.opacity(0.14), in: Circle())
+                if ref.pane.lingering == nil {
+                    StatusDot(status: "working", size: 9, pulse: true)
+                        .padding(4)
+                        .background(Theme.work.opacity(0.14), in: Circle())
+                } else {
+                    StatusDot(status: "idle", size: 9).padding(4)
+                }
             }
             .padding(.horizontal, 14).padding(.vertical, 11)
             .contentShape(Rectangle())

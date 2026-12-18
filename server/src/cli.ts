@@ -38,6 +38,7 @@ import { runEvents } from "./events";
 import { CHUNK_LIMIT, paneContext, readChunk, readPath } from "./file";
 import { type ForkRequest, forkPane } from "./fork";
 import { pruneHidden, setHidden } from "./hiddenspaces";
+import { markLingering } from "./lingering";
 import { labelOrigin, pruneOrigins } from "./spaceorigins";
 import { loadShared, patchShared, type SharedChange, stampPanes } from "./shared";
 import { type MachinesRequest, machines } from "./machines";
@@ -461,8 +462,10 @@ async function gate(peer = false): Promise<number> {
       return 0;
     case "tree": {
       const workspaces = await herdr.tree();
-      // `since` per pane: both apps key seen / dismissed results with it (shared.ts)
+      // `since` per pane: both apps key seen / dismissed results with it (shared.ts); a run's session that
+      // outlived its run carries `lingering` (lingering.ts)
       stampPanes(workspaces);
+      markLingering(workspaces);
       json({ workspaces });
       return 0;
     }
@@ -1614,9 +1617,12 @@ async function main(argv: string[]): Promise<number> {
     case "agents":
       json(await new Herdr().agents());
       return 0;
-    case "tree":
-      json(await new Herdr().tree());
+    case "tree": {
+      const workspaces = await new Herdr().tree();
+      markLingering(workspaces);
+      json(workspaces);
       return 0;
+    }
     case "version":
     case "--version":
       console.log(VERSION);

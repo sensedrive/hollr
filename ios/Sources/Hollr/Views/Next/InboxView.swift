@@ -24,7 +24,10 @@ struct InboxView: View {
             header.inboxRow(top: Gap.s, bottom: Gap.m)
             filterBar.inboxRow(bottom: Gap.s)
             cards
-            if filter == .all { workingSection }
+            if filter == .all {
+                rowsSection(String(localized: "Arbeitet gerade"), workingRefs)
+                rowsSection(String(localized: "Ruhig"), lingeringRefs)
+            }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -246,19 +249,26 @@ struct InboxView: View {
         }
     }
 
-    // MARK: Arbeitet gerade
+    // MARK: Arbeitet gerade, Ruhig
 
-    /// agents at work, not from hidden spaces, the longest running first
+    /// agents at work, not from hidden spaces, the longest running first – not a run's session that outlived its run
     private var workingRefs: [AgentRef] {
         herdr.allAgents(store.servers, includeShells: false)
-            .filter { $0.pane.agent != nil && !herdr.hides($0) && herdr.shownStatus($0) == "working" }
+            .filter { $0.pane.agent != nil && $0.pane.lingering == nil && !herdr.hides($0) && herdr.shownStatus($0) == "working" }
             .sorted { ($0.pane.since ?? 0) < ($1.pane.since ?? 0) }
     }
 
-    @ViewBuilder private var workingSection: some View {
-        let refs = workingRefs
+    /// Sandcastle sessions herdr still calls working after their run ended (they wait on background jobs): quiet, as
+    /// on the desktop's „Ruhig“, the newest end first
+    private var lingeringRefs: [AgentRef] {
+        herdr.allAgents(store.servers, includeShells: false)
+            .filter { $0.pane.lingering != nil && !herdr.hides($0) && herdr.shownStatus($0) == "working" }
+            .sorted { ($0.pane.lingering?.runEnded ?? 0) > ($1.pane.lingering?.runEnded ?? 0) }
+    }
+
+    @ViewBuilder private func rowsSection(_ title: String, _ refs: [AgentRef]) -> some View {
         if !refs.isEmpty {
-            SectionHeader(title: String(localized: "Arbeitet gerade"), trailing: "\(refs.count)")
+            SectionHeader(title: title, trailing: "\(refs.count)")
                 .inboxRow(top: Gap.l, bottom: Gap.xs)
             VStack(spacing: 0) {
                 ForEach(Array(refs.enumerated()), id: \.element.id) { index, ref in

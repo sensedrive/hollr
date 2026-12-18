@@ -5,7 +5,8 @@
   //   Neu fertig      – unread results as prose rows, ✓ marks them seen
   //   Arbeitet gerade – one line per working session
   //   Ruhig           – folded; open, by space, newest first, a day's silence behind „Ältere“
-  // Sandcastle runs and grills show in the first three with their mark, never in „Ruhig“. The machine comes from
+  // Sandcastle runs and grills show in the first three with their mark, never in „Ruhig“ – but for a run's session
+  // that outlived its run (`lingering`: herdr says working, it only waits on background jobs). The machine comes from
   // the sidebar's machine switcher („Alle“: machine pills on every row), the space from the header's filter.
   // ↑↓ (j/k) select, ↩ opens, 1–9 answer, ⌘↩ sends / allows, r answers in place, e marks seen, u unread,
   // t terminal, g git, x ends the session, esc closes.
@@ -102,13 +103,14 @@
   const rest = $derived(
     allPanes().filter((r) => fits(r) && !isHidden(r)).map((r) => ({
       r,
-      section: sectionOf({ status: r.pane.status, agent: r.pane.agent, entry: entryOf.get(r.id), castle: !!castleOf(r), mine: mine.has(r.id) }),
+      section: sectionOf({ status: r.pane.status, agent: r.pane.agent, entry: entryOf.get(r.id), castle: !!castleOf(r), mine: mine.has(r.id), lingering: !!r.pane.lingering }),
     })),
   );
   const working = $derived(rest.filter((x) => x.section === "working").map((x) => x.r).sort((a, b) => (a.pane.since ?? 0) - (b.pane.since ?? 0)));
   const quietRefs = $derived(rest.filter((x) => x.section === "quiet").map((x) => x.r));
-  /** last activity: what the log says, else since when the pane is in its status */
-  const atOf = (r: PaneRef) => sessionCtx.changed[r.id] ?? r.pane.since ?? 0;
+  /** last activity: what the log says, else since when the pane is in its status – for a lingering session the
+   *  run's end (its log and status keep moving while it waits, that is no work) */
+  const atOf = (r: PaneRef) => r.pane.lingering?.runEnded ?? sessionCtx.changed[r.id] ?? r.pane.since ?? 0;
   const quiet = $derived(quietGroups(quietRefs, spaceKey, atOf, now));
 
   /** what the space filter can pick: every space with a session in view (with how many) */

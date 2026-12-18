@@ -16,6 +16,11 @@ describe("sectionOf", () => {
     expect(sectionOf(s({ status: "working", castle: true }))).toBe("working");
   });
 
+  test("a run's session that outlived its run is quiet, not working – unless it asks something", () => {
+    expect(sectionOf(s({ status: "working", castle: true, lingering: true }))).toBe("quiet");
+    expect(sectionOf(s({ status: "working", castle: true, lingering: true, entry: "ask" }))).toBe("needs");
+  });
+
   test("quiet: agents and shells opened in Hollr, never a quiet Sandcastle session", () => {
     expect(sectionOf(s({ status: "idle" }))).toBe("quiet");
     // a seen result or a dismissed question is quiet again

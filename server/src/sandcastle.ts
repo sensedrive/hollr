@@ -1657,6 +1657,16 @@ export interface TrackLock extends RunRecord {
 const tracksDir = () => join(stateDir(), "tracks");
 const trackLockFile = (slug: string, id: string) => join(tracksDir(), trackLockName(slug, id));
 
+/** The board's run lock and every track lock as stored – no scan, their ends as `status` last recorded them. */
+export function readRunLocks(): RunRecord[] {
+  const tracks = listDir(tracksDir())
+    .filter((n) => n.endsWith(".json"))
+    .map((n) => readJson<TrackLock>(join(tracksDir(), n)));
+  return [readLock(), ...tracks].filter(
+    (l): l is RunRecord => typeof l?.pane === "string" && typeof l.startedAt === "string",
+  );
+}
+
 export interface TrackRun {
   lock: TrackLock;
   /** the run's flow, matched to its segment (laufplan.ts trackFlow) */

@@ -85,6 +85,9 @@ struct Pane: Codable, Identifiable, Hashable {
     /// server time (ms) the pane entered its current status – seen / dismissed results are keyed with it, the same
     /// on every device (SharedState). Older servers don't send it: then HerdrStore stamps it locally.
     var since: Double? = nil
+    /// a Sandcastle run's session herdr still calls working after its run ended (it waits on background jobs);
+    /// newer servers only
+    var lingering: Lingering? = nil
 
     var id: String { pane }
     var folder: String { cwd.split(separator: "/").last.map(String.init) ?? cwd }
@@ -96,6 +99,11 @@ struct Pane: Codable, Identifiable, Hashable {
         case nil: return "Shell"
         case let other?: return other
         }
+    }
+
+    struct Lingering: Codable, Hashable {
+        /// server time (ms) the run ended, when known
+        var runEnded: Double? = nil
     }
 }
 
